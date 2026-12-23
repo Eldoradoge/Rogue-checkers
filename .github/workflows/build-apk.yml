@@ -107,6 +107,29 @@ jobs:
           fi
           echo "Debug keystore verified."
 
+      - name: Restore Firebase google-services.json (if secret configured)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -s app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            FIRST_CHAR="$(printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | cut -c1)"
+            if [ "$FIRST_CHAR" = "{" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 -d > app/google-services.json
+            fi
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          fi
+          if [ -s app/google-services.json ]; then
+            echo "firebase_configured=true" >> "$GITHUB_ENV"
+            echo "app/google-services.json verified."
+          else
+            echo "firebase_configured=false" >> "$GITHUB_ENV"
+            echo "::warning::app/google-services.json is missing from the repo. The APK will compile and publish, but Google Sign-In/Firebase requires adding app/google-services.json as a GitHub secret named GOOGLE_SERVICES_JSON."
+          fi
+
       - name: Build Test APK & Compute Metadata
         id: build
         shell: bash
