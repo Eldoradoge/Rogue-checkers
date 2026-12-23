@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Preserve player progress, local trophy tracking, and combo meter skins on API 24-30.
+         Only explicitly included files are backed up, so rogue_checkers_prefs.xml is excluded. -->
+    <include domain="sharedpref" path="rogue_checkers_saves_v1.xml" />
+    <include domain="sharedpref" path="rogue_checkers_achievements_v1.xml" />
+    <include domain="sharedpref" path="rogue_checkers_combo_skins_v1.xml" />
+</full-backup-content>

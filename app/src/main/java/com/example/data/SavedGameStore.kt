@@ -1,0 +1,275 @@
+package com.example.data
+
+import android.content.Context
+import androidx.core.content.edit
+import com.example.game.CheckerPiece
+import com.example.game.GameMode
+import com.example.game.Player
+import com.example.game.SquarePos
+import com.example.ui.BoardSnapshot
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class SavedGameSnapshot(
+    val mode: GameMode,
+    val isUpgradeDraft: Boolean,
+    val board: List<CheckerPiece>,
+    val turn: Player,
+    val forcedPieceId: Int?,
+    val lastMoveFrom: SquarePos?,
+    val lastMoveTo: SquarePos?,
+    val floor: Int,
+    val runScore: Int,
+    val matchScore: Int,
+    val capturesThisMatch: Int,
+    val runTotalCaptures: Int,
+    val runCoinsEarned: Int,
+    val noProgressPlies: Int,
+    val activeModifiers: Map<String, Int>,
+    val upgradeDraftOptionIds: List<String>,
+    val draftRerollsRemaining: Int,
+    val revivesRemaining: Int,
+    val totalPlayerCapturesForHeal: Int,
+    val captureCombo: Int = 0,
+    val bestCaptureCombo: Int = 0,
+    val undoStack: List<BoardSnapshot>,
+    val savedAtMillis: Long,
+) {
+    val redCount: Int get() = board.count { it.owner == Player.RED }
+    val darkCount: Int get() = board.count { it.owner == Player.DARK }
+    val modifierCount: Int get() = activeModifiers.values.sum()
+
+    fun summaryText(): String = when {
+        mode == GameMode.ROGUELIKE && isUpgradeDraft ->
+            "Floor $floor cleared • Pick next relic • $modifierCount bound"
+        mode == GameMode.ROGUELIKE -> {
+            val turnLabel = if (turn == Player.RED) "Your turn" else "Enemy turn"
+            "Floor $floor • $turnLabel • $redCount vs $darkCount"
+        }
+        mode == GameMode.LOCAL_PVP -> {
+            val turnLabel = if (turn == Player.RED) "Crimson's turn" else "Dark's turn"
+            "$turnLabel • $redCount vs $darkCount pieces"
+        }
+        else -> {
+            val turnLabel = if (turn == Player.RED) "Your turn" else "AI turn"
+            "$turnLabel • $redCount vs $darkCount pieces"
+        }
+    }
+}
+
+/**
+ * Local JSON-backed persistence storing one independent in-progress game slot
+ * per GameMode for each signed-in account. Works offline and survives restarts.
+ */
+class SavedGameStore(
+    context: Context,
+    private val userId: String,
+) {
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun keyFor(mode: GameMode): String = "save_${userId}_${mode.apiKey}"
+
+    fun save(snapshot: SavedGameSnapshot) {
+        val json = encodeSnapshot(snapshot)
+        prefs.edit { putString(keyFor(snapshot.mode), json.toString()) }
+    }
+
+    fun load(mode: GameMode): SavedGameSnapshot? {
+        val raw = prefs.getString(keyFor(mode), null) ?: return null
+        return runCatching { decodeSnapshot(JSONObject(raw)) }.getOrNull()
+    }
+
+    fun loadAll(): Map<GameMode, SavedGameSnapshot> {
+        val result = mutableMapOf<GameMode, SavedGameSnapshot>()
+        for (mode in GameMode.entries) {
+            load(mode)?.let { result[mode] = it }
+        }
+        return result
+    }
+
+    fun clear(mode: GameMode) {
+        prefs.edit { remove(keyFor(mode)) }
+    }
+
+    fun clearAll() {
+        prefs.edit {
+            for (mode in GameMode.entries) {
+                remove(keyFor(mode))
+            }
+        }
+    }
+
+    private fun encodeSnapshot(snap: SavedGameSnapshot): JSONObject = JSONObject().apply {
+        put("mode", snap.mode.apiKey)
+        put("isUpgradeDraft", snap.isUpgradeDraft)
+        put("board", encodeBoard(snap.board))
+        put("turn", snap.turn.name)
+        if (snap.forcedPieceId != null) put("forcedPieceId", snap.forcedPieceId)
+        snap.lastMoveFrom?.let { put("lastMoveFrom", encodePos(it)) }
+        snap.lastMoveTo?.let { put("lastMoveTo", encodePos(it)) }
+        put("floor", snap.floor)
+        put("runScore", snap.runScore)
+        put("matchScore", snap.matchScore)
+        put("capturesThisMatch", snap.capturesThisMatch)
+        put("runTotalCaptures", snap.runTotalCaptures)
+        put("runCoinsEarned", snap.runCoinsEarned)
+        put("noProgressPlies", snap.noProgressPlies)
+        put(
+            "activeModifiers",
+            JSONObject().apply {
+                snap.activeModifiers.forEach { (id, count) -> put(id, count) }
+            },
+        )
+        put("upgradeDraftOptionIds", JSONArray(snap.upgradeDraftOptionIds))
+        put("draftRerollsRemaining", snap.draftRerollsRemaining)
+        put("revivesRemaining", snap.revivesRemaining)
+        put("totalPlayerCapturesForHeal", snap.totalPlayerCapturesForHeal)
+        put("captureCombo", snap.captureCombo)
+        put("bestCaptureCombo", snap.bestCaptureCombo)
+        put(
+            "undoStack",
+            JSONArray().apply {
+                snap.undoStack.forEach { entry ->
+                    put(
+                        JSONObject().apply {
+                            put("board", encodeBoard(entry.board))
+                            put("turn", entry.turn.name)
+                            if (entry.forcedPieceId != null) put("forcedPieceId", entry.forcedPieceId)
+                            put("matchScore", entry.matchScore)
+                            put("captures", entry.captures)
+                            put("noProgressPlies", entry.noProgressPlies)
+                        },
+                    )
+                }
+            },
+        )
+        put("savedAtMillis", snap.savedAtMillis)
+    }
+
+    private fun decodeSnapshot(obj: JSONObject): SavedGameSnapshot? {
+        val modeKey = obj.optString("mode")
+        val mode = GameMode.entries.firstOrNull { it.apiKey == modeKey } ?: return null
+        val board = decodeBoard(obj.optJSONArray("board") ?: JSONArray())
+        val isUpgradeDraft = obj.optBoolean("isUpgradeDraft", false)
+        if (!isUpgradeDraft && board.isEmpty()) return null
+
+        val turn = if (obj.optString("turn") == Player.DARK.name) Player.DARK else Player.RED
+        val forcedPieceId = if (obj.has("forcedPieceId")) obj.optInt("forcedPieceId") else null
+        val lastMoveFrom = obj.optJSONObject("lastMoveFrom")?.let(::decodePos)
+        val lastMoveTo = obj.optJSONObject("lastMoveTo")?.let(::decodePos)
+
+        val modMap = mutableMapOf<String, Int>()
+        val modObj = obj.optJSONObject("activeModifiers")
+        if (modObj != null) {
+            val keys = modObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = modObj.optInt(k, 0)
+                if (v > 0) modMap[k] = v
+            }
+        }
+
+        val draftIds = mutableListOf<String>()
+        val draftArr = obj.optJSONArray("upgradeDraftOptionIds")
+        if (draftArr != null) {
+            for (i in 0 until draftArr.length()) {
+                val id = draftArr.optString(i)
+                if (id.isNotBlank()) draftIds += id
+            }
+        }
+
+        val undoList = mutableListOf<BoardSnapshot>()
+        val undoArr = obj.optJSONArray("undoStack")
+        if (undoArr != null) {
+            for (i in 0 until undoArr.length()) {
+                val uObj = undoArr.optJSONObject(i) ?: continue
+                undoList += BoardSnapshot(
+                    board = decodeBoard(uObj.optJSONArray("board") ?: JSONArray()),
+                    turn = if (uObj.optString("turn") == Player.DARK.name) Player.DARK else Player.RED,
+                    forcedPieceId = if (uObj.has("forcedPieceId")) uObj.optInt("forcedPieceId") else null,
+                    matchScore = uObj.optInt("matchScore", 0),
+                    captures = uObj.optInt("captures", 0),
+                    noProgressPlies = uObj.optInt("noProgressPlies", 0),
+                )
+            }
+        }
+
+        return SavedGameSnapshot(
+            mode = mode,
+            isUpgradeDraft = isUpgradeDraft,
+            board = board,
+            turn = turn,
+            forcedPieceId = forcedPieceId,
+            lastMoveFrom = lastMoveFrom,
+            lastMoveTo = lastMoveTo,
+            floor = obj.optInt("floor", if (mode == GameMode.ROGUELIKE) 1 else 0),
+            runScore = obj.optInt("runScore", 0),
+            matchScore = obj.optInt("matchScore", 0),
+            capturesThisMatch = obj.optInt("capturesThisMatch", 0),
+            runTotalCaptures = obj.optInt("runTotalCaptures", 0),
+            runCoinsEarned = obj.optInt("runCoinsEarned", 0),
+            noProgressPlies = obj.optInt("noProgressPlies", 0),
+            activeModifiers = modMap,
+            upgradeDraftOptionIds = draftIds,
+            draftRerollsRemaining = obj.optInt("draftRerollsRemaining", 1),
+            revivesRemaining = obj.optInt("revivesRemaining", 0),
+            totalPlayerCapturesForHeal = obj.optInt("totalPlayerCapturesForHeal", 0),
+            captureCombo = obj.optInt("captureCombo", 0),
+            bestCaptureCombo = obj.optInt("bestCaptureCombo", 0),
+            undoStack = undoList,
+            savedAtMillis = obj.optLong("savedAtMillis", 0L),
+        )
+    }
+
+    private fun encodeBoard(board: List<CheckerPiece>): JSONArray = JSONArray().apply {
+        board.forEach { p ->
+            put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("row", p.row)
+                    put("col", p.col)
+                    put("owner", p.owner.name)
+                    put("isKing", p.isKing)
+                    put("shieldCharges", p.shieldCharges)
+                    put("hasBackstep", p.hasBackstep)
+                    put("hasFlyingKing", p.hasFlyingKing)
+                    put("hasEmberCapture", p.hasEmberCapture)
+                    put("hasThornMail", p.hasThornMail)
+                },
+            )
+        }
+    }
+
+    private fun decodeBoard(arr: JSONArray): List<CheckerPiece> {
+        val list = mutableListOf<CheckerPiece>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            list += CheckerPiece(
+                id = o.optInt("id"),
+                row = o.optInt("row"),
+                col = o.optInt("col"),
+                owner = if (o.optString("owner") == Player.DARK.name) Player.DARK else Player.RED,
+                isKing = o.optBoolean("isKing", false),
+                shieldCharges = o.optInt("shieldCharges", 0),
+                hasBackstep = o.optBoolean("hasBackstep", false),
+                hasFlyingKing = o.optBoolean("hasFlyingKing", false),
+                hasEmberCapture = o.optBoolean("hasEmberCapture", false),
+                hasThornMail = o.optBoolean("hasThornMail", false),
+            )
+        }
+        return list
+    }
+
+    private fun encodePos(pos: SquarePos): JSONObject = JSONObject().apply {
+        put("row", pos.row)
+        put("col", pos.col)
+    }
+
+    private fun decodePos(obj: JSONObject): SquarePos =
+        SquarePos(obj.optInt("row"), obj.optInt("col"))
+
+    private companion object {
+        const val PREFS_NAME = "rogue_checkers_saves_v1"
+    }
+}

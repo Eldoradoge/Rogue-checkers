@@ -1,0 +1,6 @@
+{
+  "name": "Rogue Checkers",
+  "description": "A roguelike checkers game with AI difficulties, local 2-player, upgradable piece abilities, unlockable board and piece skins, and global high-score leaderboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

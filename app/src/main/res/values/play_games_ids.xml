@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Replace with your Google Play Console -> Play Games Services Project ID (numeric) -->
+    <string name="game_services_project_id" translatable="false">000000000000</string>
+
+    <!-- Replace each placeholder with the matching Achievement ID from Play Console -->
+    <string name="achievement_first_crypt_clear" translatable="false">REPLACE_ACH_FIRST_CRYPT_CLEAR</string>
+    <string name="achievement_rogue_floor_3" translatable="false">REPLACE_ACH_ROGUE_FLOOR_3</string>
+    <string name="achievement_rogue_floor_5" translatable="false">REPLACE_ACH_ROGUE_FLOOR_5</string>
+    <string name="achievement_rogue_floor_8" translatable="false">REPLACE_ACH_ROGUE_FLOOR_8</string>
+    <string name="achievement_relic_hoarder" translatable="false">REPLACE_ACH_RELIC_HOARDER</string>
+    <string name="achievement_rogue_score_5000" translatable="false">REPLACE_ACH_ROGUE_SCORE_5000</string>
+    <string name="achievement_ai_easy_win" translatable="false">REPLACE_ACH_AI_EASY_WIN</string>
+    <string name="achievement_ai_medium_win" translatable="false">REPLACE_ACH_AI_MEDIUM_WIN</string>
+    <string name="achievement_ai_hard_win" translatable="false">REPLACE_ACH_AI_HARD_WIN</string>
+    <string name="achievement_ai_trifecta" translatable="false">REPLACE_ACH_AI_TRIFECTA</string>
+    <string name="achievement_capture_master" translatable="false">REPLACE_ACH_CAPTURE_MASTER</string>
+    <string name="achievement_veteran_10" translatable="false">REPLACE_ACH_VETERAN_10</string>
+    <string name="achievement_combo_3_chain" translatable="false">REPLACE_ACH_COMBO_3_CHAIN</string>
+    <string name="achievement_combo_5_chain" translatable="false">REPLACE_ACH_COMBO_5_CHAIN</string>
+    <string name="achievement_combo_8_chain" translatable="false">REPLACE_ACH_COMBO_8_CHAIN</string>
+
+    <!-- Replace each placeholder with the matching Leaderboard ID from Play Console -->
+    <string name="leaderboard_roguelike" translatable="false">REPLACE_LB_ROGUELIKE</string>
+    <string name="leaderboard_ai_easy" translatable="false">REPLACE_LB_AI_EASY</string>
+    <string name="leaderboard_ai_medium" translatable="false">REPLACE_LB_AI_MEDIUM</string>
+    <string name="leaderboard_ai_hard" translatable="false">REPLACE_LB_AI_HARD</string>
+</resources>

@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player progression, coins, unlocked skins, and equipped cosmetics.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player gamer tag (1-40 chars)."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "In-game currency earned from wins, captures, and roguelike floors."
+        },
+        "bestRogueScore": {
+          "type": "integer",
+          "description": "Highest single-run roguelike score."
+        },
+        "bestRogueFloor": {
+          "type": "integer",
+          "description": "Highest roguelike floor reached."
+        },
+        "totalWins": {
+          "type": "integer",
+          "description": "Total games won across modes."
+        },
+        "totalGames": {
+          "type": "integer",
+          "description": "Total games completed across modes."
+        },
+        "unlockedBoardSkins": {
+          "type": "array",
+          "description": "IDs of unlocked board skin themes (max 20)."
+        },
+        "unlockedPieceSkins": {
+          "type": "array",
+          "description": "IDs of unlocked piece skin themes (max 20)."
+        },
+        "equippedBoardSkin": {
+          "type": "string",
+          "description": "Currently active board skin ID."
+        },
+        "equippedPieceSkin": {
+          "type": "string",
+          "description": "Currently active piece skin ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "coins",
+        "bestRogueScore",
+        "bestRogueFloor",
+        "totalWins",
+        "totalGames",
+        "unlockedBoardSkins",
+        "unlockedPieceSkins",
+        "equippedBoardSkin",
+        "equippedPieceSkin",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed game history entry owned by the player.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ROGUELIKE", "AI_EASY", "AI_MEDIUM", "AI_HARD", "LOCAL_PVP"],
+          "description": "Game mode played."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["WIN", "LOSS", "DRAW"],
+          "description": "Match result for the player."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Match or run score achieved."
+        },
+        "floor": {
+          "type": "integer",
+          "description": "Floor reached (1+ for roguelike, 0 otherwise)."
+        },
+        "coinsEarned": {
+          "type": "integer",
+          "description": "Coins awarded from this match."
+        },
+        "captures": {
+          "type": "integer",
+          "description": "Opponent pieces captured by player."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when match completed (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "mode",
+        "outcome",
+        "score",
+        "floor",
+        "coinsEarned",
+        "captures",
+        "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Non-PII high score leaderboard entry keyed by {userId}_{mode}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name without email or PII (1-40 chars)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ROGUELIKE", "AI_EASY", "AI_MEDIUM", "AI_HARD"],
+          "description": "Ranked game mode category."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Personal best score in this mode."
+        },
+        "floor": {
+          "type": "integer",
+          "description": "Highest floor reached in this mode."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total wins recorded in this mode."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial entry creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest personal best (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "mode",
+        "score",
+        "floor",
+        "wins",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Player profile, coin balance, and cosmetic unlocks scoped strictly to owner."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "MatchRecord" },
+      "description": "Player's immutable match history subcollection."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "LeaderboardEntry" },
+      "description": "Public-to-signed-in high score leaderboard with strict owner write and monotonic score update rules."
+    }
+  }
+}

@@ -1,0 +1,349 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.dp
+import com.example.game.BoardSkin
+import com.example.game.CheckerPiece
+import com.example.game.PieceSkin
+import com.example.game.Player
+import com.example.game.RogueModifier
+import com.example.ui.theme.BrassGold
+import com.example.ui.theme.BrassGoldBright
+import com.example.ui.theme.BurnishedCrimson
+import com.example.ui.theme.ObsidianNight
+import com.example.ui.theme.ObsidianOutline
+
+/**
+ * Subtle ambient candlelight and oxblood radial glow layered over the crypt void.
+ */
+fun Modifier.gothicCryptBackdrop(): Modifier = this.drawBehind {
+    drawRect(ObsidianNight)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(BurnishedCrimson.copy(alpha = 0.14f), Color.Transparent),
+            center = Offset(size.width * 0.15f, size.height * 0.10f),
+            radius = size.width * 0.9f,
+        ),
+        center = Offset(size.width * 0.15f, size.height * 0.10f),
+        radius = size.width * 0.9f,
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(BrassGold.copy(alpha = 0.10f), Color.Transparent),
+            center = Offset(size.width * 0.88f, size.height * 0.22f),
+            radius = size.width * 0.8f,
+        ),
+        center = Offset(size.width * 0.88f, size.height * 0.22f),
+        radius = size.width * 0.8f,
+    )
+}
+
+/**
+ * Ornate Gothic stone divider with centered tarnished gold diamond filigree.
+ */
+@Composable
+fun GothicDivider(
+    modifier: Modifier = Modifier,
+    color: Color = BrassGold.copy(alpha = 0.45f),
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().height(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, color),
+                    ),
+                ),
+        )
+        Canvas(modifier = Modifier.size(10.dp).padding(horizontal = 1.dp)) {
+            val path = Path().apply {
+                moveTo(size.width / 2f, 0f)
+                lineTo(size.width, size.height / 2f)
+                lineTo(size.width / 2f, size.height)
+                lineTo(0f, size.height / 2f)
+                close()
+            }
+            drawPath(path, color = color)
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(color, Color.Transparent),
+                    ),
+                ),
+        )
+    }
+}
+
+/**
+ * Dark cathedral stone card with double filigree iron/brass hairline framing.
+ */
+@Composable
+fun GothicFrameCard(
+    modifier: Modifier = Modifier,
+    borderColor: Color = ObsidianOutline.copy(alpha = 0.7f),
+    innerLineColor: Color = BrassGold.copy(alpha = 0.22f),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 8.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp)
+                .border(0.75.dp, innerLineColor, RoundedCornerShape(7.dp))
+                .padding(14.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun CoinPill(
+    coins: Long,
+    modifier: Modifier = Modifier,
+) {
+    val formatted = remember(coins) {
+        java.text.NumberFormat.getIntegerInstance().format(coins)
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.MonetizationOn,
+                contentDescription = "Gold Sovereigns",
+                tint = BrassGoldBright,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = formatted,
+                style = MaterialTheme.typography.labelLarge,
+                color = BrassGoldBright,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+fun ModifierChip(
+    modifierItem: RogueModifier,
+    stacks: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(modifierItem.category.accentColor.copy(alpha = 0.14f))
+            .border(1.dp, modifierItem.category.accentColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Canvas(modifier = Modifier.size(6.dp)) {
+            val d = Path().apply {
+                moveTo(size.width / 2f, 0f)
+                lineTo(size.width, size.height / 2f)
+                lineTo(size.width / 2f, size.height)
+                lineTo(0f, size.height / 2f)
+                close()
+            }
+            drawPath(d, color = modifierItem.category.accentColor)
+        }
+        Text(
+            text = if (stacks > 1) "${modifierItem.shortTag} ×$stacks" else modifierItem.shortTag,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+fun MiniBoardPreview(
+    boardSkin: BoardSkin,
+    pieceSkin: PieceSkin,
+    modifier: Modifier = Modifier,
+) {
+    val shouldAnimate = boardSkin.isAnimated || pieceSkin.isAnimated
+    val ambientPhase: Float
+    val livingPhase: Float
+    if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "miniPreviewAnim")
+        val amb by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "miniAmb",
+        )
+        val liv by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "miniLiv",
+        )
+        ambientPhase = amb
+        livingPhase = liv
+    } else {
+        ambientPhase = 0f
+        livingPhase = 0.2f
+    }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(boardSkin.frameColor)
+            .border(1.5.dp, boardSkin.frameAccent.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
+            .padding(5.dp),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(4.dp)),
+        ) {
+            val grid = 4
+            val cell = size.width / grid
+            for (r in 0 until grid) {
+                for (c in 0 until grid) {
+                    val isDark = (r + c) % 2 == 1
+                    val topLeft = Offset(c * cell, r * cell)
+                    drawRect(
+                        color = if (isDark) boardSkin.darkSquare else boardSkin.lightSquare,
+                        topLeft = topLeft,
+                        size = Size(cell, cell),
+                    )
+                    drawOrnateSquareTexture(boardSkin.style, topLeft, cell, boardSkin.frameAccent, isDark, r, c)
+                }
+            }
+            val demoPieces = listOf(
+                CheckerPiece(1, 0, 1, Player.DARK, isKing = true),
+                CheckerPiece(2, 1, 2, Player.DARK),
+                CheckerPiece(3, 2, 1, Player.RED, shieldCharges = 1),
+                CheckerPiece(4, 3, 2, Player.RED, isKing = true),
+            )
+            for (p in demoPieces) {
+                val center = Offset(p.col * cell + cell / 2f, p.row * cell + cell / 2f)
+                drawStyledCheckerPiece(center, cell * 0.36f, p, pieceSkin, animPhase = ambientPhase)
+            }
+        }
+        if (boardSkin.isAnimated) {
+            AnimatedBoardThemeOverlay(
+                style = boardSkin.style,
+                livingPhase = livingPhase,
+                ambientPhase = ambientPhase,
+                modifier = Modifier.fillMaxSize(),
+                isMiniPreview = true,
+            )
+        }
+    }
+}
+
+@Composable
+fun EditNameDialog(
+    currentName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(currentName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text("Inscribe Your Name", style = MaterialTheme.typography.headlineMedium) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { if (it.length <= 24) text = it },
+                singleLine = true,
+                label = { Text("Public Title") },
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(text.trim()) },
+                enabled = text.trim().isNotEmpty(),
+            ) {
+                Text("Seal")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}

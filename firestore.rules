@@ -1,0 +1,210 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list &&
+             listVal.size() >= 1 &&
+             listVal.size() <= maxLen &&
+             listVal[0] is string;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 40 &&
+             data.coins is int &&
+             data.coins >= 0 &&
+             data.coins <= 10000000 &&
+             data.bestRogueScore is int &&
+             data.bestRogueScore >= 0 &&
+             data.bestRogueScore <= 10000000 &&
+             data.bestRogueFloor is int &&
+             data.bestRogueFloor >= 0 &&
+             data.bestRogueFloor <= 1000 &&
+             data.totalWins is int &&
+             data.totalWins >= 0 &&
+             data.totalWins <= 1000000 &&
+             data.totalGames is int &&
+             data.totalGames >= 0 &&
+             data.totalGames <= 1000000 &&
+             isValidStringList(data.unlockedBoardSkins, 20) &&
+             isValidStringList(data.unlockedPieceSkins, 20) &&
+             data.equippedBoardSkin is string &&
+             data.equippedBoardSkin.size() >= 1 &&
+             data.equippedBoardSkin.size() <= 40 &&
+             data.equippedPieceSkin is string &&
+             data.equippedPieceSkin.size() >= 1 &&
+             data.equippedPieceSkin.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMatchRecord(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.mode in ['ROGUELIKE', 'AI_EASY', 'AI_MEDIUM', 'AI_HARD', 'LOCAL_PVP'] &&
+             data.outcome in ['WIN', 'LOSS', 'DRAW'] &&
+             data.score is int &&
+             data.score >= 0 &&
+             data.score <= 10000000 &&
+             data.floor is int &&
+             data.floor >= 0 &&
+             data.floor <= 1000 &&
+             data.coinsEarned is int &&
+             data.coinsEarned >= 0 &&
+             data.coinsEarned <= 100000 &&
+             data.captures is int &&
+             data.captures >= 0 &&
+             data.captures <= 1000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 40 &&
+             data.mode in ['ROGUELIKE', 'AI_EASY', 'AI_MEDIUM', 'AI_HARD'] &&
+             data.score is int &&
+             data.score >= 0 &&
+             data.score <= 10000000 &&
+             data.floor is int &&
+             data.floor >= 0 &&
+             data.floor <= 1000 &&
+             data.wins is int &&
+             data.wins >= 0 &&
+             data.wins <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'coins', 'bestRogueScore', 'bestRogueFloor',
+                         'totalWins', 'totalGames', 'unlockedBoardSkins', 'unlockedPieceSkins',
+                         'equippedBoardSkin', 'equippedPieceSkin', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'coins', 'bestRogueScore', 'bestRogueFloor',
+                         'totalWins', 'totalGames', 'unlockedBoardSkins', 'unlockedPieceSkins',
+                         'equippedBoardSkin', 'equippedPieceSkin', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidUserProfile(incoming()) &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'coins', 'bestRogueScore', 'bestRogueFloor',
+                         'totalWins', 'totalGames', 'unlockedBoardSkins', 'unlockedPieceSkins',
+                         'equippedBoardSkin', 'equippedPieceSkin', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // --- /users/{userId}/matches/{matchId} ---
+      match /matches/{matchId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(matchId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(matchId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'mode', 'outcome', 'score', 'floor',
+                           'coinsEarned', 'captures', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'mode', 'outcome', 'score', 'floor',
+                           'coinsEarned', 'captures', 'createdAt'
+                         ]) &&
+                         isValidMatchRecord(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(matchId) && isOwner(userId);
+      }
+    }
+
+    // --- /leaderboard/{entryId} ---
+    // Stores non-PII gamer tag and high scores only; keyed by {uid}_{mode}
+    match /leaderboard/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn() &&
+                     resource.data.mode in ['ROGUELIKE', 'AI_EASY', 'AI_MEDIUM', 'AI_HARD'];
+
+      allow create: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'mode', 'score', 'floor', 'wins', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'mode', 'score', 'floor', 'wins', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       entryId == (request.auth.uid + '_' + incoming().mode);
+
+      allow update: if isSignedIn() &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       isValidId(entryId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().mode == existing().mode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().score >= existing().score &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'score', 'floor', 'wins', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       existing().userId == request.auth.uid;
+    }
+  }
+}
