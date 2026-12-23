@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -29,27 +29,100 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Set up Android SDK & API 37
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_DIR/licenses" "$SDK_DIR/platforms"
+
+          # Write standard Android SDK & preview license hashes so Gradle/sdkmanager never stalls.
+          cat > "$SDK_DIR/licenses/android-sdk-license" <<'EOF'
+          24333f8a63b6825ea9c5514f83c2829b004d1fee
+          8933bad161af4178b1185d1a37fbf41ea5269c55
+          d56f5187479451eabf01fb78af6dfcb131a6481e
+          EOF
+          cat > "$SDK_DIR/licenses/android-sdk-preview-license" <<'EOF'
+          84831b9409646a918e30573bab4c9c91346d8abd
+          EOF
+
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
+          # Find sdkmanager across common runner layouts.
+          SDKMANAGER=""
+          for cand in \
+            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_DIR/cmdline-tools/bin/sdkmanager" \
+            "$SDK_DIR/tools/bin/sdkmanager"; do
+            if [ -x "$cand" ]; then
+              SDKMANAGER="$cand"
+              break
+            fi
+          done
+
+          if [ -n "$SDKMANAGER" ]; then
+            echo "Using sdkmanager: $SDKMANAGER"
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+              "$SDKMANAGER" --install "platform-tools" "platforms;android-37" "build-tools;36.0.0" || true
+          else
+            echo "::warning::sdkmanager not found in $SDK_DIR; relying on Gradle auto-download."
+          fi
+
+          # Bridge API 37 directory naming mismatch (android-37.0 vs android-37) on GitHub runners.
+          if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_DIR/platforms/android-37"
+          fi
+
+          echo "Installed SDK platforms:"
+          ls -la "$SDK_DIR/platforms" || true
+          echo "Installed SDK build-tools:"
+          ls -la "$SDK_DIR/build-tools" || true
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Restore debug signing keystore
         shell: bash
         run: |
+          set -euo pipefail
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           fi
+          if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+            echo "::warning::debug.keystore missing or invalid; generating a fresh debug keystore (Google Sign-In SHA-1 will differ from AI Studio)."
+            rm -f debug.keystore
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storepass android \
+              -keypass android \
+              -alias androiddebugkey \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+          fi
+          echo "Debug keystore verified."
 
-      - name: Accept Android SDK licenses
-        shell: bash
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-
-      - name: Build Debug APK & Compute Metadata
+      - name: Build Test APK & Compute Metadata
         id: build
         shell: bash
         run: |
+          set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          rm -f app/build/outputs/apk/debug/app-debug.apk
+
+          # Keep memory safe on 7 GB private GitHub runners while enabling R8 shrinking.
+          ./gradlew :app:assembleDebug \
+            -PshrinkDebug=true \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            --max-workers=2 \
+            --no-configuration-cache \
+            --no-daemon \
+            --stacktrace
 
           SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
           DST_APK="app/build/outputs/apk/debug/rogue-checkers-test.apk"
@@ -109,7 +182,6 @@ jobs:
             echo "::error::Failed to publish GitHub Release '${TAG}'. Check repository Settings → Actions → General → Workflow permissions and enable 'Read and write permissions', then re-run this workflow."
           }
 
-          # Anchor the rolling tag explicitly to the exact commit built.
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -fa "$TAG" -m "$TITLE (${SHORT_SHA})"
@@ -148,7 +220,6 @@ jobs:
             fi
           fi
 
-          # Verification gate: fail loudly if release is missing, hidden as draft/prerelease, or missing a non-empty APK.
           RELEASE_JSON="$(gh release view "$TAG" --json url,isDraft,isPrerelease,tagName,assets)"
           echo "Verified release metadata:"
           echo "$RELEASE_JSON" | jq .
@@ -173,7 +244,6 @@ jobs:
             exit 1
           fi
 
-          # Write clickable summary with direct download links.
           {
             echo "## Rogue Checkers — Latest Test APK Ready"
             echo ""
