@@ -273,6 +273,7 @@ jobs:
             echo "| Field | Value |"
             echo "| :--- | :--- |"
             echo "| **Status** | Published & Verified (Public, Latest) |"
+            echo "| **Firebase / Sign-In** | $([ "${firebase_configured:-false}" = "true" ] && echo "Configured" || echo "MISSING — add GOOGLE_SERVICES_JSON secret!") |"
             echo "| **Version** | \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`) |"
             echo "| **Commit** | \`${SHORT_SHA}\` |"
             echo "| **APK Size** | \`${SIZE_MB} MB\` (\`${ASSET_SIZE}\` bytes) |"

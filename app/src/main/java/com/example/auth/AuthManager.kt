@@ -15,6 +15,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -40,6 +41,12 @@ private fun resolveWebClientId(context: Context): String? {
     }
 }
 
+private fun isFirebaseReady(context: Context): Boolean = try {
+    FirebaseApp.getApps(context).isNotEmpty()
+} catch (_: Exception) {
+    false
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -47,6 +54,10 @@ fun attemptAutoSignIn(
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
 ) {
+    if (!isFirebaseReady(context)) {
+        onUnauthenticated()
+        return
+    }
     if (Firebase.auth.currentUser != null) {
         onAuthSuccess()
         return
@@ -96,6 +107,10 @@ fun onGoogleSignInClicked(
     onAuthError: (String) -> Unit,
     onAuthCancelled: () -> Unit = {},
 ) {
+    if (!isFirebaseReady(context)) {
+        onAuthError("Firebase is not configured in this build. Add GOOGLE_SERVICES_JSON in GitHub Actions secrets and rebuild.")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
         return
@@ -146,7 +161,13 @@ fun signOutUser(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (_: IllegalStateException) {
+                    // Firebase was not initialized in this build
+                } catch (_: Exception) {
+                    // Ignore sign-out errors during cleanup
+                }
                 onComplete()
             }
         }

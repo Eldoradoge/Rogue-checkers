@@ -87,6 +87,7 @@ import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.RogueCheckersTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -131,6 +132,21 @@ private fun AppContent() {
             isGateMode = false,
             acceptedAtMillis = EulaPreferences.acceptedTimestampMillis(context),
             onBack = { viewingEulaFromAuth = false },
+        )
+        return
+    }
+
+    val firebaseReady = remember(context) {
+        try {
+            FirebaseApp.getApps(context).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    if (!firebaseReady) {
+        com.example.ui.screens.AuthConfigMissingScreen(
+            onOpenEula = { viewingEulaFromAuth = true },
         )
         return
     }
