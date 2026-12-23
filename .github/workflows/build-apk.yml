@@ -44,40 +44,157 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
-      - name: Build Debug APK
+      - name: Build Debug APK & Compute Metadata
+        id: build
         shell: bash
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/rogue-checkers-test.apk
 
-      - name: Upload APK as workflow artifact
+          SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+          DST_APK="app/build/outputs/apk/debug/rogue-checkers-test.apk"
+          test -s "$SRC_APK" || { echo "::error::Expected APK not found or empty at $SRC_APK"; exit 1; }
+          cp "$SRC_APK" "$DST_APK"
+
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo 'dev')"
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]//g' || echo '0')"
+          SIZE_BYTES="$(wc -c < "$DST_APK" | tr -d ' ')"
+          SIZE_MB="$(awk -v b="$SIZE_BYTES" 'BEGIN { printf "%.1f", b / 1048576 }')"
+          SHA256="$(sha256sum "$DST_APK" | awk '{ print $1 }')"
+
+          {
+            echo "apk_path=$DST_APK"
+            echo "version_name=$VERSION_NAME"
+            echo "version_code=$VERSION_CODE"
+            echo "size_bytes=$SIZE_BYTES"
+            echo "size_mb=$SIZE_MB"
+            echo "sha256=$SHA256"
+            echo "short_sha=${GITHUB_SHA:0:7}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK as backup workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: rogue-checkers-debug-apk
-          path: app/build/outputs/apk/debug/rogue-checkers-test.apk
+          path: ${{ steps.build.outputs.apk_path }}
           retention-days: 30
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish, Verify & Summarize Rolling GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.build.outputs.apk_path }}
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+          VERSION_CODE: ${{ steps.build.outputs.version_code }}
+          SIZE_BYTES: ${{ steps.build.outputs.size_bytes }}
+          SIZE_MB: ${{ steps.build.outputs.size_mb }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+          SHORT_SHA: ${{ steps.build.outputs.short_sha }}
+          TAG: latest-test
         shell: bash
         run: |
-          TAG="latest-test"
-          APK="app/build/outputs/apk/debug/rogue-checkers-test.apk"
-          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo 'dev')"
-          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]//g' || echo '0')"
-          SHORT_SHA="${GITHUB_SHA:0:7}"
-          NOTES="Download **rogue-checkers-test.apk** on an Android device to install and test (allow **Install unknown apps** when prompted).\n\n- Version: \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`)\n- Commit: \`${SHORT_SHA}\`"
+          set -euo pipefail
+
+          TITLE="Rogue Checkers v${VERSION_NAME} — Latest Test APK"
+          NOTES="$(cat <<EOF
+          Download **rogue-checkers-test.apk** on an Android device to install and test (allow **Install unknown apps** when prompted).
+
+          - **Version:** \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`)
+          - **Commit:** \`${SHORT_SHA}\`
+          - **Size:** \`${SIZE_MB} MB\` (\`${SIZE_BYTES}\` bytes)
+          - **SHA-256:** \`${SHA256}\`
+          EOF
+          )"
+
+          print_perm_hint() {
+            echo "::error::Failed to publish GitHub Release '${TAG}'. Check repository Settings → Actions → General → Workflow permissions and enable 'Read and write permissions', then re-run this workflow."
+          }
+
+          # Anchor the rolling tag explicitly to the exact commit built.
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -fa "$TAG" -m "$TITLE (${SHORT_SHA})"
+          if ! git push origin "refs/tags/${TAG}" --force; then
+            print_perm_hint
+            exit 1
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
-            gh release edit "$TAG" \
-              --title "Rogue Checkers v${VERSION_NAME} — Latest Test APK" \
-              --notes "$(printf '%b' "$NOTES")"
+            echo "Updating existing release '${TAG}'..."
+            if ! gh release edit "$TAG" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA" \
+              --draft=false \
+              --prerelease=false \
+              --latest; then
+              print_perm_hint
+              exit 1
+            fi
+            if ! gh release upload "$TAG" "$APK" --clobber; then
+              print_perm_hint
+              exit 1
+            fi
           else
-            gh release create "$TAG" "$APK" \
-              --title "Rogue Checkers v${VERSION_NAME} — Latest Test APK" \
-              --notes "$(printf '%b' "$NOTES")" \
-              --latest
+            echo "Creating new release '${TAG}'..."
+            if ! gh release create "$TAG" "$APK" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA" \
+              --draft=false \
+              --prerelease=false \
+              --latest; then
+              print_perm_hint
+              exit 1
+            fi
           fi
+
+          # Verification gate: fail loudly if release is missing, hidden as draft/prerelease, or missing a non-empty APK.
+          RELEASE_JSON="$(gh release view "$TAG" --json url,isDraft,isPrerelease,tagName,assets)"
+          echo "Verified release metadata:"
+          echo "$RELEASE_JSON" | jq .
+
+          IS_DRAFT="$(echo "$RELEASE_JSON" | jq -r '.isDraft')"
+          IS_PRERELEASE="$(echo "$RELEASE_JSON" | jq -r '.isPrerelease')"
+          RELEASE_URL="$(echo "$RELEASE_JSON" | jq -r '.url')"
+          ASSET_SIZE="$(echo "$RELEASE_JSON" | jq -r '.assets[] | select(.name == "rogue-checkers-test.apk") | .size' | head -n1)"
+          ASSET_URL="$(echo "$RELEASE_JSON" | jq -r '.assets[] | select(.name == "rogue-checkers-test.apk") | .url' | head -n1)"
+          DIRECT_DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/rogue-checkers-test.apk"
+
+          if [ "$IS_DRAFT" != "false" ]; then
+            echo "::error::Release '${TAG}' is still marked as a draft and is hidden from testers."
+            exit 1
+          fi
+          if [ "$IS_PRERELEASE" != "false" ]; then
+            echo "::error::Release '${TAG}' is marked as a prerelease instead of the latest public release."
+            exit 1
+          fi
+          if [ -z "${ASSET_SIZE:-}" ] || [ "$ASSET_SIZE" -le 0 ]; then
+            echo "::error::Release '${TAG}' does not contain a non-empty 'rogue-checkers-test.apk' asset."
+            exit 1
+          fi
+
+          # Write clickable summary with direct download links.
+          {
+            echo "## Rogue Checkers — Latest Test APK Ready"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Status** | Published & Verified (Public, Latest) |"
+            echo "| **Version** | \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`) |"
+            echo "| **Commit** | \`${SHORT_SHA}\` |"
+            echo "| **APK Size** | \`${SIZE_MB} MB\` (\`${ASSET_SIZE}\` bytes) |"
+            echo "| **SHA-256** | \`${SHA256}\` |"
+            echo ""
+            echo "### Download Links"
+            echo "- **[Direct APK Download (\`rogue-checkers-test.apk\`)](${DIRECT_DOWNLOAD_URL})**"
+            echo "- **[Open GitHub Release Page (\`${TAG}\`)](${RELEASE_URL})**"
+            if [ -n "${ASSET_URL:-}" ] && [ "$ASSET_URL" != "null" ]; then
+              echo "- [Verified Asset Record](${ASSET_URL})"
+            fi
+            echo ""
+            echo "> **Backup:** The same APK is also attached as the \`rogue-checkers-debug-apk\` artifact at the bottom of this Actions run for 30 days."
+            echo "> **Tester install tip:** Open the direct APK link on an Android phone and allow **Install unknown apps** when prompted."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Release verified live at: $RELEASE_URL"
+          echo "Direct APK download URL:  $DIRECT_DOWNLOAD_URL"
