@@ -1,0 +1,83 @@
+name: Build & Publish Test APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore debug signing keystore
+        shell: bash
+        run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Build Debug APK
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/rogue-checkers-test.apk
+
+      - name: Upload APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rogue-checkers-debug-apk
+          path: app/build/outputs/apk/debug/rogue-checkers-test.apk
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          TAG="latest-test"
+          APK="app/build/outputs/apk/debug/rogue-checkers-test.apk"
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo 'dev')"
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]//g' || echo '0')"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          NOTES="Download **rogue-checkers-test.apk** on an Android device to install and test (allow **Install unknown apps** when prompted).\n\n- Version: \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`)\n- Commit: \`${SHORT_SHA}\`"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" \
+              --title "Rogue Checkers v${VERSION_NAME} — Latest Test APK" \
+              --notes "$(printf '%b' "$NOTES")"
+          else
+            gh release create "$TAG" "$APK" \
+              --title "Rogue Checkers v${VERSION_NAME} — Latest Test APK" \
+              --notes "$(printf '%b' "$NOTES")" \
+              --latest
+          fi
