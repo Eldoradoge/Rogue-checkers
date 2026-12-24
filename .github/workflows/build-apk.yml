@@ -93,7 +93,7 @@ jobs:
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           fi
           if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
-            echo "::warning::debug.keystore missing or invalid; generating a fresh debug keystore (Google Sign-In SHA-1 will differ from AI Studio)."
+            echo "::warning::debug.keystore missing or invalid; generating a fresh debug keystore for standalone offline test APK."
             rm -f debug.keystore
             keytool -genkeypair \
               -keystore debug.keystore \
@@ -107,30 +107,7 @@ jobs:
           fi
           echo "Debug keystore verified."
 
-      - name: Restore Firebase google-services.json (if secret configured)
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -s app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
-            FIRST_CHAR="$(printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | cut -c1)"
-            if [ "$FIRST_CHAR" = "{" ]; then
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            else
-              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 -d > app/google-services.json
-            fi
-            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
-          fi
-          if [ -s app/google-services.json ]; then
-            echo "firebase_configured=true" >> "$GITHUB_ENV"
-            echo "app/google-services.json verified."
-          else
-            echo "firebase_configured=false" >> "$GITHUB_ENV"
-            echo "::warning::app/google-services.json is missing from the repo. The APK will compile and publish, but Google Sign-In/Firebase requires adding app/google-services.json as a GitHub secret named GOOGLE_SERVICES_JSON."
-          fi
-
-      - name: Build Test APK & Compute Metadata
+      - name: Build Standalone Offline Test APK & Compute Metadata
         id: build
         shell: bash
         run: |
@@ -139,7 +116,9 @@ jobs:
           rm -f app/build/outputs/apk/debug/app-debug.apk
 
           # Keep memory safe on 7 GB private GitHub runners while enabling R8 shrinking.
+          # Build as a standalone offline APK (no Google Sign-In / Firebase / Play Games).
           ./gradlew :app:assembleDebug \
+            -PofflineBuild=true \
             -PshrinkDebug=true \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             --max-workers=2 \
@@ -194,6 +173,7 @@ jobs:
           NOTES="$(cat <<EOF
           Download **rogue-checkers-test.apk** on an Android device to install and test (allow **Install unknown apps** when prompted).
 
+          - **Edition:** Standalone Offline (no Google Sign-In or Firebase required)
           - **Version:** \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`)
           - **Commit:** \`${SHORT_SHA}\`
           - **Size:** \`${SIZE_MB} MB\` (\`${SIZE_BYTES}\` bytes)
@@ -273,7 +253,7 @@ jobs:
             echo "| Field | Value |"
             echo "| :--- | :--- |"
             echo "| **Status** | Published & Verified (Public, Latest) |"
-            echo "| **Firebase / Sign-In** | $([ "${firebase_configured:-false}" = "true" ] && echo "Configured" || echo "MISSING — add GOOGLE_SERVICES_JSON secret!") |"
+            echo "| **Edition** | Standalone Offline (No Google / Firebase required) |"
             echo "| **Version** | \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`) |"
             echo "| **Commit** | \`${SHORT_SHA}\` |"
             echo "| **APK Size** | \`${SIZE_MB} MB\` (\`${ASSET_SIZE}\` bytes) |"

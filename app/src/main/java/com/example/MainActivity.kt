@@ -59,11 +59,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.achievements.AchievementCatalog
 import com.example.achievements.AchievementStore
 import com.example.achievements.PlayGamesManager
+import com.example.achievements.PlayGamesStatus
 import com.example.audio.SoundEffectsManager
 import com.example.auth.findActivity
 import com.example.auth.signOutUser
 import com.example.data.ComboSkinStore
 import com.example.data.GameRepository
+import com.example.data.LocalGameRepository
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
 import com.example.legal.EulaPreferences
@@ -80,6 +82,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LeaderboardScreen
 import com.example.ui.screens.SkinsScreen
 import com.example.ui.screens.UpgradeDraftScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
@@ -136,18 +139,26 @@ private fun AppContent() {
         return
     }
 
-    val firebaseReady = remember(context) {
-        try {
-            FirebaseApp.getApps(context).isNotEmpty()
-        } catch (_: Exception) {
-            false
+    val isOfflineStandalone = remember(context) {
+        if (BuildConfig.IS_OFFLINE_STANDALONE) {
+            true
+        } else {
+            try {
+                FirebaseApp.getApps(context).isEmpty()
+            } catch (_: Exception) {
+                true
+            }
         }
     }
 
-    if (!firebaseReady) {
-        com.example.ui.screens.AuthConfigMissingScreen(
-            onOpenEula = { viewingEulaFromAuth = true },
-        )
+    if (isOfflineStandalone) {
+        key(LocalGameRepository.DEFAULT_USER_ID) {
+            AuthenticatedShell(
+                currentUserId = LocalGameRepository.DEFAULT_USER_ID,
+                initialDisplayName = "Tactician",
+                isOfflineStandalone = true,
+            )
+        }
         return
     }
 
@@ -181,18 +192,24 @@ private fun AppContent() {
 private fun AuthenticatedShell(
     currentUserId: String,
     initialDisplayName: String?,
+    isOfflineStandalone: Boolean = false,
 ) {
     val vm: RogueCheckersViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_$isOfflineStandalone",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val repo = if (isOfflineStandalone) {
+                    LocalGameRepository(app, currentUserId)
+                } else {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    GameRepository(db)
+                }
                 RogueCheckersViewModel(
-                    repository = GameRepository(db),
+                    repository = repo,
                     savedGameStore = SavedGameStore(app, currentUserId),
                     achievementStore = AchievementStore(app, currentUserId),
                     comboSkinStore = ComboSkinStore(app, currentUserId),
@@ -205,14 +222,29 @@ private fun AuthenticatedShell(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context, isOfflineStandalone) {
+        if (isOfflineStandalone) null else CredentialManager.create(context)
+    }
     val soundManager = remember(context) { SoundEffectsManager(context) }
-    val playGamesManager = remember(context) { PlayGamesManager(context) }
+    val playGamesManager = remember(context, isOfflineStandalone) {
+        if (isOfflineStandalone) null else PlayGamesManager(context)
+    }
+    val offlinePlayGamesStatus = remember {
+        MutableStateFlow(
+            PlayGamesStatus(
+                isConfigured = false,
+                isSignedIn = false,
+                statusMessage = "Offline standalone edition",
+            )
+        )
+    }
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(playGamesManager) {
-        context.findActivity()?.let { playGamesManager.checkAuth(it) }
+        if (playGamesManager != null) {
+            context.findActivity()?.let { playGamesManager.checkAuth(it) }
+        }
     }
 
     DisposableEffect(soundManager) {
@@ -227,7 +259,7 @@ private fun AuthenticatedShell(
     val savedGames by vm.savedGames.collectAsStateWithLifecycle()
     val achievementProgress by vm.achievementProgress.collectAsStateWithLifecycle()
     val comboSkinState by vm.comboSkinState.collectAsStateWithLifecycle()
-    val playGamesStatus by playGamesManager.status.collectAsStateWithLifecycle()
+    val playGamesStatus by (playGamesManager?.status ?: offlinePlayGamesStatus).collectAsStateWithLifecycle()
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
     val soundEnabled by vm.soundEnabled.collectAsStateWithLifecycle()
     val isDeletingAccount by vm.isDeletingAccount.collectAsStateWithLifecycle()
@@ -253,14 +285,18 @@ private fun AuthenticatedShell(
     }
 
     LaunchedEffect(vm, playGamesManager) {
-        vm.unlockedAchievementEvents.collect { ach ->
-            playGamesManager.unlockAchievement(context.findActivity(), ach)
+        if (playGamesManager != null) {
+            vm.unlockedAchievementEvents.collect { ach ->
+                playGamesManager.unlockAchievement(context.findActivity(), ach)
+            }
         }
     }
 
     LaunchedEffect(vm, playGamesManager) {
-        vm.scoreSubmittedEvents.collect { (mode, score) ->
-            playGamesManager.submitScore(context.findActivity(), mode, score)
+        if (playGamesManager != null) {
+            vm.scoreSubmittedEvents.collect { (mode, score) ->
+                playGamesManager.submitScore(context.findActivity(), mode, score)
+            }
         }
     }
 
@@ -329,11 +365,12 @@ private fun AuthenticatedShell(
                 onBack = { vm.navigateBack() },
                 onLinkPlayGames = {
                     val activity = context.findActivity()
-                    if (activity != null) {
-                        playGamesManager.signIn(activity) { ok, msg ->
+                    val pg = playGamesManager
+                    if (activity != null && pg != null) {
+                        pg.signIn(activity) { ok, msg ->
                             if (ok) {
-                                playGamesManager.syncAllUnlocked(activity, achievementProgress.unlockedIds)
-                                playGamesManager.syncBestScores(activity, profile)
+                                pg.syncAllUnlocked(activity, achievementProgress.unlockedIds)
+                                pg.syncBestScores(activity, profile)
                             }
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         }
@@ -341,9 +378,10 @@ private fun AuthenticatedShell(
                 },
                 onSyncPlayGames = {
                     val activity = context.findActivity()
-                    if (activity != null) {
-                        val trophiesSynced = playGamesManager.syncAllUnlocked(activity, achievementProgress.unlockedIds)
-                        val boardsSynced = playGamesManager.syncBestScores(activity, profile)
+                    val pg = playGamesManager
+                    if (activity != null && pg != null) {
+                        val trophiesSynced = pg.syncAllUnlocked(activity, achievementProgress.unlockedIds)
+                        val boardsSynced = pg.syncBestScores(activity, profile)
                         val msg = if (trophiesSynced == 0 && boardsSynced == 0) {
                             "No mapped Play Games IDs ready to sync yet."
                         } else {
@@ -354,21 +392,24 @@ private fun AuthenticatedShell(
                 },
                 onOpenPlayGamesUi = {
                     val activity = context.findActivity()
-                    if (activity != null) {
-                        playGamesManager.openAchievementsUi(activity) { msg ->
+                    val pg = playGamesManager
+                    if (activity != null && pg != null) {
+                        pg.openAchievementsUi(activity) { msg ->
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         }
                     }
                 },
                 onOpenPlayGamesLeaderboards = {
                     val activity = context.findActivity()
-                    if (activity != null) {
-                        playGamesManager.openLeaderboardUi(activity, null) { msg ->
+                    val pg = playGamesManager
+                    if (activity != null && pg != null) {
+                        pg.openLeaderboardUi(activity, null) { msg ->
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         }
                     }
                 },
                 onOpenReliquary = { vm.navigateTo(AppScreen.SKINS) },
+                isOfflineStandalone = isOfflineStandalone,
             )
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -496,13 +537,28 @@ private fun AuthenticatedShell(
                             onOpenGrimoire = { vm.navigateTo(AppScreen.GRIMOIRE) },
                             onOpenEula = { vm.navigateTo(AppScreen.EULA) },
                             onEditName = vm::updateDisplayName,
-                            onSignOut = { signOutUser(credentialManager, scope) },
-                            onDeleteAccount = {
-                                vm.deleteAccountAndData {
+                            onSignOut = {
+                                if (!isOfflineStandalone && credentialManager != null) {
                                     signOutUser(credentialManager, scope)
                                 }
                             },
+                            onDeleteAccount = {
+                                if (isOfflineStandalone) {
+                                    vm.deleteAccountAndData {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Local progress reset.")
+                                        }
+                                    }
+                                } else {
+                                    vm.deleteAccountAndData {
+                                        if (credentialManager != null) {
+                                            signOutUser(credentialManager, scope)
+                                        }
+                                    }
+                                }
+                            },
                             isDeletingAccount = isDeletingAccount,
+                            isOfflineStandalone = isOfflineStandalone,
                         )
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,
@@ -525,11 +581,16 @@ private fun AuthenticatedShell(
                                 leaderboardState = leaderboardState,
                                 matchesState = matchesState,
                                 onSelectMode = vm::selectLeaderboardMode,
-                                onOpenPlayGamesLeaderboard = {
-                                    val activity = context.findActivity()
-                                    if (activity != null) {
-                                        playGamesManager.openLeaderboardUi(activity, leaderboardMode) { msg ->
-                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                isOfflineStandalone = isOfflineStandalone,
+                                onOpenPlayGamesLeaderboard = if (isOfflineStandalone || playGamesManager == null) {
+                                    null
+                                } else {
+                                    {
+                                        val activity = context.findActivity()
+                                        if (activity != null) {
+                                            playGamesManager.openLeaderboardUi(activity, leaderboardMode) { msg ->
+                                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                                            }
                                         }
                                     }
                                 },

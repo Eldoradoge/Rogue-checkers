@@ -5,4 +5,5 @@
     <include domain="sharedpref" path="rogue_checkers_saves_v1.xml" />
     <include domain="sharedpref" path="rogue_checkers_achievements_v1.xml" />
     <include domain="sharedpref" path="rogue_checkers_combo_skins_v1.xml" />
+    <include domain="sharedpref" path="rogue_checkers_offline_v1.xml" />
 </full-backup-content>

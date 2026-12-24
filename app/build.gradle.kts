@@ -12,12 +12,16 @@ android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
+  val offlineBuild = (project.findProperty("offlineBuild") as? String)?.toBoolean() == true
+
   defaultConfig {
     applicationId = "com.aistudio.roguecheckers.kxrqvn"
     minSdk = 24
     targetSdk = 37
     versionCode = 11
     versionName = "11.0"
+
+    buildConfigField("boolean", "IS_OFFLINE_STANDALONE", offlineBuild.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

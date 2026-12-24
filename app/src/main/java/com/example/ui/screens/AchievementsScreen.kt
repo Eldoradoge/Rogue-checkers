@@ -90,6 +90,7 @@ fun AchievementsScreen(
     onOpenPlayGamesUi: () -> Unit,
     onOpenReliquary: () -> Unit,
     modifier: Modifier = Modifier,
+    isOfflineStandalone: Boolean = false,
     onOpenPlayGamesLeaderboards: () -> Unit = {},
 ) {
     BackHandler { onBack() }
@@ -176,11 +177,10 @@ fun AchievementsScreen(
                 }
             }
 
-            // Google Play Games Sync Card
-            GothicFrameCard(
-                borderColor = if (playGamesStatus.isSignedIn) EmeraldRelic.copy(alpha = 0.7f) else BrassGold.copy(alpha = 0.55f),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (isOfflineStandalone) {
+                GothicFrameCard(
+                    borderColor = EmeraldRelic.copy(alpha = 0.55f),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -188,118 +188,159 @@ fun AchievementsScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = (if (playGamesStatus.isSignedIn) EmeraldRelic else BrassGold).copy(alpha = 0.18f),
-                            border = BorderStroke(
-                                1.dp,
-                                (if (playGamesStatus.isSignedIn) EmeraldRelic else BrassGold).copy(alpha = 0.65f),
-                            ),
+                            color = EmeraldRelic.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
                             modifier = Modifier.size(40.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (playGamesStatus.isSignedIn) Icons.Filled.CloudDone else Icons.Filled.SportsEsports,
-                                    contentDescription = "Google Play Games status",
-                                    tint = if (playGamesStatus.isSignedIn) EmeraldRelic else BrassGoldBright,
+                                    imageVector = Icons.Filled.MilitaryTech,
+                                    contentDescription = "Offline edition trophy status",
+                                    tint = EmeraldRelic,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Google Play Games",
+                                text = "Offline Edition",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = playGamesStatus.statusMessage,
+                                text = "Trophies & secret animated skins are saved on this device.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (playGamesStatus.isSignedIn) EmeraldRelic else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (playGamesStatus.isSignedIn) {
-                            Button(
-                                onClick = onSyncPlayGames,
+                }
+            } else {
+                // Google Play Games Sync Card
+                GothicFrameCard(
+                    borderColor = if (playGamesStatus.isSignedIn) EmeraldRelic.copy(alpha = 0.7f) else BrassGold.copy(alpha = 0.55f),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldRelic,
-                                    contentColor = ObsidianNight,
+                                color = (if (playGamesStatus.isSignedIn) EmeraldRelic else BrassGold).copy(alpha = 0.18f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    (if (playGamesStatus.isSignedIn) EmeraldRelic else BrassGold).copy(alpha = 0.65f),
                                 ),
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (playGamesStatus.isSignedIn) Icons.Filled.CloudDone else Icons.Filled.SportsEsports,
+                                        contentDescription = "Google Play Games status",
+                                        tint = if (playGamesStatus.isSignedIn) EmeraldRelic else BrassGoldBright,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Google Play Games",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = playGamesStatus.statusMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (playGamesStatus.isSignedIn) EmeraldRelic else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (playGamesStatus.isSignedIn) {
+                                Button(
+                                    onClick = onSyncPlayGames,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EmeraldRelic,
+                                        contentColor = ObsidianNight,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("play_games_sync_button"),
+                                ) {
+                                    Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Sync", fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Button(
+                                    onClick = onLinkPlayGames,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BrassGold,
+                                        contentColor = ObsidianNight,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("play_games_link_button"),
+                                ) {
+                                    Icon(Icons.Filled.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Link Account", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenPlayGamesUi,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .testTag("play_games_sync_button"),
+                                    .testTag("play_games_overlay_button"),
                             ) {
-                                Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Sync", fontWeight = FontWeight.Bold)
+                                Text("Play Trophies", color = BrassGoldBright, maxLines = 1)
+                            }
+                        }
+
+                        if (!playGamesStatus.readiness.isFullyConfigured) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BrassGold.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                val r = playGamesStatus.readiness
+                                Text(
+                                    text = "Launch Setup: App ID ${if (r.hasValidProjectId) "✓" else "pending"} • Trophies ${r.configuredAchievements}/${r.totalAchievements} • Leaderboards ${r.configuredLeaderboards}/${r.totalLeaderboards}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
                             }
                         } else {
-                            Button(
-                                onClick = onLinkPlayGames,
+                            OutlinedButton(
+                                onClick = onOpenPlayGamesLeaderboards,
                                 shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = BrassGold,
-                                    contentColor = ObsidianNight,
-                                ),
+                                border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .height(48.dp)
-                                    .testTag("play_games_link_button"),
+                                    .testTag("play_games_leaderboards_button"),
                             ) {
-                                Icon(Icons.Filled.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = EmeraldRelic, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Link Account", fontWeight = FontWeight.Bold)
+                                Text("Open Play Games Leaderboards", color = EmeraldRelic, maxLines = 1)
                             }
-                        }
-                        OutlinedButton(
-                            onClick = onOpenPlayGamesUi,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("play_games_overlay_button"),
-                        ) {
-                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Play Trophies", color = BrassGoldBright, maxLines = 1)
-                        }
-                    }
-
-                    if (!playGamesStatus.readiness.isFullyConfigured) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = BrassGold.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.3f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            val r = playGamesStatus.readiness
-                            Text(
-                                text = "Launch Setup: App ID ${if (r.hasValidProjectId) "✓" else "pending"} • Trophies ${r.configuredAchievements}/${r.totalAchievements} • Leaderboards ${r.configuredLeaderboards}/${r.totalLeaderboards}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onOpenPlayGamesLeaderboards,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("play_games_leaderboards_button"),
-                        ) {
-                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = EmeraldRelic, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Open Play Games Leaderboards", color = EmeraldRelic, maxLines = 1)
                         }
                     }
                 }

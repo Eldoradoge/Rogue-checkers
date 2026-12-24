@@ -5,10 +5,12 @@
         <include domain="sharedpref" path="rogue_checkers_saves_v1.xml" />
         <include domain="sharedpref" path="rogue_checkers_achievements_v1.xml" />
         <include domain="sharedpref" path="rogue_checkers_combo_skins_v1.xml" />
+        <include domain="sharedpref" path="rogue_checkers_offline_v1.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="rogue_checkers_saves_v1.xml" />
         <include domain="sharedpref" path="rogue_checkers_achievements_v1.xml" />
         <include domain="sharedpref" path="rogue_checkers_combo_skins_v1.xml" />
+        <include domain="sharedpref" path="rogue_checkers_offline_v1.xml" />
     </device-transfer>
 </data-extraction-rules>

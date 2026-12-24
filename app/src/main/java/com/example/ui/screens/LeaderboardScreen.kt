@@ -57,6 +57,7 @@ fun LeaderboardScreen(
     matchesState: UiState<List<MatchRecord>>,
     onSelectMode: (GameMode) -> Unit,
     modifier: Modifier = Modifier,
+    isOfflineStandalone: Boolean = false,
     onOpenPlayGamesLeaderboard: (() -> Unit)? = null,
 ) {
     Box(
@@ -81,7 +82,11 @@ fun LeaderboardScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("CHRONICLE", style = MaterialTheme.typography.headlineLarge, color = BrassGoldBright)
                     Text(
-                        "Sovereigns of the crypt, synced in real time.",
+                        if (isOfflineStandalone) {
+                            "Personal best records saved on this device."
+                        } else {
+                            "Sovereigns of the crypt, synced in real time."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -174,7 +179,11 @@ fun LeaderboardScreen(
                                 )
                                 Text("No scores yet in ${selectedMode.label}", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Finish a match to claim the #1 throne!",
+                                    if (isOfflineStandalone) {
+                                        "Finish a match to record your personal best!"
+                                    } else {
+                                        "Finish a match to claim the #1 throne!"
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,

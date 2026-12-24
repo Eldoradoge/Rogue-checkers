@@ -22,7 +22,7 @@ import kotlinx.coroutines.tasks.await
 class GameRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
-) {
+) : RogueCheckersRepository {
     private fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
@@ -36,7 +36,7 @@ class GameRepository(
         return cleaned.ifBlank { "Tactician" }
     }
 
-    fun observeProfile(userId: String): Flow<UserProfile?> = flow {
+    override fun observeProfile(userId: String): Flow<UserProfile?> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
         val docRef = db.collection("users").document(uid)
@@ -60,7 +60,7 @@ class GameRepository(
         )
     }
 
-    suspend fun ensureProfile(userId: String, initialDisplayName: String?): Result<UserProfile> {
+    override suspend fun ensureProfile(userId: String, initialDisplayName: String?): Result<UserProfile> {
         var docPath = "users/$userId"
         return try {
             val uid = requireUserId()
@@ -108,7 +108,7 @@ class GameRepository(
         }
     }
 
-    suspend fun updateDisplayName(newName: String): Result<Unit> {
+    override suspend fun updateDisplayName(newName: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
@@ -150,7 +150,7 @@ class GameRepository(
      * Permanently deletes the signed-in user's Firestore match history, leaderboard entries,
      * user profile document, and Firebase Auth account (required by Google Play Data Safety policy).
      */
-    suspend fun deleteAccountData(): Result<Unit> {
+    override suspend fun deleteAccountData(): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
@@ -206,7 +206,7 @@ class GameRepository(
         }
     }
 
-    suspend fun unlockAndEquipBoardSkin(
+    override suspend fun unlockAndEquipBoardSkin(
         skinId: String,
         costCoins: Long,
         currentProfile: UserProfile,
@@ -242,7 +242,7 @@ class GameRepository(
         }
     }
 
-    suspend fun unlockAndEquipPieceSkin(
+    override suspend fun unlockAndEquipPieceSkin(
         skinId: String,
         costCoins: Long,
         currentProfile: UserProfile,
@@ -278,7 +278,7 @@ class GameRepository(
         }
     }
 
-    suspend fun grantAchievementSkins(
+    override suspend fun grantAchievementSkins(
         boardSkinIds: List<String>,
         pieceSkinIds: List<String>,
         currentProfile: UserProfile,
@@ -310,7 +310,7 @@ class GameRepository(
         }
     }
 
-    suspend fun spendCoins(
+    override suspend fun spendCoins(
         costCoins: Long,
         currentProfile: UserProfile,
     ): Result<Unit> {
@@ -336,7 +336,7 @@ class GameRepository(
         }
     }
 
-    suspend fun recordMatchResult(
+    override suspend fun recordMatchResult(
         mode: GameMode,
         won: Boolean,
         draw: Boolean,
@@ -435,7 +435,7 @@ class GameRepository(
         }
     }
 
-    fun observeLeaderboard(mode: GameMode): Flow<List<LeaderboardEntry>> = flow {
+    override fun observeLeaderboard(mode: GameMode): Flow<List<LeaderboardEntry>> = flow {
         val uid = requireUserId()
         val path = "leaderboard"
         emitAll(
@@ -467,7 +467,7 @@ class GameRepository(
         )
     }
 
-    fun observeRecentMatches(userId: String): Flow<List<MatchRecord>> = flow {
+    override fun observeRecentMatches(userId: String): Flow<List<MatchRecord>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "users/$uid/matches"

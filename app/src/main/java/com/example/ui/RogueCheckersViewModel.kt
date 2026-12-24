@@ -9,9 +9,9 @@ import com.example.achievements.AchievementProgress
 import com.example.achievements.AchievementStore
 import com.example.data.ComboSkinState
 import com.example.data.ComboSkinStore
-import com.example.data.GameRepository
 import com.example.data.LeaderboardEntry
 import com.example.data.MatchRecord
+import com.example.data.RogueCheckersRepository
 import com.example.data.SavedGameSnapshot
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
@@ -122,7 +122,7 @@ data class GameUiState(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RogueCheckersViewModel(
-    private val repository: GameRepository,
+    private val repository: RogueCheckersRepository,
     private val savedGameStore: SavedGameStore,
     private val achievementStore: AchievementStore,
     private val comboSkinStore: ComboSkinStore,
@@ -318,6 +318,7 @@ class RogueCheckersViewModel(
                     _savedGames.value = emptyMap()
                     _achievementProgress.value = AchievementProgress()
                     _comboSkinState.value = ComboSkinState()
+                    hasReconciledProfileAchievements = false
                     _isDeletingAccount.value = false
                     onDeleted()
                 }
