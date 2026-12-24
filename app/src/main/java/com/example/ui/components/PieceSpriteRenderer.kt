@@ -1065,6 +1065,26 @@ fun DrawScope.drawStyledCheckerPiece(
             drawCircle(Color(0xFFB3E5FC), radius * 0.095f, pipCenter)
         }
     }
+
+    // 12. Frostbite freeze overlay — crystalline cyan ring & frost glint
+    if (piece.frozenTurns > 0) {
+        drawCircle(
+            color = Color(0xFF38BDF8).copy(alpha = 0.28f),
+            radius = radius * 1.04f,
+            center = center,
+        )
+        drawCircle(
+            color = Color(0xFFE0F2FE).copy(alpha = 0.88f),
+            radius = radius * 1.06f,
+            center = center,
+            style = Stroke(width = radius * 0.09f),
+        )
+        drawSparkleStar(
+            center = Offset(center.x - radius * 0.52f, center.y - radius * 0.50f),
+            size = radius * 0.22f,
+            color = Color(0xFFE0F2FE),
+        )
+    }
 }
 
 fun DrawScope.drawSparkleStar(center: Offset, size: Float, color: Color) {

@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.AlertDialog
@@ -99,6 +101,8 @@ fun GameScreen(
     onProceedUpgradeDraft: () -> Unit,
     onReturnHome: () -> Unit,
     comboSkin: ComboSkin = ComboSkinCatalog.comboSkins.first(),
+    musicEnabled: Boolean = true,
+    onToggleMusic: () -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -176,6 +180,16 @@ fun GameScreen(
                                 tint = if (state.undoAvailable) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = onToggleMusic,
+                        modifier = Modifier.testTag("game_music_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (musicEnabled) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
+                            contentDescription = if (musicEnabled) "Mute background music" else "Unmute background music",
+                            tint = if (musicEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        )
                     }
                     IconButton(
                         onClick = onToggleSound,
@@ -319,22 +333,46 @@ fun GameScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (state.revivesRemaining > 0) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Favorite,
-                                        contentDescription = "Soul revives remaining",
-                                        tint = EmeraldRelic,
-                                        modifier = Modifier.size(13.dp),
-                                    )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val curseStacks = state.activeCurseStacks()
+                                if (curseStacks > 0) {
                                     Text(
-                                        text = "${state.revivesRemaining} Revive",
+                                        text = "CURSE ×${"%.2f".format(state.activeCurseMultiplier())}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldRelic,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BloodRose,
+                                        modifier = Modifier.testTag("game_curse_multiplier_badge"),
                                     )
+                                }
+                                if (state.winStreak > 0) {
+                                    Text(
+                                        text = "STREAK ${state.winStreak}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrassGoldBright,
+                                        modifier = Modifier.testTag("game_win_streak_badge"),
+                                    )
+                                }
+                                if (state.revivesRemaining > 0) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Favorite,
+                                            contentDescription = "Soul revives remaining",
+                                            tint = EmeraldRelic,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = "${state.revivesRemaining} Revive",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldRelic,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -555,6 +593,48 @@ private fun OutcomeDialog(
                         )
                     }
                 }
+                val hasBonusBreakdown = outcome.comboBonusScore > 0 ||
+                    outcome.comboBonusCoins > 0 ||
+                    outcome.streakBonusScore > 0 ||
+                    outcome.streakBonusCoins > 0 ||
+                    outcome.curseStacks > 0
+                if (hasBonusBreakdown) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("outcome_bonus_breakdown"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (outcome.comboBonusScore > 0 || outcome.comboBonusCoins > 0) {
+                                BreakdownRow(
+                                    label = "Combo Bonus",
+                                    value = "+${outcome.comboBonusScore} pts  •  +${outcome.comboBonusCoins}¢",
+                                    accent = EmeraldRelic,
+                                )
+                            }
+                            if (outcome.streakBonusScore > 0 || outcome.streakBonusCoins > 0) {
+                                BreakdownRow(
+                                    label = "Win Streak (×${outcome.winStreak})",
+                                    value = "+${outcome.streakBonusScore} pts  •  +${outcome.streakBonusCoins}¢",
+                                    accent = BrassGoldBright,
+                                )
+                            }
+                            if (outcome.curseStacks > 0) {
+                                BreakdownRow(
+                                    label = "${outcome.curseStacks} Curse${if (outcome.curseStacks == 1) "" else "s"}",
+                                    value = "×${"%.2f".format(outcome.curseMultiplier)} Winnings",
+                                    accent = BloodRose,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -597,5 +677,26 @@ private fun RewardStat(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.headlineMedium, color = color)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun BreakdownRow(label: String, value: String, accent: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+        )
     }
 }

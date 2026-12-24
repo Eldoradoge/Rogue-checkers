@@ -108,6 +108,10 @@ data class GameUiState(
     val activeModifiers: Map<String, Int> = emptyMap(),
     val upgradeDraftOptions: List<RogueModifier> = emptyList(),
     val draftRerollsRemaining: Int = 1,
+    val paidRerollsThisFloor: Int = 0,
+    val winStreak: Int = 0,
+    val matchComboScore: Int = 0,
+    val matchComboCoins: Int = 0,
     val revivesRemaining: Int = 0,
     val totalPlayerCapturesForHeal: Int = 0,
     val captureCombo: Int = 0,
@@ -118,7 +122,28 @@ data class GameUiState(
     val outcome: GameOutcomeInfo? = null,
     val undoAvailable: Boolean = false,
     val statusBanner: String? = null,
-)
+) {
+    fun paidRerollCost(): Int {
+        val mods = AggregatedModifiers.from(activeModifiers)
+        val raw = BASE_PAID_REROLL_COST + paidRerollsThisFloor * PAID_REROLL_STEP - mods.rerollCostDiscount
+        return raw.coerceAtLeast(MIN_PAID_REROLL_COST)
+    }
+
+    fun draftChoiceCount(): Int {
+        val mods = AggregatedModifiers.from(activeModifiers)
+        return (3 + mods.altarExtraChoices).coerceIn(3, 5)
+    }
+
+    fun activeCurseStacks(): Int = RogueModifierCatalog.countCurseStacks(activeModifiers)
+
+    fun activeCurseMultiplier(): Double = RogueModifierCatalog.curseMultiplier(activeModifiers)
+
+    companion object {
+        const val BASE_PAID_REROLL_COST = 25
+        const val PAID_REROLL_STEP = 15
+        const val MIN_PAID_REROLL_COST = 5
+    }
+}
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RogueCheckersViewModel(
@@ -144,6 +169,9 @@ class RogueCheckersViewModel(
 
     private val _soundEnabled = MutableStateFlow(true)
     val soundEnabled: StateFlow<Boolean> = _soundEnabled.asStateFlow()
+
+    private val _musicEnabled = MutableStateFlow(true)
+    val musicEnabled: StateFlow<Boolean> = _musicEnabled.asStateFlow()
 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
@@ -295,6 +323,14 @@ class RogueCheckersViewModel(
 
     fun toggleSound() {
         _soundEnabled.value = !_soundEnabled.value
+    }
+
+    fun toggleMusic() {
+        _musicEnabled.value = !_musicEnabled.value
+    }
+
+    fun setMusicEnabled(enabled: Boolean) {
+        _musicEnabled.value = enabled
     }
 
     fun updateDisplayName(name: String) {
@@ -490,13 +526,14 @@ class RogueCheckersViewModel(
         snap.undoStack.forEach { undoStack.addLast(it) }
 
         if (snap.isUpgradeDraft && mode == GameMode.ROGUELIKE) {
+            val choiceCount = (3 + AggregatedModifiers.from(snap.activeModifiers).altarExtraChoices).coerceIn(3, 5)
             val restoredDraft = snap.upgradeDraftOptionIds
                 .mapNotNull(RogueModifierCatalog::getById)
                 .ifEmpty {
                     RogueModifierCatalog.draftChoices(
                         activeModifiers = snap.activeModifiers,
                         floor = snap.floor + 1,
-                        count = 3,
+                        count = choiceCount,
                     )
                 }
             _game.value = GameUiState(
@@ -512,6 +549,10 @@ class RogueCheckersViewModel(
                 activeModifiers = snap.activeModifiers,
                 upgradeDraftOptions = restoredDraft,
                 draftRerollsRemaining = snap.draftRerollsRemaining,
+                paidRerollsThisFloor = snap.paidRerollsThisFloor,
+                winStreak = snap.winStreak,
+                matchComboScore = snap.matchComboScore,
+                matchComboCoins = snap.matchComboCoins,
                 revivesRemaining = snap.revivesRemaining,
                 totalPlayerCapturesForHeal = snap.totalPlayerCapturesForHeal,
                 undoAvailable = false,
@@ -541,6 +582,10 @@ class RogueCheckersViewModel(
             activeModifiers = snap.activeModifiers,
             upgradeDraftOptions = snap.upgradeDraftOptionIds.mapNotNull(RogueModifierCatalog::getById),
             draftRerollsRemaining = snap.draftRerollsRemaining,
+            paidRerollsThisFloor = snap.paidRerollsThisFloor,
+            winStreak = snap.winStreak,
+            matchComboScore = snap.matchComboScore,
+            matchComboCoins = snap.matchComboCoins,
             revivesRemaining = snap.revivesRemaining,
             totalPlayerCapturesForHeal = snap.totalPlayerCapturesForHeal,
             captureCombo = snap.captureCombo,
@@ -576,7 +621,7 @@ class RogueCheckersViewModel(
             RogueModifierCatalog.draftChoices(
                 activeModifiers = current.activeModifiers,
                 floor = current.floor + 1,
-                count = 3,
+                count = current.draftChoiceCount(),
             )
         }
         val rerolls = if (current.upgradeDraftOptions.isNotEmpty()) {
@@ -601,7 +646,8 @@ class RogueCheckersViewModel(
         val draft = RogueModifierCatalog.draftChoices(
             activeModifiers = current.activeModifiers,
             floor = current.floor + 1,
-            count = 3,
+            count = current.draftChoiceCount(),
+            excludeIds = current.upgradeDraftOptions.map { it.id }.toSet(),
         )
         _game.update {
             it.copy(
@@ -611,6 +657,39 @@ class RogueCheckersViewModel(
         }
         persistCurrentState(isUpgradeDraft = true)
         _hapticCue.tryEmit(HapticCue.SELECT)
+    }
+
+    fun paidRerollUpgradeDraft() {
+        val current = _game.value
+        val cost = current.paidRerollCost()
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        if (profile.coins < cost) {
+            _toastMessage.tryEmit("Need ${cost - profile.coins} more Sovereigns to refresh the Altar.")
+            return
+        }
+        viewModelScope.launch {
+            repository.spendCoins(cost.toLong(), profile)
+                .onSuccess {
+                    val freshDraft = RogueModifierCatalog.draftChoices(
+                        activeModifiers = current.activeModifiers,
+                        floor = current.floor + 1,
+                        count = current.draftChoiceCount(),
+                        excludeIds = current.upgradeDraftOptions.map { it.id }.toSet(),
+                    )
+                    _game.update {
+                        it.copy(
+                            upgradeDraftOptions = freshDraft,
+                            paidRerollsThisFloor = it.paidRerollsThisFloor + 1,
+                        )
+                    }
+                    persistCurrentState(isUpgradeDraft = true)
+                    _hapticCue.tryEmit(HapticCue.SELECT)
+                    _toastMessage.tryEmit("Altar refreshed for $cost Sovereigns!")
+                }
+                .onFailure {
+                    _toastMessage.tryEmit(it.message ?: "Could not refresh Altar.")
+                }
+        }
     }
 
     fun selectUpgradeAndAdvanceFloor(modifier: RogueModifier) {
@@ -628,6 +707,9 @@ class RogueCheckersViewModel(
             mods = aggregated,
         )
         val legal = CheckersEngine.getLegalMoves(nextBoard, Player.RED)
+        val curseTag = if (modifier.category == com.example.game.ModifierCategory.CURSE) {
+            " • ×${"%.2f".format(RogueModifierCatalog.curseMultiplier(updatedMods))} Winnings"
+        } else ""
         _game.value = GameUiState(
             mode = GameMode.ROGUELIKE,
             board = nextBoard,
@@ -638,13 +720,15 @@ class RogueCheckersViewModel(
             runTotalCaptures = current.runTotalCaptures,
             runCoinsEarned = current.runCoinsEarned,
             activeModifiers = updatedMods,
+            winStreak = current.winStreak,
+            paidRerollsThisFloor = 0,
             revivesRemaining = aggregated.reviveCount,
             bestCaptureCombo = current.bestCaptureCombo,
             statusBanner = "Floor $nextFloor • ${CheckersEngine.getFloorTitle(nextFloor)}",
         )
         persistCurrentState(isUpgradeDraft = false)
         _currentScreen.value = AppScreen.GAME
-        _toastMessage.tryEmit("Bound ${modifier.title}!")
+        _toastMessage.tryEmit("Bound ${modifier.title}!$curseTag")
     }
 
     fun undoLastMove() {
@@ -765,41 +849,60 @@ class RogueCheckersViewModel(
         )
 
         val nextNoProgress = if (outcome.wasCapture || outcome.crowned) 0 else current.noProgressPlies + 1
-        val nextTurn = if (outcome.multiJumpAvailable) current.turn else current.turn.opponent()
-        val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
+        val baseNextTurn = if (outcome.multiJumpAvailable) current.turn else current.turn.opponent()
+        val baseNextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
+
+        // Thaw the player who just completed their turn (frozen pieces missed this turn)
+        var resolvedBoard = if (baseNextTurn != current.turn) {
+            CheckersEngine.thawPieces(outcome.board, current.turn)
+        } else {
+            outcome.board
+        }
+        var nextTurn = baseNextTurn
+        var nextForced = baseNextForced
+        var skippedFrozenTurn = false
 
         val newCaptures = current.capturesThisMatch + outcome.enemyCapturedCount
         val nextCombo: Int
         val nextBestCombo: Int
         val comboBonusScore: Int
+        val comboBonusCoins: Int
         val nextComboPulse: Int
         if (current.turn == Player.RED) {
             if (outcome.enemyCapturedCount > 0) {
                 nextCombo = current.captureCombo + outcome.enemyCapturedCount
                 nextBestCombo = maxOf(current.bestCaptureCombo, nextCombo)
-                comboBonusScore = if (current.mode == GameMode.ROGUELIKE && nextCombo >= 2) {
-                    if (nextCombo >= 5) nextCombo * 15 else nextCombo * 10
+                comboBonusScore = if (nextCombo >= 2) {
+                    if (nextCombo >= 5) nextCombo * 30 else nextCombo * 20
+                } else 0
+                comboBonusCoins = if (nextCombo >= 2) {
+                    if (nextCombo >= 5) 8 else 4
                 } else 0
                 nextComboPulse = current.comboPulseCounter + 1
             } else if (!outcome.shieldBlocked) {
                 nextCombo = 0
                 nextBestCombo = current.bestCaptureCombo
                 comboBonusScore = 0
+                comboBonusCoins = 0
                 nextComboPulse = current.comboPulseCounter
             } else {
                 nextCombo = current.captureCombo
                 nextBestCombo = current.bestCaptureCombo
                 comboBonusScore = 0
+                comboBonusCoins = 0
                 nextComboPulse = current.comboPulseCounter
             }
         } else {
             nextCombo = current.captureCombo
             nextBestCombo = current.bestCaptureCombo
             comboBonusScore = 0
+            comboBonusCoins = 0
             nextComboPulse = current.comboPulseCounter
         }
 
         val newMatchScore = current.matchScore + outcome.bonusScore + comboBonusScore
+        val newMatchComboScore = current.matchComboScore + comboBonusScore
+        val newMatchComboCoins = current.matchComboCoins + comboBonusCoins
         val nextPlayerCapturesForHeal = if (current.turn == Player.RED && outcome.wasCapture && !outcome.shieldBlocked) {
             current.totalPlayerCapturesForHeal + 1
         } else {
@@ -807,8 +910,20 @@ class RogueCheckersViewModel(
         }
         val nextRevives = (current.revivesRemaining - outcome.revivedCount).coerceAtLeast(0)
 
-        val (isOver, winner) = CheckersEngine.evaluateWinner(outcome.board, nextTurn, nextNoProgress)
-        val nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(outcome.board, nextTurn, nextForced)
+        var (isOver, winner) = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress)
+        var nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced)
+
+        // If the next player has NO legal moves purely because all remaining pieces are frozen, thaw them and grant the turn back!
+        if (!isOver && nextLegal.isEmpty() && nextForced == null && resolvedBoard.any { it.owner == nextTurn && it.frozenTurns > 0 }) {
+            resolvedBoard = CheckersEngine.thawPieces(resolvedBoard, nextTurn)
+            nextTurn = current.turn
+            nextForced = null
+            skippedFrozenTurn = true
+            val recheck = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress)
+            isOver = recheck.first
+            winner = recheck.second
+            nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, null)
+        }
 
         val cue = when {
             outcome.shieldBlocked -> HapticCue.SHIELD_BREAK
@@ -819,15 +934,20 @@ class RogueCheckersViewModel(
         _hapticCue.tryEmit(cue)
 
         val banner = when {
+            skippedFrozenTurn -> "Foe frozen solid! Bonus turn!"
             outcome.revivedCount > 0 -> "Soul Revive raised a fallen piece!"
-            outcome.crownSmiteCount > 0 -> "Crowned! Pyre smote a foe!"
+            outcome.kingCaptureReviveTriggered -> "Regicide Grace raised a fallen pawn!"
+            outcome.crownSmiteCount > 0 && outcome.crowned -> "Crowned! Smote ${outcome.crownSmiteCount} foe(s)!"
+            outcome.crownSmiteCount > 0 -> "Chain Lightning smote ${outcome.crownSmiteCount} foe(s)!"
             outcome.shieldBlocked -> "Ward deflected the jump!"
             outcome.emberKills > 1 -> "Pyre consumed ${outcome.emberKills} foes!"
             outcome.emberKills == 1 -> "Pyre blasted an adjacent foe!"
+            outcome.frozenCount > 0 -> "Frostbite froze ${outcome.frozenCount} foe(s)!"
+            outcome.summonedCount > 0 -> "Raised ${outcome.summonedCount} pawn(s) on the back rank!"
             outcome.thornTriggered -> "Thorn Mail struck back!"
-            current.mode == GameMode.ROGUELIKE && current.turn == Player.RED && nextCombo >= 8 -> "MYTHIC ${nextCombo}× COMBO! +$comboBonusScore"
-            current.mode == GameMode.ROGUELIKE && current.turn == Player.RED && nextCombo >= 5 -> "RAMPAGE ${nextCombo}× COMBO! +$comboBonusScore"
-            current.mode == GameMode.ROGUELIKE && current.turn == Player.RED && nextCombo >= 3 -> "${nextCombo}× COMBO! +$comboBonusScore"
+            current.turn == Player.RED && nextCombo >= 8 -> "MYTHIC ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
+            current.turn == Player.RED && nextCombo >= 5 -> "RAMPAGE ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
+            current.turn == Player.RED && nextCombo >= 3 -> "${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
             outcome.crowned -> "Crowned a Regent!"
             outcome.multiJumpAvailable -> "Chain jump available!"
             else -> null
@@ -839,7 +959,7 @@ class RogueCheckersViewModel(
 
         _game.update {
             it.copy(
-                board = outcome.board,
+                board = resolvedBoard,
                 turn = nextTurn,
                 selectedPieceId = nextForced,
                 forcedPieceId = nextForced,
@@ -847,6 +967,8 @@ class RogueCheckersViewModel(
                 lastMoveFrom = SquarePos(move.fromRow, move.fromCol),
                 lastMoveTo = SquarePos(move.toRow, move.toCol),
                 matchScore = newMatchScore,
+                matchComboScore = newMatchComboScore,
+                matchComboCoins = newMatchComboCoins,
                 capturesThisMatch = newCaptures,
                 totalPlayerCapturesForHeal = nextPlayerCapturesForHeal,
                 captureCombo = nextCombo,
@@ -924,8 +1046,12 @@ class RogueCheckersViewModel(
         val playerWon = winner == Player.RED || (isRawDraw && state.mode == GameMode.ROGUELIKE && mods.drawCountsAsWin)
         val isDraw = isRawDraw && !playerWon
 
-        val survivingPieces = state.board.count { it.owner == Player.RED }
-        val survivingKings = state.board.count { it.owner == Player.RED && it.isKing }
+        val nextWinStreak = when {
+            state.mode == GameMode.ROGUELIKE && playerWon -> state.winStreak + 1
+            state.mode == GameMode.ROGUELIKE && !playerWon -> 0
+            playerWon -> state.winStreak + 1
+            else -> 0
+        }
 
         val modeMult = when (state.mode) {
             GameMode.ROGUELIKE -> 1.0 + (state.floor - 1) * 0.35
@@ -934,30 +1060,35 @@ class RogueCheckersViewModel(
             GameMode.AI_EASY -> 1.0
             GameMode.LOCAL_PVP -> 0.5
         }
-        val winBonus = if (playerWon) {
-            (500 * modeMult).toInt() +
-                mods.winScoreFlat +
-                survivingPieces * mods.scorePerSurviving +
-                survivingKings * mods.scorePerKingAtWin
-        } else if (isDraw) {
-            150
-        } else {
-            0
+
+        // Consecutive wins bonus (scales with streak)
+        val streakBonusScore = if (playerWon) nextWinStreak * 150 else 0
+        val streakBonusCoins = if (playerWon) nextWinStreak * 12 else 0
+
+        // Combo bonus accumulated during the match
+        val comboBonusScore = state.matchComboScore
+        val comboBonusCoins = state.matchComboCoins
+
+        // Curse multiplier (multiplies ALL winnings in Crypt Run based on active Curse stacks!)
+        val curseStacks = if (state.mode == GameMode.ROGUELIKE) state.activeCurseStacks() else 0
+        val curseMultiplier = if (state.mode == GameMode.ROGUELIKE) state.activeCurseMultiplier() else 1.0
+
+        val baseWinScore = when {
+            playerWon -> (500 * modeMult).toInt()
+            isDraw -> 150
+            else -> 0
         }
-        val finalMatchScore = state.matchScore + winBonus
+        val rawMatchScore = state.matchScore + baseWinScore + streakBonusScore
+        val finalMatchScore = (rawMatchScore * curseMultiplier).toInt()
 
         val baseCoins = when {
-            playerWon -> {
-                val base = (55 + state.capturesThisMatch * 10 + state.floor * 25) *
-                    (if (state.mode == GameMode.AI_HARD) 1.5 else 1.0)
-                base + mods.winCoinFlat +
-                    survivingPieces * mods.coinPerSurviving +
-                    survivingKings * mods.coinPerKingAtWin
-            }
+            playerWon -> (55 + state.capturesThisMatch * 10 + state.floor * 25) *
+                (if (state.mode == GameMode.AI_HARD) 1.5 else 1.0)
             isDraw -> 25.0 + state.capturesThisMatch * 5
             else -> 15.0 + state.capturesThisMatch * 4
         }
-        val finalCoins = (baseCoins * (1.0 + mods.coinBonusPct / 100.0)).toInt().coerceAtLeast(10)
+        val rawCoins = baseCoins + comboBonusCoins + streakBonusCoins
+        val finalCoins = (rawCoins * curseMultiplier).toInt().coerceAtLeast(10)
 
         val newRunScore = if (state.mode == GameMode.ROGUELIKE) state.runScore + finalMatchScore else finalMatchScore
         val newRunCaptures = if (state.mode == GameMode.ROGUELIKE) state.runTotalCaptures + state.capturesThisMatch else state.capturesThisMatch
@@ -975,13 +1106,20 @@ class RogueCheckersViewModel(
             coinsEarned = finalCoins,
             captures = state.capturesThisMatch,
             isFinalRunLoss = isFinalRunLoss,
+            comboBonusScore = comboBonusScore,
+            comboBonusCoins = comboBonusCoins,
+            winStreak = nextWinStreak,
+            streakBonusScore = streakBonusScore,
+            streakBonusCoins = streakBonusCoins,
+            curseStacks = curseStacks,
+            curseMultiplier = curseMultiplier,
         )
 
         val preRolledDraft = if (state.mode == GameMode.ROGUELIKE && playerWon) {
             RogueModifierCatalog.draftChoices(
                 activeModifiers = state.activeModifiers,
                 floor = state.floor + 1,
-                count = 3,
+                count = state.draftChoiceCount(),
             )
         } else {
             emptyList()
@@ -994,8 +1132,10 @@ class RogueCheckersViewModel(
                 runScore = newRunScore,
                 runTotalCaptures = newRunCaptures,
                 runCoinsEarned = newRunCoins,
+                winStreak = nextWinStreak,
                 upgradeDraftOptions = preRolledDraft,
                 draftRerollsRemaining = initialRerolls,
+                paidRerollsThisFloor = 0,
                 outcome = outcomeInfo,
                 isAiThinking = false,
                 selectedPieceId = null,
@@ -1173,6 +1313,10 @@ class RogueCheckersViewModel(
             activeModifiers = st.activeModifiers,
             upgradeDraftOptionIds = st.upgradeDraftOptions.map { it.id },
             draftRerollsRemaining = st.draftRerollsRemaining,
+            paidRerollsThisFloor = st.paidRerollsThisFloor,
+            winStreak = st.winStreak,
+            matchComboScore = st.matchComboScore,
+            matchComboCoins = st.matchComboCoins,
             revivesRemaining = st.revivesRemaining,
             totalPlayerCapturesForHeal = st.totalPlayerCapturesForHeal,
             captureCombo = st.captureCombo,

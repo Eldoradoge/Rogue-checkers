@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -60,6 +61,10 @@ import com.example.achievements.AchievementCatalog
 import com.example.achievements.AchievementStore
 import com.example.achievements.PlayGamesManager
 import com.example.achievements.PlayGamesStatus
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.audio.BackgroundMusicManager
 import com.example.audio.SoundEffectsManager
 import com.example.auth.findActivity
 import com.example.auth.signOutUser
@@ -226,6 +231,13 @@ private fun AuthenticatedShell(
         if (isOfflineStandalone) null else CredentialManager.create(context)
     }
     val soundManager = remember(context) { SoundEffectsManager(context) }
+    val audioPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("rogue_checkers_audio_prefs", Context.MODE_PRIVATE)
+    }
+    val initialMusicEnabled = remember(audioPrefs) { audioPrefs.getBoolean("music_enabled", true) }
+    val musicManager = remember(initialMusicEnabled) {
+        BackgroundMusicManager().apply { setEnabled(initialMusicEnabled) }
+    }
     val playGamesManager = remember(context, isOfflineStandalone) {
         if (isOfflineStandalone) null else PlayGamesManager(context)
     }
@@ -240,6 +252,11 @@ private fun AuthenticatedShell(
     }
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(initialMusicEnabled) {
+        vm.setMusicEnabled(initialMusicEnabled)
+    }
 
     LaunchedEffect(playGamesManager) {
         if (playGamesManager != null) {
@@ -249,6 +266,21 @@ private fun AuthenticatedShell(
 
     DisposableEffect(soundManager) {
         onDispose { soundManager.release() }
+    }
+
+    DisposableEffect(musicManager, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> musicManager.onHostResume()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> musicManager.onHostPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            musicManager.release()
+        }
     }
 
     val screen by vm.currentScreen.collectAsStateWithLifecycle()
@@ -262,7 +294,15 @@ private fun AuthenticatedShell(
     val playGamesStatus by (playGamesManager?.status ?: offlinePlayGamesStatus).collectAsStateWithLifecycle()
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
     val soundEnabled by vm.soundEnabled.collectAsStateWithLifecycle()
+    val musicEnabled by vm.musicEnabled.collectAsStateWithLifecycle()
     val isDeletingAccount by vm.isDeletingAccount.collectAsStateWithLifecycle()
+
+    val onToggleMusic: () -> Unit = {
+        val next = !musicEnabled
+        vm.setMusicEnabled(next)
+        musicManager.setEnabled(next)
+        audioPrefs.edit().putBoolean("music_enabled", next).apply()
+    }
 
     val profile = (profileState as? UiState.Success)?.data
         ?: UserProfile(
@@ -325,6 +365,7 @@ private fun AuthenticatedShell(
                 comboSkin = comboSkin,
                 hapticsEnabled = hapticsEnabled,
                 soundEnabled = soundEnabled,
+                musicEnabled = musicEnabled,
                 onBack = { vm.navigateBack() },
                 onSquareTap = vm::onSquareTapped,
                 onPieceDragStart = vm::onPieceDragStart,
@@ -333,6 +374,7 @@ private fun AuthenticatedShell(
                 onRestart = vm::restartCurrentMatch,
                 onToggleHaptics = vm::toggleHaptics,
                 onToggleSound = vm::toggleSound,
+                onToggleMusic = onToggleMusic,
                 onProceedUpgradeDraft = vm::proceedToUpgradeDraft,
                 onReturnHome = { vm.navigateTo(AppScreen.HOME) },
             )
@@ -350,8 +392,10 @@ private fun AuthenticatedShell(
     if (screen == AppScreen.UPGRADE_DRAFT) {
         UpgradeDraftScreen(
             state = gameState,
+            playerCoins = profile.coins,
             onSelectUpgrade = vm::selectUpgradeAndAdvanceFloor,
             onReroll = vm::rerollUpgradeDraft,
+            onPaidReroll = vm::paidRerollUpgradeDraft,
             onBackHome = { vm.navigateTo(AppScreen.HOME) },
         )
         return
@@ -559,6 +603,8 @@ private fun AuthenticatedShell(
                             },
                             isDeletingAccount = isDeletingAccount,
                             isOfflineStandalone = isOfflineStandalone,
+                            musicEnabled = musicEnabled,
+                            onToggleMusic = onToggleMusic,
                         )
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,

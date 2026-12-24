@@ -1,151 +1,136 @@
 package com.example.game
 
 /**
- * Complete Grimoire of 112 Roguelike Modifiers (8 core relics + 104 Gothic expansion modifiers)
- * across 6 categories: Blade, Aegis, Royalty, Shadow, Greed, and Curse.
+ * Grimoire of pure-gameplay Roguelike Modifiers across 6 categories:
+ * Blade, Aegis, Royalty, Shadow, Arcana, and Curse.
+ *
+ * Score and Sovereign bonuses come from capture combos, consecutive match wins,
+ * and the active Curse Multiplier (+25% winnings per Curse stack).
  */
 object RogueModifierCatalog {
 
+    const val CURSE_MULTIPLIER_PER_STACK = 0.25
+
     val all: List<RogueModifier> = listOf(
         // ============================================================
-        // CORE FOUNDATIONS (8)
+        // BLADE — Offense, Pierce, Pyre & Enemy Breaking (17)
         // ============================================================
-        RogueModifier("core_aegis", "Aegis Plating", "AEGIS", "Grant 1 shield charge to 3 frontline pieces. Blocks the first capture attempt.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 4, ModifierEffect(extraShields = 3)),
-        RogueModifier("core_backstep", "Vanguard Stride", "VANG", "All pawns may step and capture backward before crowning.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 1, ModifierEffect(grantBackstep = true)),
-        RogueModifier("core_crown", "Royal Decree", "KING", "Crown 1 additional frontline piece as a King at match start.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 4, ModifierEffect(startKings = 1)),
-        RogueModifier("core_lancer", "Lancer Crown", "GLIDE", "Kings glide any distance along open diagonals to move and jump.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(grantFlyingKing = true)),
         RogueModifier("core_ember", "Ember Capture", "PYRE", "Whenever your Kings capture, blast 1 adjacent enemy piece.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 1, ModifierEffect(grantEmberCapture = true)),
-        RogueModifier("core_thorn", "Thorn Mail", "THORN", "Equip 3 frontline pieces with thorns that strike their captor.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 4, ModifierEffect(thornTargets = 3)),
-        RogueModifier("core_reinforce", "Reinforcements", "+PAWN", "Deploy 1 bonus pawn on an open forward square each battle.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 3, ModifierEffect(extraPawns = 1)),
-        RogueModifier("core_midas", "Golden Bounty", "GOLD", "+250 capture score and +20% Sovereigns earned.", ModifierCategory.GREED, UpgradeRarity.COMMON, 4, ModifierEffect(captureScoreFlat = 250, coinBonusPct = 20)),
-
-        // ============================================================
-        // BLADE — Offense & Captures (18 new)
-        // ============================================================
-        RogueModifier("blade_guillotine", "Guillotine", "GUILL", "+450 bonus score when capturing an enemy King.", ModifierCategory.BLADE, UpgradeRarity.RARE, 3, ModifierEffect(kingCaptureBonus = 450)),
-        RogueModifier("blade_crimson_harvest", "Crimson Harvest", "HARV", "Every capture grants +160 flat score and +10% capture multiplier.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 4, ModifierEffect(captureScoreFlat = 160, captureScorePct = 10)),
-        RogueModifier("blade_blood_tithe", "Blood Tithe", "TITHE", "+22% score on every capture and +20 flat win Sovereigns.", ModifierCategory.BLADE, UpgradeRarity.RARE, 3, ModifierEffect(captureScorePct = 22, winCoinFlat = 20)),
         RogueModifier("blade_exec_edge", "Executioner's Edge", "EXEC", "King captures unleash +1 extra Ember blast target.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(grantEmberCapture = true, emberRange = 1)),
-        RogueModifier("blade_twin_fang", "Twin Fang", "FANG", "Multi-jump chain captures grant +350 extra score per jump.", ModifierCategory.BLADE, UpgradeRarity.RARE, 3, ModifierEffect(multiJumpBonus = 350)),
-        RogueModifier("blade_reaper_toll", "Reaper's Toll", "REAP", "Banish 1 enemy frontline pawn at the start of every battle.", ModifierCategory.BLADE, UpgradeRarity.RELIC, 2, ModifierEffect(enemyPawnRemove = 1)),
-        RogueModifier("blade_bone_crusher", "Bone Crusher", "CRUSH", "Cracking an enemy shield awards +180 score and breaks 1 enemy shield at start.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 3, ModifierEffect(shieldBreakScore = 180, enemyShieldStrip = 1)),
         RogueModifier("blade_sanguine_surge", "Sanguine Surge", "SURGE", "All pawns gain Ember Blast on capture, not only Kings!", ModifierCategory.BLADE, UpgradeRarity.RELIC, 1, ModifierEffect(grantEmberCapture = true, emberForAllPieces = true)),
-        RogueModifier("blade_chain_cleave", "Chain Cleave", "CLEAV", "Multi-jump captures award +500 bonus score and restore 1 shield every 3 captures.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(multiJumpBonus = 500, shieldOnCaptureEvery = 3)),
-        RogueModifier("blade_butcher_hook", "Butcher's Hook", "HOOK", "+120 capture score and strip 1 enemy Thorn Mail piece at match start.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 3, ModifierEffect(captureScoreFlat = 120, enemyThornStrip = 1)),
-        RogueModifier("blade_lacerate", "Lacerate", "LACER", "Equip 2 frontline pieces with Thorn Mail and gain +100 capture score.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 3, ModifierEffect(thornTargets = 2, captureScoreFlat = 100)),
-        RogueModifier("blade_vampiric_lash", "Vampiric Lash", "VAMP", "Every 2nd capture grants +1 shield charge to your capturing piece.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 1, ModifierEffect(shieldOnCaptureEvery = 2)),
-        RogueModifier("blade_decapitate", "Decapitate", "DECAP", "Demote 1 starting enemy King back into a pawn and +200 King capture score.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyKingDemote = 1, kingCaptureBonus = 200)),
+        RogueModifier("blade_reaper_toll", "Reaper's Toll", "REAP", "Banish 1 enemy frontline pawn at the start of every battle.", ModifierCategory.BLADE, UpgradeRarity.RELIC, 2, ModifierEffect(enemyPawnRemove = 1)),
+        RogueModifier("blade_armor_piercer", "Armor Piercer", "PIERC", "Your captures shatter ALL enemy wards and slay the target outright!", ModifierCategory.BLADE, UpgradeRarity.RELIC, 1, ModifierEffect(pierceShield = true)),
+        RogueModifier("blade_chain_lightning", "Chain Lightning", "ZAP", "Every multi-jump continuation smites 1 enemy anywhere on the board.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(chainSmiteCount = 1)),
+        RogueModifier("blade_shatter_blast", "Shatter Blast", "SHATR", "Cracking an enemy shield triggers an Ember blast on an adjacent foe.", ModifierCategory.BLADE, UpgradeRarity.RARE, 1, ModifierEffect(emberOnShieldBreak = true)),
+        RogueModifier("blade_vampiric_fang", "Vampiric Fang", "VAMP", "Capturing or cracking a shielded foe steals +1 shield for your attacker.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 1, ModifierEffect(vampireStealShield = true)),
+        RogueModifier("blade_decapitate", "Decapitate", "DECAP", "Demote 1 starting enemy King back into a regular pawn.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyKingDemote = 1)),
         RogueModifier("blade_blight_strike", "Blight Strike", "BLIGT", "Strip 2 enemy starting shields before Turn 1.", ModifierCategory.BLADE, UpgradeRarity.RARE, 3, ModifierEffect(enemyShieldStrip = 2)),
-        RogueModifier("blade_dread_reckoning", "Dread Reckoning", "RECKN", "+35% capture score multiplier across all pieces.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 3, ModifierEffect(captureScorePct = 35)),
-        RogueModifier("blade_nightfall", "Nightfall Strike", "NFALL", "+180 capture score and +150 shield-break score.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 3, ModifierEffect(captureScoreFlat = 180, shieldBreakScore = 150)),
-        RogueModifier("blade_frenzy_leap", "Frenzy Leap", "FRENZ", "+260 multi-jump bonus and +12% capture score.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 3, ModifierEffect(multiJumpBonus = 260, captureScorePct = 12)),
-        RogueModifier("blade_ashen_ruin", "Ashen Ruin", "RUIN", "Ember Capture strikes up to +1 additional nearby enemy and +150 capture score.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(grantEmberCapture = true, emberRange = 1, captureScoreFlat = 150)),
+        RogueModifier("blade_bone_crusher", "Bone Crusher", "CRUSH", "Strip 1 enemy starting shield and equip 1 Thorn Mail.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 3, ModifierEffect(enemyShieldStrip = 1, thornTargets = 1)),
+        RogueModifier("blade_butcher_hook", "Butcher's Hook", "HOOK", "Strip 1 enemy Thorn Mail piece and 1 shield at match start.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 3, ModifierEffect(enemyThornStrip = 1, enemyShieldStrip = 1)),
+        RogueModifier("blade_opening_salvo", "Opening Salvo", "SALVO", "Fire 1 smite bolt at the enemy before Turn 1 begins.", ModifierCategory.BLADE, UpgradeRarity.RARE, 3, ModifierEffect(smiteOnStart = 1)),
+        RogueModifier("blade_storm_barrage", "Storm Barrage", "STORM", "Fire 2 smite bolts at the enemy right as battle starts!", ModifierCategory.BLADE, UpgradeRarity.RELIC, 1, ModifierEffect(smiteOnStart = 2)),
+        RogueModifier("blade_cinder_wave", "Cinder Wave", "CINDR", "Ember blasts hit +1 extra adjacent enemy and trigger on shield breaks.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 1, ModifierEffect(grantEmberCapture = true, emberRange = 1, emberOnShieldBreak = true)),
+        RogueModifier("blade_crimson_spite", "Crimson Spite", "SPITE", "When an enemy slays your piece, it detonates and hits 1 adjacent foe!", ModifierCategory.BLADE, UpgradeRarity.RARE, 1, ModifierEffect(martyrExplode = true)),
+        RogueModifier("blade_momentum_spikes", "Momentum Spikes", "SPIKE", "Completing a multi-jump equips your jumping piece with Thorn Mail.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 1, ModifierEffect(thornOnMultiJump = true)),
 
         // ============================================================
-        // AEGIS — Defense & Survival (18 new)
+        // AEGIS — Defense, Wards, Thorns & Survival (18)
         // ============================================================
+        RogueModifier("core_aegis", "Aegis Plating", "AEGIS", "Grant 1 shield charge to 3 frontline pieces. Blocks the first capture.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 4, ModifierEffect(extraShields = 3)),
+        RogueModifier("core_thorn", "Thorn Mail", "THORN", "Equip 3 frontline pieces with thorns that strike their captor.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 4, ModifierEffect(thornTargets = 3)),
         RogueModifier("aegis_sanctified", "Sanctified Plate", "SANCT", "All 4 frontline pieces start with a protective shield.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 1, ModifierEffect(shieldFrontRow = true)),
         RogueModifier("aegis_iron_bastion", "Iron Bastion", "BASTN", "Grant 1 shield charge to 2 back-rank guardians.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(backrankShields = 2)),
         RogueModifier("aegis_gargoyle", "Gargoyle Skin", "GARG", "Add 2 shield charges and 1 Thorn Mail to your frontline.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 3, ModifierEffect(extraShields = 2, thornTargets = 1)),
-        RogueModifier("aegis_crypt_ward", "Crypt Ward", "WARD", "Every King starts each match with +1 shield charge.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(kingShields = 1)),
+        RogueModifier("aegis_crypt_ward", "Crypt Ward", "WARD", "Every starting King begins each match with +1 shield charge.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(kingShields = 1)),
         RogueModifier("aegis_last_stand", "Last Stand", "STAND", "Your first fallen piece each match resurrects on an open back square.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 3, ModifierEffect(reviveCount = 1)),
         RogueModifier("aegis_martyr_vow", "Martyr's Vow", "MARTY", "Equip 2 pieces with Thorn Mail and resurrect 1 fallen piece.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(thornTargets = 2, reviveCount = 1)),
         RogueModifier("aegis_reliquary", "Reliquary Shell", "RELIQ", "Grant 4 total shield charges spread across your frontline.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(extraShields = 4)),
         RogueModifier("aegis_ossuary", "Ossuary Wall", "OSSUA", "All 4 back-rank pieces begin shielded.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 2, ModifierEffect(backrankShields = 4)),
-        RogueModifier("aegis_bulwark", "Bulwark Oath", "BULWK", "+1 shield charge and +80 score for every surviving piece at victory.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(extraShields = 1, scorePerSurviving = 80)),
         RogueModifier("aegis_wrought_iron", "Wrought Iron", "IRON", "Equip 4 frontline pieces with Thorn Mail spikes.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 2, ModifierEffect(thornTargets = 4)),
+        RogueModifier("aegis_bramble_gate", "Bramble Gate", "BRAMB", "Equip 2 back-rank guardians with Thorn Mail spikes.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 2, ModifierEffect(backRankThorns = 2)),
         RogueModifier("aegis_saints_grace", "Saints' Grace", "GRACE", "Crowning grants the newly minted King +1 shield charge.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(shieldOnCrown = 1)),
         RogueModifier("aegis_stoneform", "Stoneform", "STONE", "Every 3rd capture restores 1 shield charge to your capturing piece.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 1, ModifierEffect(shieldOnCaptureEvery = 3)),
-        RogueModifier("aegis_vigilant", "Vigilant Guard", "VIGIL", "Back-rank shields +1 and enemy Thorn Mail stripped -1.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(backrankShields = 1, enemyThornStrip = 1)),
-        RogueModifier("aegis_blood_aegis", "Blood Aegis", "BAEG", "Grant 2 shields and +120 shield-break score.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(extraShields = 2, shieldBreakScore = 120)),
-        RogueModifier("aegis_chalice", "Chalice Barrier", "CHAL", "Stalemate draws count as victories, plus +2 shields.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 1, ModifierEffect(drawCountsAsWin = true, extraShields = 2)),
-        RogueModifier("aegis_bone_mail", "Bone Mail", "BMAIL", "Crowning automatically grants Thorn Mail to the new King.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 1, ModifierEffect(thornOnCrown = true, thornTargets = 1)),
-        RogueModifier("aegis_cathedral", "Cathedral Vault", "VAULT", "Add 2 back-rank shields and +60 score per surviving piece.", ModifierCategory.AEGIS, UpgradeRarity.COMMON, 3, ModifierEffect(backrankShields = 2, scorePerSurviving = 60)),
+        RogueModifier("aegis_blood_sip", "Sanguine Ward", "SWARD", "Every 2nd capture grants +1 shield charge to your capturing piece.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 1, ModifierEffect(shieldOnCaptureEvery = 2)),
+        RogueModifier("aegis_frost_ward", "Glacial Ward", "FWARD", "Whenever your shield blocks an attack, freeze the attacker for 1 turn!", ModifierCategory.AEGIS, UpgradeRarity.RARE, 1, ModifierEffect(freezeOnShieldBreak = true)),
+        RogueModifier("aegis_chain_fortify", "Battle Hymn", "HYMN", "Multi-jump continuations grant +1 shield charge to your jumper.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 2, ModifierEffect(fortifyOnMultiJump = 1)),
         RogueModifier("aegis_soul_anchor", "Soul Anchor", "ANCHR", "Resurrect up to 2 fallen pieces each battle!", ModifierCategory.AEGIS, UpgradeRarity.RELIC, 1, ModifierEffect(reviveCount = 2)),
 
         // ============================================================
-        // ROYALTY — Crowning & Kings (18 new)
+        // ROYALTY — Crowning, Kings & Army Growth (16)
         // ============================================================
+        RogueModifier("core_crown", "Royal Decree", "KING", "Crown 1 additional frontline piece as a King at match start.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 4, ModifierEffect(startKings = 1)),
+        RogueModifier("core_reinforce", "Reinforcements", "+PAWN", "Deploy 1 bonus pawn on an open forward square each battle.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 3, ModifierEffect(extraPawns = 1)),
         RogueModifier("roy_dark_coronation", "Dark Coronation", "CORON", "Crowning strikes 1 enemy piece (breaks shield or destroys it!).", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(burnEnemyOnCrown = 1)),
-        RogueModifier("roy_usurper", "Usurper's Right", "USURP", "Start with 1 extra King and +300 King capture bonus.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(startKings = 1, kingCaptureBonus = 300)),
-        RogueModifier("roy_sovereign_wrath", "Sovereign's Wrath", "WRATH", "Crowning awards +400 score and blasts 1 enemy piece.", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(crownScoreFlat = 400, burnEnemyOnCrown = 1)),
-        RogueModifier("roy_iron_scepter", "Iron Scepter", "SCEPT", "+250 score on crowning and +1 shield on all starting Kings.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 3, ModifierEffect(crownScoreFlat = 250, kingShields = 1)),
-        RogueModifier("roy_obsidian_throne", "Obsidian Throne", "THRON", "Start with 2 additional pieces crowned as Kings!", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(startKings = 2)),
-        RogueModifier("roy_gilded_mandate", "Gilded Mandate", "MANDT", "+300 victory score per surviving King.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 4, ModifierEffect(scorePerKingAtWin = 300)),
-        RogueModifier("roy_hollow_crown", "Hollow Crown", "HOLLW", "Crowning grants +1 shield and +200 crown score.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 3, ModifierEffect(shieldOnCrown = 1, crownScoreFlat = 200)),
-        RogueModifier("roy_prince_ashes", "Prince of Ashes", "PRNCE", "Deploy 1 bonus pawn already protected by 1 shield.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(extraPawns = 1, extraShields = 1)),
-        RogueModifier("roy_regent_stride", "Regent's Stride", "REGNT", "Your Kings glide across diagonals and gain +1 shield.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 1, ModifierEffect(grantFlyingKing = true, kingShields = 1)),
-        RogueModifier("roy_diadem_thorns", "Diadem of Thorns", "DIADM", "Kings gain Thorn Mail on crowning and +150 crown score.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(thornOnCrown = true, crownScoreFlat = 150)),
-        RogueModifier("roy_emperor_decree", "Emperor's Decree", "EMPR", "Win with +25 Sovereigns per surviving King.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 3, ModifierEffect(coinPerKingAtWin = 25)),
-        RogueModifier("roy_grave_monarch", "Graveyard Monarch", "GMON", "Start with 1 King and resurrect 1 fallen piece per match.", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(startKings = 1, reviveCount = 1)),
-        RogueModifier("roy_scarlet_mantle", "Scarlet Mantle", "MANTL", "Crowning triggers +350 score and +15% capture score.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(crownScoreFlat = 350, captureScorePct = 15)),
-        RogueModifier("roy_pale_sovereign", "Pale Sovereign", "PALE", "Demote 1 starting enemy King to a regular pawn.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(enemyKingDemote = 1)),
-        RogueModifier("roy_cursed_lineage", "Cursed Lineage", "LINEG", "Deploy 2 extra pawns at match start!", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 1, ModifierEffect(extraPawns = 2)),
-        RogueModifier("roy_bloodline_heir", "Bloodline Heir", "HEIR", "+180 score per surviving King and +10 Sovereigns per King.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 3, ModifierEffect(scorePerKingAtWin = 180, coinPerKingAtWin = 10)),
-        RogueModifier("roy_crownbreaker", "Crownbreaker", "CBRK", "+600 bonus score for capturing enemy Kings and demote 1 King.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 1, ModifierEffect(kingCaptureBonus = 600, enemyKingDemote = 1)),
-        RogueModifier("roy_eternal_reign", "Eternal Reign", "REIGN", "Win bonus +600 score and +2 shield charges on Kings.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(winScoreFlat = 600, kingShields = 2)),
+        RogueModifier("roy_sovereign_wrath", "Sovereign's Wrath", "WRATH", "Crowning blasts 2 enemy pieces anywhere on the board!", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(burnEnemyOnCrown = 2)),
+        RogueModifier("roy_obsidian_throne", "Obsidian Throne", "THRON", "Start with 2 additional frontline pieces crowned as Kings!", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(startKings = 2)),
+        RogueModifier("roy_citadel_regent", "Citadel Regent", "CITAD", "Crown 1 back-rank guardian as a King at match start.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 3, ModifierEffect(startBackRankKings = 1)),
+        RogueModifier("roy_prince_ashes", "Prince of Ashes", "PRNCE", "Deploy 1 bonus pawn and grant 1 frontline shield.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(extraPawns = 1, extraShields = 1)),
+        RogueModifier("roy_cursed_lineage", "Cursed Lineage", "LINEG", "Deploy 2 extra pawns on open forward squares!", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 1, ModifierEffect(extraPawns = 2)),
+        RogueModifier("roy_regent_stride", "Regent's Stride", "REGNT", "Your Kings glide across diagonals and start with +1 shield.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 1, ModifierEffect(grantFlyingKing = true, kingShields = 1)),
+        RogueModifier("roy_bone_mail", "Diadem of Thorns", "DIADM", "Crowning automatically grants Thorn Mail to the new King.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 1, ModifierEffect(thornOnCrown = true, thornTargets = 1)),
+        RogueModifier("roy_royal_summons", "Royal Summons", "SUMMN", "Whenever a pawn is crowned, summon 1 fresh pawn on your back rank.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(spawnPawnOnCrown = 1)),
+        RogueModifier("roy_short_coronation", "Early Ascension", "ASCEN", "Your pawns crown 1 row closer to home! (Stacks up to 2 rows.)", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 2, ModifierEffect(pawnPromotionRowShift = 1)),
+        RogueModifier("roy_grave_monarch", "Graveyard Monarch", "GMON", "Start with 1 extra King and resurrect 1 fallen piece per match.", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(startKings = 1, reviveCount = 1)),
+        RogueModifier("roy_regicide_grace", "Regicide Grace", "REGIC", "Slaying an enemy King immediately resurrects 1 fallen pawn!", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 1, ModifierEffect(kingCaptureRevive = true)),
+        RogueModifier("roy_pale_sovereign", "Pale Sovereign", "PALE", "Demote 1 starting enemy King and grant your Kings +1 shield.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(enemyKingDemote = 1, kingShields = 1)),
+        RogueModifier("roy_iron_guard", "Iron Guard", "IGURD", "Add 1 starting King and 2 back-rank shield wards.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 2, ModifierEffect(startKings = 1, backrankShields = 2)),
 
         // ============================================================
-        // SHADOW — Movement & Tactics (17 new)
+        // SHADOW — Mobility, Vaulting & Frostbite Control (15)
         // ============================================================
-        RogueModifier("shdw_phantom_step", "Phantom Step", "PHNTM", "Earn +20 score every time you make a tactical move.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 4, ModifierEffect(moveScoreFlat = 20)),
-        RogueModifier("shdw_mistwalk", "Mistwalk", "MIST", "All pawns gain backward movement and +15 move score.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 1, ModifierEffect(grantBackstep = true, moveScoreFlat = 15)),
-        RogueModifier("shdw_gloom_stride", "Gloom Stride", "GLOOM", "Flying Kings enabled and +250 multi-jump bonus.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(grantFlyingKing = true, multiJumpBonus = 250)),
-        RogueModifier("shdw_wraith_glide", "Wraith Glide", "WRAIH", "Kings glide diagonals and +200 crown score.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(grantFlyingKing = true, crownScoreFlat = 200)),
-        RogueModifier("shdw_dusk_ambush", "Dusk Ambush", "AMBSH", "Strip 1 enemy shield and gain +200 capture score.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 3, ModifierEffect(enemyShieldStrip = 1, captureScoreFlat = 200)),
-        RogueModifier("shdw_grave_leap", "Grave Leap", "GLEAP", "+320 bonus score on multi-jumps and +1 draft reroll.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(multiJumpBonus = 320, draftRerolls = 1)),
-        RogueModifier("shdw_catacomb", "Catacomb Tunnel", "TUNNL", "+1 extra pawn on the forward rank and +15 move score.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 2, ModifierEffect(extraPawns = 1, moveScoreFlat = 15)),
-        RogueModifier("shdw_veil_ash", "Veil of Ash", "VEIL", "Remove 1 enemy Thorn Mail piece and grant 1 shield.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 3, ModifierEffect(enemyThornStrip = 1, extraShields = 1)),
-        RogueModifier("shdw_silent_stalker", "Silent Stalker", "STALK", "+35 move score per step and +10% capture score.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(moveScoreFlat = 35, captureScorePct = 10)),
-        RogueModifier("shdw_nightwing", "Nightwing", "NWING", "Pawns move backward and earn +200 multi-jump bonus.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 1, ModifierEffect(grantBackstep = true, multiJumpBonus = 200)),
-        RogueModifier("shdw_ravens_path", "Ravens' Path", "RAVEN", "Gain +2 free Rerolls in every future Upgrade Draft.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 2, ModifierEffect(draftRerolls = 2)),
-        RogueModifier("shdw_umbral_dash", "Umbral Dash", "UMBR", "+150 capture score and +180 shield-break score.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 3, ModifierEffect(captureScoreFlat = 150, shieldBreakScore = 180)),
-        RogueModifier("shdw_coffin_flank", "Coffin Flank", "FLANK", "Remove 1 enemy shield and grant 1 bonus pawn.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(enemyShieldStrip = 1, extraPawns = 1)),
-        RogueModifier("shdw_vesper_drift", "Vesper Drift", "VESPR", "Stalemate draws count as wins and +250 victory score.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 1, ModifierEffect(drawCountsAsWin = true, winScoreFlat = 250)),
-        RogueModifier("shdw_shroud_step", "Shroud Step", "SHRD", "Grant 1 shield to 1 back-rank piece and +25 move score.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 3, ModifierEffect(backrankShields = 1, moveScoreFlat = 25)),
-        RogueModifier("shdw_ebon_passage", "Ebon Passage", "EBON", "Strip 2 enemy Thorn Mail pieces and +100 victory score.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(enemyThornStrip = 2, winScoreFlat = 100)),
-        RogueModifier("shdw_ghost_return", "Ghostly Return", "GHOST", "Resurrect 1 fallen piece and gain +1 draft reroll.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 2, ModifierEffect(reviveCount = 1, draftRerolls = 1)),
+        RogueModifier("core_backstep", "Vanguard Stride", "VANG", "All pawns may step and capture backward before crowning.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 1, ModifierEffect(grantBackstep = true)),
+        RogueModifier("core_lancer", "Lancer Crown", "GLIDE", "Kings glide any distance along open diagonals to move and jump.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(grantFlyingKing = true)),
+        RogueModifier("shdw_vault_step", "Acrobat's Vault", "VAULT", "Your pieces may leap over adjacent allies onto empty dark squares.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 1, ModifierEffect(grantLeapFriendly = true)),
+        RogueModifier("shdw_frost_touch", "Frostbite Touch", "FROST", "Captures freeze 1 adjacent enemy piece for 1 turn.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 2, ModifierEffect(freezeOnCapture = 1)),
+        RogueModifier("shdw_flash_freeze", "Winter Ambush", "CHILL", "Start every battle with 1 frontline enemy frozen for 1 turn.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 3, ModifierEffect(freezeOnStart = 1)),
+        RogueModifier("shdw_blizzard_veil", "Blizzard Veil", "BLIZZ", "Freeze 2 frontline enemies at start and enable Frost Ward!", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(freezeOnStart = 2, freezeOnShieldBreak = true)),
+        RogueModifier("shdw_veil_ash", "Veil of Ash", "VEIL", "Strip 1 enemy Thorn Mail piece and grant 1 frontline shield.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 3, ModifierEffect(enemyThornStrip = 1, extraShields = 1)),
+        RogueModifier("shdw_coffin_flank", "Coffin Flank", "FLANK", "Strip 1 enemy shield and deploy 1 bonus forward pawn.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(enemyShieldStrip = 1, extraPawns = 1)),
+        RogueModifier("shdw_ebon_passage", "Ebon Passage", "EBON", "Strip 2 enemy Thorn Mail pieces before Turn 1.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(enemyThornStrip = 2)),
+        RogueModifier("shdw_phantom_cloak", "Phantom Cloak", "CLOAK", "Gain Backstep pawns and leap over allies in one fluid relic!", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(grantBackstep = true, grantLeapFriendly = true)),
+        RogueModifier("shdw_mist_step", "Mist Step", "MIST", "Vault over allies and strip 1 enemy starting shield.", ModifierCategory.SHADOW, UpgradeRarity.COMMON, 2, ModifierEffect(grantLeapFriendly = true, enemyShieldStrip = 1)),
+        RogueModifier("shdw_glacial_chains", "Glacial Chains", "GCHIN", "Every capture freezes 1 adjacent enemy; multi-jumps fortify +1 shield.", ModifierCategory.SHADOW, UpgradeRarity.RELIC, 1, ModifierEffect(freezeOnCapture = 1, fortifyOnMultiJump = 1)),
+        RogueModifier("shdw_dispel_sigil", "Dispel Sigil", "DISPL", "Cracking an enemy King's shield demotes it back to a pawn!", ModifierCategory.SHADOW, UpgradeRarity.RARE, 1, ModifierEffect(demoteOnShieldBreak = true)),
+        RogueModifier("shdw_night_stalker", "Night Stalker", "STALK", "Demote 1 enemy King and strip 1 enemy Thorn Mail piece.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(enemyKingDemote = 1, enemyThornStrip = 1)),
+        RogueModifier("shdw_ghost_return", "Ghostly Return", "GHOST", "Resurrect 1 fallen piece and gain +1 free Altar reroll.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 2, ModifierEffect(reviveCount = 1, draftRerolls = 1)),
 
         // ============================================================
-        // GREED — Score, Coins & Economy (17 new)
+        // ARCANA — Altar Mastery, Fate & Summoning (14)
         // ============================================================
-        RogueModifier("greed_tithe_collector", "Tithe Collector", "TCOL", "+30% Gold Sovereigns earned from every battle.", ModifierCategory.GREED, UpgradeRarity.COMMON, 4, ModifierEffect(coinBonusPct = 30)),
-        RogueModifier("greed_alms_blood", "Alms of Blood", "ALMS", "+300 capture score and +15% Sovereigns.", ModifierCategory.GREED, UpgradeRarity.COMMON, 3, ModifierEffect(captureScoreFlat = 300, coinBonusPct = 15)),
-        RogueModifier("greed_gilded_coffin", "Gilded Coffin", "COFFN", "+60 flat Gold Sovereigns on every victory.", ModifierCategory.GREED, UpgradeRarity.COMMON, 4, ModifierEffect(winCoinFlat = 60)),
-        RogueModifier("greed_miser_seal", "Miser's Seal", "MISER", "+12 Sovereigns for every surviving piece at victory.", ModifierCategory.GREED, UpgradeRarity.RARE, 3, ModifierEffect(coinPerSurviving = 12)),
-        RogueModifier("greed_cursed_coin", "Cursed Coin", "CCOIN", "+50% Sovereigns earned and +400 win score.", ModifierCategory.GREED, UpgradeRarity.EPIC, 2, ModifierEffect(coinBonusPct = 50, winScoreFlat = 400)),
-        RogueModifier("greed_tax_ravens", "Tax of Ravens", "TAX", "+180 score and +150 win score per victory.", ModifierCategory.GREED, UpgradeRarity.COMMON, 3, ModifierEffect(captureScoreFlat = 180, winScoreFlat = 150)),
-        RogueModifier("greed_plundered", "Plundered Relics", "PLUND", "+1000 bonus score on victory!", ModifierCategory.GREED, UpgradeRarity.EPIC, 3, ModifierEffect(winScoreFlat = 1000)),
-        RogueModifier("greed_treasury_key", "Treasury Key", "TKEY", "+45 win Sovereigns and +1 free draft reroll.", ModifierCategory.GREED, UpgradeRarity.COMMON, 3, ModifierEffect(winCoinFlat = 45, draftRerolls = 1)),
-        RogueModifier("greed_tollbooth", "Tollbooth", "TOLL", "+150 score per surviving piece on win.", ModifierCategory.GREED, UpgradeRarity.RARE, 3, ModifierEffect(scorePerSurviving = 150)),
-        RogueModifier("greed_hoard_brass", "Hoard of Brass", "HOARD", "+20% Sovereigns and +20% capture score.", ModifierCategory.GREED, UpgradeRarity.RARE, 3, ModifierEffect(coinBonusPct = 20, captureScorePct = 20)),
-        RogueModifier("greed_merchant_pact", "Merchant's Pact", "MPACT", "+100 win Sovereigns on every floor cleared.", ModifierCategory.GREED, UpgradeRarity.EPIC, 2, ModifierEffect(winCoinFlat = 100)),
-        RogueModifier("greed_golden_chalice", "Golden Chalice", "GCHAL", "+200 crown score and +25% Sovereigns.", ModifierCategory.GREED, UpgradeRarity.RARE, 2, ModifierEffect(crownScoreFlat = 200, coinBonusPct = 25)),
-        RogueModifier("greed_sexton_pay", "Sexton's Pay", "SEXTON", "+35 win Sovereigns and +250 win score.", ModifierCategory.GREED, UpgradeRarity.COMMON, 3, ModifierEffect(winCoinFlat = 35, winScoreFlat = 250)),
-        RogueModifier("greed_indulgence", "Indulgence", "INDLG", "+250 shield-break score and +20% Sovereigns.", ModifierCategory.GREED, UpgradeRarity.COMMON, 3, ModifierEffect(shieldBreakScore = 250, coinBonusPct = 20)),
-        RogueModifier("greed_bounty_ledger", "Bounty Ledger", "LEDGR", "+350 King capture score and +30 win Sovereigns.", ModifierCategory.GREED, UpgradeRarity.RARE, 2, ModifierEffect(kingCaptureBonus = 350, winCoinFlat = 30)),
-        RogueModifier("greed_obsidian_ingot", "Obsidian Ingot", "INGOT", "+500 win score and +8 Sovereigns per surviving piece.", ModifierCategory.GREED, UpgradeRarity.COMMON, 3, ModifierEffect(winScoreFlat = 500, coinPerSurviving = 8)),
-        RogueModifier("greed_crown_jewels", "Crown Jewels", "JEWEL", "+400 score & +30 Sovereigns per surviving King!", ModifierCategory.GREED, UpgradeRarity.RELIC, 1, ModifierEffect(scorePerKingAtWin = 400, coinPerKingAtWin = 30)),
+        RogueModifier("arc_ravens_path", "Ravens' Path", "RAVEN", "Gain +2 free Rerolls in every future Altar draft.", ModifierCategory.ARCANA, UpgradeRarity.COMMON, 2, ModifierEffect(draftRerolls = 2)),
+        RogueModifier("arc_question_card", "Expanded Altar", "ALTAR", "Reveal +1 extra modifier choice in every future Altar draft!", ModifierCategory.ARCANA, UpgradeRarity.RARE, 2, ModifierEffect(altarExtraChoices = 1)),
+        RogueModifier("arc_merchant_seal", "Merchant's Seal", "MSEAL", "Paid Altar refreshes cost 15 fewer Sovereigns (min 5).", ModifierCategory.ARCANA, UpgradeRarity.COMMON, 3, ModifierEffect(rerollCostDiscount = 15)),
+        RogueModifier("arc_chalice_fate", "Chalice of Fate", "CHAL", "Stalemate draws count as victories, plus +2 frontline shields.", ModifierCategory.ARCANA, UpgradeRarity.RARE, 1, ModifierEffect(drawCountsAsWin = true, extraShields = 2)),
+        RogueModifier("arc_necromancy", "Rite of Bones", "NECRO", "Every 3rd capture raises a fresh pawn on your back rank!", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 1, ModifierEffect(spawnPawnOnCaptureEvery = 3)),
+        RogueModifier("arc_dark_legion", "Endless Legion", "LEGIO", "Every 2nd capture raises a fresh pawn on your back rank!", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 1, ModifierEffect(spawnPawnOnCaptureEvery = 2)),
+        RogueModifier("arc_vesper_pact", "Vesper Pact", "VESPR", "Stalemate draws count as wins and give +1 free Altar reroll.", ModifierCategory.ARCANA, UpgradeRarity.COMMON, 1, ModifierEffect(drawCountsAsWin = true, draftRerolls = 1)),
+        RogueModifier("arc_mirror_ward", "Shattered Ward", "SWARD", "Cracking an enemy shield both blasts an adjacent foe and dispels Kings!", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 1, ModifierEffect(emberOnShieldBreak = true, demoteOnShieldBreak = true)),
+        RogueModifier("arc_lightning_spire", "Lightning Spire", "SPIRE", "Chain jumps smite 1 foe and opening turns fire 1 smite bolt.", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 1, ModifierEffect(chainSmiteCount = 1, smiteOnStart = 1)),
+        RogueModifier("arc_astral_dice", "Astral Dice", "DICE", "Gain +1 free Altar reroll and +1 extra choice every future draft.", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 1, ModifierEffect(draftRerolls = 1, altarExtraChoices = 1)),
+        RogueModifier("arc_martyr_banner", "Martyr's Banner", "BANNR", "Fallen allies detonate on death and 1 resurrects each battle.", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 1, ModifierEffect(martyrExplode = true, reviveCount = 1)),
+        RogueModifier("arc_crown_forge", "Crown Forge", "FORGE", "Crowning grants +1 shield, Thorn Mail, and spawns 1 pawn.", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 1, ModifierEffect(shieldOnCrown = 1, thornOnCrown = true, spawnPawnOnCrown = 1)),
+        RogueModifier("arc_reaper_scythe", "Reaper's Scythe", "SCYTH", "Slaying an enemy King revives 1 pawn and strips 1 enemy ward.", ModifierCategory.ARCANA, UpgradeRarity.RARE, 1, ModifierEffect(kingCaptureRevive = true, enemyShieldStrip = 1)),
+        RogueModifier("arc_vigilant_eye", "Vigilant Eye", "VIGIL", "Freeze 1 foe on start, strip 1 enemy ward, and +1 back ward.", ModifierCategory.ARCANA, UpgradeRarity.COMMON, 2, ModifierEffect(freezeOnStart = 1, enemyShieldStrip = 1, backrankShields = 1)),
 
         // ============================================================
-        // CURSE — High-Risk Gothic Pacts (16 new)
+        // CURSE — High-Risk Pacts (+25% Score & Coin Multiplier each!) (16)
         // ============================================================
-        RogueModifier("curse_hex_rot", "Hex of Rot", "ROT", "Pact: Enemy gains 1 shield, you earn +60% capture score!", ModifierCategory.CURSE, UpgradeRarity.RARE, 2, ModifierEffect(enemyExtraShield = 1, captureScorePct = 60)),
-        RogueModifier("curse_bane_kings", "Bane of Kings", "BANE", "Pact: Enemy gains 1 King, you gain +1200 victory score!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyExtraKing = 1, winScoreFlat = 1200)),
-        RogueModifier("curse_shattered_mirrors", "Shattered Mirrors", "MIRR", "Pact: Sacrifice 1 pawn, gain 2 starting Kings!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(playerPawnSacrifice = 1, startKings = 2)),
-        RogueModifier("curse_toll_bell", "Toll the Bell", "BELL", "Pact: Enemy gains 1 shield, all pieces deal Ember Blast!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraShield = 1, grantEmberCapture = true, emberForAllPieces = true)),
-        RogueModifier("curse_weeping_gargoyle", "Weeping Gargoyle", "WEEP", "Pact: Sacrifice 1 pawn, gain 4 shield charges.", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(playerPawnSacrifice = 1, extraShields = 4)),
-        RogueModifier("curse_ash_to_ash", "Ash to Ash", "ASH", "Pact: Sacrifice 1 pawn, banish 2 enemy pawns!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(playerPawnSacrifice = 1, enemyPawnRemove = 2)),
-        RogueModifier("curse_plague_wind", "Plague Wind", "PLAG", "Pact: Enemy gains 2 shields, you gain +80% Sovereigns.", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyExtraShield = 2, coinBonusPct = 80)),
-        RogueModifier("curse_dread_silence", "Dread Silence", "SILNC", "Pact: Sacrifice 1 pawn, enable Flying Kings + Backstep!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(playerPawnSacrifice = 1, grantFlyingKing = true, grantBackstep = true)),
-        RogueModifier("curse_soul_debt", "Soul Debt", "DEBT", "Pact: Enemy gains 1 shield, earn +150 win Sovereigns.", ModifierCategory.CURSE, UpgradeRarity.RARE, 2, ModifierEffect(enemyExtraShield = 1, winCoinFlat = 150)),
-        RogueModifier("curse_glass_cannon", "Glass Cannon", "GLASS", "Pact: Enemy gains 1 King, gain +80% capture score!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 2, ModifierEffect(enemyExtraKing = 1, captureScorePct = 80)),
-        RogueModifier("curse_blood_moon", "Blood Moon", "BMOON", "Pact: Enemy gains 1 shield, +500 capture score!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyExtraShield = 1, captureScoreFlat = 500)),
-        RogueModifier("curse_black_candle", "Black Candle", "CNDL", "Pact: Enemy gains 1 shield, resurrect 2 fallen pieces!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 1, ModifierEffect(enemyExtraShield = 1, reviveCount = 2)),
-        RogueModifier("curse_forbidden_tome", "Forbidden Tome", "TOME", "Pact: Sacrifice 1 pawn, +3 free draft rerolls & +700 win score.", ModifierCategory.CURSE, UpgradeRarity.RARE, 1, ModifierEffect(playerPawnSacrifice = 1, draftRerolls = 3, winScoreFlat = 700)),
-        RogueModifier("curse_broken_vow", "Broken Vow", "BVOW", "Pact: Enemy gains 1 King, +2 starting Kings & Ember Capture!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraKing = 1, startKings = 2, grantEmberCapture = true)),
-        RogueModifier("curse_grim_harvest", "Grim Harvest", "GRIM", "Pact: Enemy gains 1 shield, +100% win coins & +250 capture score.", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraShield = 1, coinBonusPct = 100, captureScoreFlat = 250)),
-        RogueModifier("curse_twilight_pact", "Twilight Pact", "TWILT", "Pact: Enemy gains 1 King, earn +1000 win score & +100 win coins.", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyExtraKing = 1, winScoreFlat = 1000, winCoinFlat = 100)),
+        RogueModifier("curse_shattered_mirrors", "Shattered Mirrors", "MIRR", "Curse (+25% mult): Sacrifice 1 pawn, gain 2 starting Kings!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(playerPawnSacrifice = 1, startKings = 2)),
+        RogueModifier("curse_toll_bell", "Toll the Bell", "BELL", "Curse (+25% mult): Foe gains 1 ward, ALL your pieces deal Ember Blast!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraShield = 1, grantEmberCapture = true, emberForAllPieces = true)),
+        RogueModifier("curse_weeping_gargoyle", "Weeping Gargoyle", "WEEP", "Curse (+25% mult): Sacrifice 1 pawn, gain 4 shield charges.", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(playerPawnSacrifice = 1, extraShields = 4)),
+        RogueModifier("curse_ash_to_ash", "Ash to Ash", "ASH", "Curse (+25% mult): Sacrifice 1 pawn, banish 2 enemy pawns!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(playerPawnSacrifice = 1, enemyPawnRemove = 2)),
+        RogueModifier("curse_dread_silence", "Dread Silence", "SILNC", "Curse (+25% mult): Sacrifice 1 pawn, unlock Flying Kings + Backstep!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(playerPawnSacrifice = 1, grantFlyingKing = true, grantBackstep = true)),
+        RogueModifier("curse_black_candle", "Black Candle", "CNDL", "Curse (+25% mult): Foe gains 1 ward, resurrect 2 fallen pieces!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 1, ModifierEffect(enemyExtraShield = 1, reviveCount = 2)),
+        RogueModifier("curse_broken_vow", "Broken Vow", "BVOW", "Curse (+25% mult): Foe gains 1 King, gain +2 Kings & Ember Capture!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraKing = 1, startKings = 2, grantEmberCapture = true)),
+        RogueModifier("curse_blood_chalice", "Blood Chalice", "BCHAL", "Curse (+25% mult): Foe gains 1 extra pawn, your captures pierce ALL wards!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraPawn = 1, pierceShield = true)),
+        RogueModifier("curse_forbidden_tome", "Forbidden Tome", "TOME", "Curse (+25% mult): Sacrifice 1 pawn, +2 Altar rerolls & +1 choice!", ModifierCategory.CURSE, UpgradeRarity.RARE, 1, ModifierEffect(playerPawnSacrifice = 1, draftRerolls = 2, altarExtraChoices = 1)),
+        RogueModifier("curse_iron_maiden", "Iron Maiden", "MAIDN", "Curse (+25% mult): Foe gains 1 Thorn Mail, you gain 3 Thorn Mail & Martyr!", ModifierCategory.CURSE, UpgradeRarity.RARE, 2, ModifierEffect(enemyExtraThorn = 1, thornTargets = 3, martyrExplode = true)),
+        RogueModifier("curse_pale_waltz", "Pale Waltz", "WALTZ", "Curse (+25% mult): Foe pawns gain Backstep; your pieces Vault + Backstep!", ModifierCategory.CURSE, UpgradeRarity.RARE, 1, ModifierEffect(enemyBackstepCurse = true, grantLeapFriendly = true, grantBackstep = true)),
+        RogueModifier("curse_eclipse_wings", "Eclipse Wings", "ECLPS", "Curse (+25% mult): Foe Kings glide; yours glide + freeze on capture!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 1, ModifierEffect(enemyFlyingCurse = true, grantFlyingKing = true, freezeOnCapture = 1)),
+        RogueModifier("curse_ashen_oath", "Ashen Oath", "AOATH", "Curse (+25% mult): Foe Kings deal Pyre; fire 2 opening smites!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 1, ModifierEffect(enemyEmberCurse = true, smiteOnStart = 2)),
+        RogueModifier("curse_crimson_debt", "Crimson Debt", "CDEBT", "Curse (+25% mult): Foe gains 2 wards, steal shields & chain smite!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyExtraShield = 2, vampireStealShield = true, chainSmiteCount = 1)),
+        RogueModifier("curse_throne_of_thorns", "Throne of Thorns", "TTHRN", "Curse (+25% mult): Foe gains 1 King & 1 Thorn; early crown + spawn!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraKing = 1, enemyExtraThorn = 1, pawnPromotionRowShift = 1, spawnPawnOnCrown = 1)),
+        RogueModifier("curse_grim_gambit", "Grim Gambit", "GAMBT", "Curse (+25% mult): Foe gains 1 extra pawn & 1 ward (pure multiplier pact!).", ModifierCategory.CURSE, UpgradeRarity.COMMON, 3, ModifierEffect(enemyExtraPawn = 1, enemyExtraShield = 1)),
     )
 
     private val byId: Map<String, RogueModifier> = all.associateBy { it.id }
@@ -154,17 +139,28 @@ object RogueModifierCatalog {
 
     fun count(): Int = all.size
 
+    fun countCurseStacks(activeModifiers: Map<String, Int>): Int =
+        activeModifiers.entries.sumOf { (id, stacks) ->
+            if (stacks > 0 && byId[id]?.category == ModifierCategory.CURSE) stacks else 0
+        }
+
+    fun curseMultiplier(activeModifiers: Map<String, Int>): Double =
+        1.0 + countCurseStacks(activeModifiers) * CURSE_MULTIPLIER_PER_STACK
+
     fun draftChoices(
         activeModifiers: Map<String, Int>,
         floor: Int,
         count: Int = 3,
+        excludeIds: Set<String> = emptySet(),
     ): List<RogueModifier> {
         val eligible = all.filter { mod ->
             (activeModifiers[mod.id] ?: 0) < mod.maxStacks
         }.ifEmpty { all }
 
+        // Prefer fresh choices when rerolling if enough eligible modifiers exist.
+        val preferredPool = eligible.filterNot { it.id in excludeIds }
+        val pool = (if (preferredPool.size >= count) preferredPool else eligible).toMutableList()
         val result = mutableListOf<RogueModifier>()
-        val pool = eligible.toMutableList()
 
         repeat(count) {
             if (pool.isEmpty()) return@repeat

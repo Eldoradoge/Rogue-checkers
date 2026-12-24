@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
@@ -77,6 +81,7 @@ import com.example.ui.theme.BurnishedCrimson
 import com.example.ui.theme.EmeraldRelic
 import com.example.ui.theme.ObsidianNight
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     profile: UserProfile,
@@ -98,6 +103,8 @@ fun HomeScreen(
     onDeleteAccount: () -> Unit,
     isDeletingAccount: Boolean = false,
     isOfflineStandalone: Boolean = false,
+    musicEnabled: Boolean = true,
+    onToggleMusic: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showEditName by remember { mutableStateOf(false) }
@@ -886,11 +893,33 @@ fun HomeScreen(
                 }
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
+                TextButton(
+                    onClick = onToggleMusic,
+                    modifier = Modifier.testTag("home_music_button"),
+                ) {
+                    Icon(
+                        imageVector = if (musicEnabled) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
+                        contentDescription = if (musicEnabled) "Mute background music" else "Unmute background music",
+                        tint = if (musicEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (musicEnabled) "Music: On" else "Music: Off",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (musicEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                )
                 TextButton(
                     onClick = onOpenEula,
                     modifier = Modifier.testTag("home_eula_button"),

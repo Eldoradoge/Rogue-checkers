@@ -32,6 +32,10 @@ data class SavedGameSnapshot(
     val totalPlayerCapturesForHeal: Int,
     val captureCombo: Int = 0,
     val bestCaptureCombo: Int = 0,
+    val paidRerollsThisFloor: Int = 0,
+    val winStreak: Int = 0,
+    val matchComboScore: Int = 0,
+    val matchComboCoins: Int = 0,
     val undoStack: List<BoardSnapshot>,
     val savedAtMillis: Long,
 ) {
@@ -127,6 +131,10 @@ class SavedGameStore(
         put("totalPlayerCapturesForHeal", snap.totalPlayerCapturesForHeal)
         put("captureCombo", snap.captureCombo)
         put("bestCaptureCombo", snap.bestCaptureCombo)
+        put("paidRerollsThisFloor", snap.paidRerollsThisFloor)
+        put("winStreak", snap.winStreak)
+        put("matchComboScore", snap.matchComboScore)
+        put("matchComboCoins", snap.matchComboCoins)
         put(
             "undoStack",
             JSONArray().apply {
@@ -217,6 +225,10 @@ class SavedGameStore(
             totalPlayerCapturesForHeal = obj.optInt("totalPlayerCapturesForHeal", 0),
             captureCombo = obj.optInt("captureCombo", 0),
             bestCaptureCombo = obj.optInt("bestCaptureCombo", 0),
+            paidRerollsThisFloor = obj.optInt("paidRerollsThisFloor", 0),
+            winStreak = obj.optInt("winStreak", 0),
+            matchComboScore = obj.optInt("matchComboScore", 0),
+            matchComboCoins = obj.optInt("matchComboCoins", 0),
             undoStack = undoList,
             savedAtMillis = obj.optLong("savedAtMillis", 0L),
         )
@@ -236,6 +248,8 @@ class SavedGameStore(
                     put("hasFlyingKing", p.hasFlyingKing)
                     put("hasEmberCapture", p.hasEmberCapture)
                     put("hasThornMail", p.hasThornMail)
+                    put("hasLeapFriendly", p.hasLeapFriendly)
+                    put("frozenTurns", p.frozenTurns)
                 },
             )
         }
@@ -256,6 +270,8 @@ class SavedGameStore(
                 hasFlyingKing = o.optBoolean("hasFlyingKing", false),
                 hasEmberCapture = o.optBoolean("hasEmberCapture", false),
                 hasThornMail = o.optBoolean("hasThornMail", false),
+                hasLeapFriendly = o.optBoolean("hasLeapFriendly", false),
+                frozenTurns = o.optInt("frozenTurns", 0),
             )
         }
         return list

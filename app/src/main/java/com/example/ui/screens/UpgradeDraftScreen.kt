@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +80,7 @@ import com.example.game.RogueModifier
 import com.example.game.RogueModifierCatalog
 import com.example.game.UpgradeRarity
 import com.example.ui.GameUiState
+import com.example.ui.components.CoinPill
 import com.example.ui.components.GothicDivider
 import com.example.ui.components.ModifierChip
 import com.example.ui.components.ModifierDetailDialog
@@ -99,8 +101,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun UpgradeDraftScreen(
     state: GameUiState,
+    playerCoins: Long = 0L,
     onSelectUpgrade: (RogueModifier) -> Unit,
     onReroll: () -> Unit,
+    onPaidReroll: () -> Unit = {},
     onBackHome: () -> Unit,
 ) {
     BackHandler { onBackHome() }
@@ -252,6 +256,50 @@ fun UpgradeDraftScreen(
                 }
             }
 
+            // Coin balance, win streak, and Curse multiplier status pills
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoinPill(
+                    coins = playerCoins,
+                    modifier = Modifier.testTag("draft_coin_balance"),
+                )
+                if (state.winStreak > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = BrassGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("draft_win_streak_badge"),
+                    ) {
+                        Text(
+                            text = "STREAK ${state.winStreak}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrassGoldBright,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                val curseStacks = state.activeCurseStacks()
+                if (curseStacks > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = BloodRose.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, BloodRose.copy(alpha = 0.60f)),
+                        modifier = Modifier.testTag("draft_curse_multiplier_badge"),
+                    ) {
+                        Text(
+                            text = "CURSE ×${"%.2f".format(state.activeCurseMultiplier())}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BloodRose,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+
             // Clear gesture hint pill
             Surface(
                 shape = CircleShape,
@@ -308,40 +356,89 @@ fun UpgradeDraftScreen(
                 )
             }
 
-            // Ceremonial Reroll Altar button with remaining charge pips
-            OutlinedButton(
-                onClick = onReroll,
-                enabled = state.draftRerollsRemaining > 0,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(
-                    width = 1.25.dp,
-                    color = if (state.draftRerollsRemaining > 0) BrassGold.copy(alpha = 0.80f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (state.draftRerollsRemaining > 0) BrassGold.copy(alpha = 0.12f) else Color.Transparent,
-                    contentColor = BrassGoldBright,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("reroll_draft_button"),
-            ) {
-                Icon(Icons.Filled.Casino, contentDescription = "Reroll modifiers", modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (state.draftRerollsRemaining > 0) {
-                        "Reroll Altar (${state.draftRerollsRemaining} left)"
-                    } else {
-                        "No Rerolls Left"
-                    },
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (state.draftRerollsRemaining > 0) {
-                    Spacer(Modifier.width(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(state.draftRerollsRemaining.coerceAtMost(5)) {
-                            RankDiamond(color = BrassGoldBright, filled = true, modifier = Modifier.size(8.dp))
+            // Free Reroll Altar button when charges remain; paid Sovereign refresh once spent
+            val paidCost = state.paidRerollCost()
+            val canAffordPaidRefresh = playerCoins >= paidCost
+            if (state.draftRerollsRemaining > 0) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onReroll,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.25.dp, BrassGold.copy(alpha = 0.80f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = BrassGold.copy(alpha = 0.12f),
+                            contentColor = BrassGoldBright,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("reroll_draft_button"),
+                    ) {
+                        Icon(Icons.Filled.Casino, contentDescription = "Reroll modifiers", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Reroll Altar (${state.draftRerollsRemaining} free left)",
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            repeat(state.draftRerollsRemaining.coerceAtMost(5)) {
+                                RankDiamond(color = BrassGoldBright, filled = true, modifier = Modifier.size(8.dp))
+                            }
                         }
+                    }
+                    Text(
+                        text = "Additional refreshes cost $paidCost Sovereigns",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onPaidReroll,
+                        enabled = canAffordPaidRefresh,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            width = 1.25.dp,
+                            color = if (canAffordPaidRefresh) BrassGold.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (canAffordPaidRefresh) BrassGold.copy(alpha = 0.16f) else Color.Transparent,
+                            contentColor = BrassGoldBright,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("paid_reroll_draft_button"),
+                    ) {
+                        Icon(Icons.Filled.MonetizationOn, contentDescription = "Spend Sovereigns to refresh", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Refresh Altar — $paidCost Sovereigns",
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (!canAffordPaidRefresh) {
+                        Text(
+                            text = "Need ${paidCost - playerCoins} more Sovereigns",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BloodRose,
+                        )
+                    } else if (state.paidRerollsThisFloor > 0) {
+                        Text(
+                            text = "Refreshed ${state.paidRerollsThisFloor}× this floor",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -422,7 +519,7 @@ private fun RelicDraftCard(
     val isEpicOrRelic = isRelic || mod.rarity == UpgradeRarity.EPIC
     val borderAccent = if (isRelic) RelicCrimsonGold else mod.rarity.accentColor
     val categoryAccent = mod.category.accentColor
-    val statTags = remember(mod.id) { modifierStatTags(mod.effect) }
+    val statTags = remember(mod.id) { modifierStatTags(mod.effect, mod.category) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),

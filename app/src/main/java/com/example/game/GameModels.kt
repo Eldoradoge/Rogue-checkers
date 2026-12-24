@@ -32,12 +32,14 @@ enum class ModifierCategory(val label: String, val accentColor: Color) {
     AEGIS("Aegis", Color(0xFF63A8E8)),
     ROYALTY("Royalty", Color(0xFFF0C66B)),
     SHADOW("Shadow", Color(0xFF2EA878)),
-    GREED("Greed", Color(0xFFC99B3B)),
+    ARCANA("Arcana", Color(0xFF56C2D6)),
     CURSE("Curse", Color(0xFFA97AE8)),
 }
 
 /**
- * Parameterized, deterministic gameplay effect bundle contributed by each stack of a RogueModifier.
+ * Pure tactical gameplay effect bundle contributed by each stack of a RogueModifier.
+ * Score and Sovereign gains are never granted directly by modifiers; they scale
+ * from capture combos, consecutive match wins, and active Curse stacks.
  */
 data class ModifierEffect(
     val extraShields: Int = 0,
@@ -45,17 +47,36 @@ data class ModifierEffect(
     val backrankShields: Int = 0,
     val kingShields: Int = 0,
     val startKings: Int = 0,
+    val startBackRankKings: Int = 0,
     val extraPawns: Int = 0,
     val thornTargets: Int = 0,
+    val backRankThorns: Int = 0,
     val grantBackstep: Boolean = false,
     val grantFlyingKing: Boolean = false,
+    val grantLeapFriendly: Boolean = false,
     val grantEmberCapture: Boolean = false,
     val emberRange: Int = 0,
     val emberForAllPieces: Boolean = false,
+    val emberOnShieldBreak: Boolean = false,
     val thornOnCrown: Boolean = false,
     val shieldOnCrown: Int = 0,
     val burnEnemyOnCrown: Int = 0,
+    val spawnPawnOnCrown: Int = 0,
+    val pawnPromotionRowShift: Int = 0,
     val shieldOnCaptureEvery: Int = 0,
+    val spawnPawnOnCaptureEvery: Int = 0,
+    val fortifyOnMultiJump: Int = 0,
+    val thornOnMultiJump: Boolean = false,
+    val chainSmiteCount: Int = 0,
+    val pierceShield: Boolean = false,
+    val vampireStealShield: Boolean = false,
+    val demoteOnShieldBreak: Boolean = false,
+    val kingCaptureRevive: Boolean = false,
+    val martyrExplode: Boolean = false,
+    val freezeOnCapture: Int = 0,
+    val freezeOnShieldBreak: Boolean = false,
+    val freezeOnStart: Int = 0,
+    val smiteOnStart: Int = 0,
     val reviveCount: Int = 0,
     val enemyShieldStrip: Int = 0,
     val enemyKingDemote: Int = 0,
@@ -64,22 +85,15 @@ data class ModifierEffect(
     val playerPawnSacrifice: Int = 0,
     val enemyExtraShield: Int = 0,
     val enemyExtraKing: Int = 0,
-    val captureScoreFlat: Int = 0,
-    val captureScorePct: Int = 0,
-    val kingCaptureBonus: Int = 0,
-    val multiJumpBonus: Int = 0,
-    val shieldBreakScore: Int = 0,
-    val crownScoreFlat: Int = 0,
-    val moveScoreFlat: Int = 0,
-    val coinBonusPct: Int = 0,
-    val winCoinFlat: Int = 0,
-    val winScoreFlat: Int = 0,
-    val scorePerSurviving: Int = 0,
-    val coinPerSurviving: Int = 0,
-    val scorePerKingAtWin: Int = 0,
-    val coinPerKingAtWin: Int = 0,
+    val enemyExtraPawn: Int = 0,
+    val enemyExtraThorn: Int = 0,
+    val enemyBackstepCurse: Boolean = false,
+    val enemyFlyingCurse: Boolean = false,
+    val enemyEmberCurse: Boolean = false,
     val drawCountsAsWin: Boolean = false,
     val draftRerolls: Int = 0,
+    val altarExtraChoices: Int = 0,
+    val rerollCostDiscount: Int = 0,
 )
 
 data class RogueModifier(
@@ -99,17 +113,36 @@ data class AggregatedModifiers(
     val backrankShields: Int = 0,
     val kingShields: Int = 0,
     val startKings: Int = 0,
+    val startBackRankKings: Int = 0,
     val extraPawns: Int = 0,
     val thornTargets: Int = 0,
+    val backRankThorns: Int = 0,
     val grantBackstep: Boolean = false,
     val grantFlyingKing: Boolean = false,
+    val grantLeapFriendly: Boolean = false,
     val grantEmberCapture: Boolean = false,
     val emberRange: Int = 1,
     val emberForAllPieces: Boolean = false,
+    val emberOnShieldBreak: Boolean = false,
     val thornOnCrown: Boolean = false,
     val shieldOnCrown: Int = 0,
     val burnEnemyOnCrown: Int = 0,
+    val spawnPawnOnCrown: Int = 0,
+    val pawnPromotionRowShift: Int = 0,
     val shieldOnCaptureEvery: Int = 0,
+    val spawnPawnOnCaptureEvery: Int = 0,
+    val fortifyOnMultiJump: Int = 0,
+    val thornOnMultiJump: Boolean = false,
+    val chainSmiteCount: Int = 0,
+    val pierceShield: Boolean = false,
+    val vampireStealShield: Boolean = false,
+    val demoteOnShieldBreak: Boolean = false,
+    val kingCaptureRevive: Boolean = false,
+    val martyrExplode: Boolean = false,
+    val freezeOnCapture: Int = 0,
+    val freezeOnShieldBreak: Boolean = false,
+    val freezeOnStart: Int = 0,
+    val smiteOnStart: Int = 0,
     val reviveCount: Int = 0,
     val enemyShieldStrip: Int = 0,
     val enemyKingDemote: Int = 0,
@@ -118,22 +151,15 @@ data class AggregatedModifiers(
     val playerPawnSacrifice: Int = 0,
     val enemyExtraShield: Int = 0,
     val enemyExtraKing: Int = 0,
-    val captureScoreFlat: Int = 0,
-    val captureScorePct: Int = 0,
-    val kingCaptureBonus: Int = 0,
-    val multiJumpBonus: Int = 0,
-    val shieldBreakScore: Int = 0,
-    val crownScoreFlat: Int = 0,
-    val moveScoreFlat: Int = 0,
-    val coinBonusPct: Int = 0,
-    val winCoinFlat: Int = 0,
-    val winScoreFlat: Int = 0,
-    val scorePerSurviving: Int = 0,
-    val coinPerSurviving: Int = 0,
-    val scorePerKingAtWin: Int = 0,
-    val coinPerKingAtWin: Int = 0,
+    val enemyExtraPawn: Int = 0,
+    val enemyExtraThorn: Int = 0,
+    val enemyBackstepCurse: Boolean = false,
+    val enemyFlyingCurse: Boolean = false,
+    val enemyEmberCurse: Boolean = false,
     val drawCountsAsWin: Boolean = false,
     val draftRerolls: Int = 0,
+    val altarExtraChoices: Int = 0,
+    val rerollCostDiscount: Int = 0,
 ) {
     companion object {
         fun from(active: Map<String, Int>): AggregatedModifiers {
@@ -142,17 +168,36 @@ data class AggregatedModifiers(
             var backrankShields = 0
             var kingShields = 0
             var startKings = 0
+            var startBackRankKings = 0
             var extraPawns = 0
             var thornTargets = 0
+            var backRankThorns = 0
             var grantBackstep = false
             var grantFlyingKing = false
+            var grantLeapFriendly = false
             var grantEmberCapture = false
             var emberRange = 1
             var emberForAllPieces = false
+            var emberOnShieldBreak = false
             var thornOnCrown = false
             var shieldOnCrown = 0
             var burnEnemyOnCrown = 0
+            var spawnPawnOnCrown = 0
+            var pawnPromotionRowShift = 0
             var shieldOnCaptureEvery = 0
+            var spawnPawnOnCaptureEvery = 0
+            var fortifyOnMultiJump = 0
+            var thornOnMultiJump = false
+            var chainSmiteCount = 0
+            var pierceShield = false
+            var vampireStealShield = false
+            var demoteOnShieldBreak = false
+            var kingCaptureRevive = false
+            var martyrExplode = false
+            var freezeOnCapture = 0
+            var freezeOnShieldBreak = false
+            var freezeOnStart = 0
+            var smiteOnStart = 0
             var reviveCount = 0
             var enemyShieldStrip = 0
             var enemyKingDemote = 0
@@ -161,22 +206,15 @@ data class AggregatedModifiers(
             var playerPawnSacrifice = 0
             var enemyExtraShield = 0
             var enemyExtraKing = 0
-            var captureScoreFlat = 0
-            var captureScorePct = 0
-            var kingCaptureBonus = 0
-            var multiJumpBonus = 0
-            var shieldBreakScore = 0
-            var crownScoreFlat = 0
-            var moveScoreFlat = 0
-            var coinBonusPct = 0
-            var winCoinFlat = 0
-            var winScoreFlat = 0
-            var scorePerSurviving = 0
-            var coinPerSurviving = 0
-            var scorePerKingAtWin = 0
-            var coinPerKingAtWin = 0
+            var enemyExtraPawn = 0
+            var enemyExtraThorn = 0
+            var enemyBackstepCurse = false
+            var enemyFlyingCurse = false
+            var enemyEmberCurse = false
             var drawCountsAsWin = false
             var draftRerolls = 0
+            var altarExtraChoices = 0
+            var rerollCostDiscount = 0
 
             for ((id, stacks) in active) {
                 if (stacks <= 0) continue
@@ -187,20 +225,42 @@ data class AggregatedModifiers(
                 backrankShields += e.backrankShields * stacks
                 kingShields += e.kingShields * stacks
                 startKings += e.startKings * stacks
+                startBackRankKings += e.startBackRankKings * stacks
                 extraPawns += e.extraPawns * stacks
                 thornTargets += e.thornTargets * stacks
+                backRankThorns += e.backRankThorns * stacks
                 if (e.grantBackstep) grantBackstep = true
                 if (e.grantFlyingKing) grantFlyingKing = true
+                if (e.grantLeapFriendly) grantLeapFriendly = true
                 if (e.grantEmberCapture) grantEmberCapture = true
                 emberRange += e.emberRange * stacks
                 if (e.emberForAllPieces) emberForAllPieces = true
+                if (e.emberOnShieldBreak) emberOnShieldBreak = true
                 if (e.thornOnCrown) thornOnCrown = true
                 shieldOnCrown += e.shieldOnCrown * stacks
                 burnEnemyOnCrown += e.burnEnemyOnCrown * stacks
+                spawnPawnOnCrown += e.spawnPawnOnCrown * stacks
+                pawnPromotionRowShift += e.pawnPromotionRowShift * stacks
                 if (e.shieldOnCaptureEvery > 0) {
                     shieldOnCaptureEvery = if (shieldOnCaptureEvery == 0) e.shieldOnCaptureEvery
                     else minOf(shieldOnCaptureEvery, e.shieldOnCaptureEvery)
                 }
+                if (e.spawnPawnOnCaptureEvery > 0) {
+                    spawnPawnOnCaptureEvery = if (spawnPawnOnCaptureEvery == 0) e.spawnPawnOnCaptureEvery
+                    else minOf(spawnPawnOnCaptureEvery, e.spawnPawnOnCaptureEvery)
+                }
+                fortifyOnMultiJump += e.fortifyOnMultiJump * stacks
+                if (e.thornOnMultiJump) thornOnMultiJump = true
+                chainSmiteCount += e.chainSmiteCount * stacks
+                if (e.pierceShield) pierceShield = true
+                if (e.vampireStealShield) vampireStealShield = true
+                if (e.demoteOnShieldBreak) demoteOnShieldBreak = true
+                if (e.kingCaptureRevive) kingCaptureRevive = true
+                if (e.martyrExplode) martyrExplode = true
+                freezeOnCapture += e.freezeOnCapture * stacks
+                if (e.freezeOnShieldBreak) freezeOnShieldBreak = true
+                freezeOnStart += e.freezeOnStart * stacks
+                smiteOnStart += e.smiteOnStart * stacks
                 reviveCount += e.reviveCount * stacks
                 enemyShieldStrip += e.enemyShieldStrip * stacks
                 enemyKingDemote += e.enemyKingDemote * stacks
@@ -209,22 +269,15 @@ data class AggregatedModifiers(
                 playerPawnSacrifice += e.playerPawnSacrifice * stacks
                 enemyExtraShield += e.enemyExtraShield * stacks
                 enemyExtraKing += e.enemyExtraKing * stacks
-                captureScoreFlat += e.captureScoreFlat * stacks
-                captureScorePct += e.captureScorePct * stacks
-                kingCaptureBonus += e.kingCaptureBonus * stacks
-                multiJumpBonus += e.multiJumpBonus * stacks
-                shieldBreakScore += e.shieldBreakScore * stacks
-                crownScoreFlat += e.crownScoreFlat * stacks
-                moveScoreFlat += e.moveScoreFlat * stacks
-                coinBonusPct += e.coinBonusPct * stacks
-                winCoinFlat += e.winCoinFlat * stacks
-                winScoreFlat += e.winScoreFlat * stacks
-                scorePerSurviving += e.scorePerSurviving * stacks
-                coinPerSurviving += e.coinPerSurviving * stacks
-                scorePerKingAtWin += e.scorePerKingAtWin * stacks
-                coinPerKingAtWin += e.coinPerKingAtWin * stacks
+                enemyExtraPawn += e.enemyExtraPawn * stacks
+                enemyExtraThorn += e.enemyExtraThorn * stacks
+                if (e.enemyBackstepCurse) enemyBackstepCurse = true
+                if (e.enemyFlyingCurse) enemyFlyingCurse = true
+                if (e.enemyEmberCurse) enemyEmberCurse = true
                 if (e.drawCountsAsWin) drawCountsAsWin = true
                 draftRerolls += e.draftRerolls * stacks
+                altarExtraChoices += e.altarExtraChoices * stacks
+                rerollCostDiscount += e.rerollCostDiscount * stacks
             }
 
             return AggregatedModifiers(
@@ -233,17 +286,36 @@ data class AggregatedModifiers(
                 backrankShields = backrankShields,
                 kingShields = kingShields,
                 startKings = startKings.coerceAtMost(8),
+                startBackRankKings = startBackRankKings.coerceAtMost(4),
                 extraPawns = extraPawns.coerceAtMost(4),
                 thornTargets = thornTargets,
+                backRankThorns = backRankThorns,
                 grantBackstep = grantBackstep,
                 grantFlyingKing = grantFlyingKing,
+                grantLeapFriendly = grantLeapFriendly,
                 grantEmberCapture = grantEmberCapture,
                 emberRange = emberRange.coerceIn(1, 4),
                 emberForAllPieces = emberForAllPieces,
+                emberOnShieldBreak = emberOnShieldBreak,
                 thornOnCrown = thornOnCrown,
                 shieldOnCrown = shieldOnCrown,
                 burnEnemyOnCrown = burnEnemyOnCrown,
+                spawnPawnOnCrown = spawnPawnOnCrown.coerceAtMost(3),
+                pawnPromotionRowShift = pawnPromotionRowShift.coerceIn(0, 2),
                 shieldOnCaptureEvery = shieldOnCaptureEvery,
+                spawnPawnOnCaptureEvery = spawnPawnOnCaptureEvery,
+                fortifyOnMultiJump = fortifyOnMultiJump,
+                thornOnMultiJump = thornOnMultiJump,
+                chainSmiteCount = chainSmiteCount.coerceAtMost(3),
+                pierceShield = pierceShield,
+                vampireStealShield = vampireStealShield,
+                demoteOnShieldBreak = demoteOnShieldBreak,
+                kingCaptureRevive = kingCaptureRevive,
+                martyrExplode = martyrExplode,
+                freezeOnCapture = freezeOnCapture.coerceAtMost(3),
+                freezeOnShieldBreak = freezeOnShieldBreak,
+                freezeOnStart = freezeOnStart.coerceAtMost(4),
+                smiteOnStart = smiteOnStart.coerceAtMost(3),
                 reviveCount = reviveCount,
                 enemyShieldStrip = enemyShieldStrip,
                 enemyKingDemote = enemyKingDemote,
@@ -252,22 +324,15 @@ data class AggregatedModifiers(
                 playerPawnSacrifice = playerPawnSacrifice.coerceAtMost(4),
                 enemyExtraShield = enemyExtraShield,
                 enemyExtraKing = enemyExtraKing,
-                captureScoreFlat = captureScoreFlat,
-                captureScorePct = captureScorePct,
-                kingCaptureBonus = kingCaptureBonus,
-                multiJumpBonus = multiJumpBonus,
-                shieldBreakScore = shieldBreakScore,
-                crownScoreFlat = crownScoreFlat,
-                moveScoreFlat = moveScoreFlat,
-                coinBonusPct = coinBonusPct,
-                winCoinFlat = winCoinFlat,
-                winScoreFlat = winScoreFlat,
-                scorePerSurviving = scorePerSurviving,
-                coinPerSurviving = coinPerSurviving,
-                scorePerKingAtWin = scorePerKingAtWin,
-                coinPerKingAtWin = coinPerKingAtWin,
+                enemyExtraPawn = enemyExtraPawn.coerceAtMost(4),
+                enemyExtraThorn = enemyExtraThorn,
+                enemyBackstepCurse = enemyBackstepCurse,
+                enemyFlyingCurse = enemyFlyingCurse,
+                enemyEmberCurse = enemyEmberCurse,
                 drawCountsAsWin = drawCountsAsWin,
                 draftRerolls = draftRerolls,
+                altarExtraChoices = altarExtraChoices.coerceAtMost(2),
+                rerollCostDiscount = rerollCostDiscount,
             )
         }
     }
@@ -284,6 +349,8 @@ data class CheckerPiece(
     val hasFlyingKing: Boolean = false,
     val hasEmberCapture: Boolean = false,
     val hasThornMail: Boolean = false,
+    val hasLeapFriendly: Boolean = false,
+    val frozenTurns: Int = 0,
 )
 
 data class SquarePos(val row: Int, val col: Int)
@@ -337,6 +404,9 @@ data class MoveOutcome(
     val multiJumpAvailable: Boolean,
     val effects: List<BoardEffect>,
     val bonusScore: Int,
+    val frozenCount: Int = 0,
+    val summonedCount: Int = 0,
+    val kingCaptureReviveTriggered: Boolean = false,
 )
 
 enum class SkinTier(val label: String, val accentColor: Color) {
@@ -429,4 +499,11 @@ data class GameOutcomeInfo(
     val coinsEarned: Int,
     val captures: Int,
     val isFinalRunLoss: Boolean,
+    val comboBonusScore: Int = 0,
+    val comboBonusCoins: Int = 0,
+    val winStreak: Int = 0,
+    val streakBonusScore: Int = 0,
+    val streakBonusCoins: Int = 0,
+    val curseStacks: Int = 0,
+    val curseMultiplier: Double = 1.0,
 )

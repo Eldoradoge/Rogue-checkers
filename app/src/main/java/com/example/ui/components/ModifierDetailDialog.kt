@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -419,56 +418,74 @@ fun modifierCategoryIcon(category: ModifierCategory): ImageVector = when (catego
     ModifierCategory.AEGIS -> Icons.Filled.Shield
     ModifierCategory.ROYALTY -> Icons.Filled.WorkspacePremium
     ModifierCategory.SHADOW -> Icons.Filled.VisibilityOff
-    ModifierCategory.GREED -> Icons.Filled.MonetizationOn
+    ModifierCategory.ARCANA -> Icons.Filled.AutoAwesome
     ModifierCategory.CURSE -> Icons.Filled.AutoFixHigh
 }
 
 /**
  * Generates compact stat pill tags for a modifier card so players can scan synergies at a glance.
  */
-fun modifierStatTags(effect: ModifierEffect): List<Pair<String, Boolean>> {
+fun modifierStatTags(
+    effect: ModifierEffect,
+    category: ModifierCategory? = null,
+): List<Pair<String, Boolean>> {
     val tags = mutableListOf<Pair<String, Boolean>>()
+    if (category == ModifierCategory.CURSE) {
+        tags.add("+25% Winnings Mult" to false)
+    }
     if (effect.extraShields > 0) tags.add("+${effect.extraShields} Shield${if (effect.extraShields > 1) "s" else ""}" to false)
     if (effect.shieldFrontRow) tags.add("Frontline Ward" to false)
     if (effect.backrankShields > 0) tags.add("+${effect.backrankShields} Back Ward" to false)
     if (effect.kingShields > 0) tags.add("King +${effect.kingShields} Ward" to false)
     if (effect.startKings > 0) tags.add("+${effect.startKings} Start King" to false)
+    if (effect.startBackRankKings > 0) tags.add("+${effect.startBackRankKings} Back King" to false)
     if (effect.extraPawns > 0) tags.add("+${effect.extraPawns} Pawn${if (effect.extraPawns > 1) "s" else ""}" to false)
     if (effect.thornTargets > 0) tags.add("+${effect.thornTargets} Thorns" to false)
+    if (effect.backRankThorns > 0) tags.add("+${effect.backRankThorns} Back Thorns" to false)
     if (effect.grantBackstep) tags.add("Backstep" to false)
     if (effect.grantFlyingKing) tags.add("Flying King" to false)
+    if (effect.grantLeapFriendly) tags.add("Ally Vault" to false)
     if (effect.emberForAllPieces) tags.add("All-Piece Pyre" to false)
     else if (effect.grantEmberCapture) tags.add("Ember Blast" to false)
     if (effect.emberRange > 0) tags.add("+${effect.emberRange} Pyre Target" to false)
+    if (effect.emberOnShieldBreak) tags.add("Shatter Pyre" to false)
     if (effect.shieldOnCrown > 0) tags.add("Crown +${effect.shieldOnCrown} Ward" to false)
     if (effect.thornOnCrown) tags.add("Crown Thorns" to false)
     if (effect.burnEnemyOnCrown > 0) tags.add("Crown Smite" to false)
+    if (effect.spawnPawnOnCrown > 0) tags.add("Crown +${effect.spawnPawnOnCrown} Pawn" to false)
+    if (effect.pawnPromotionRowShift > 0) tags.add("Promote -${effect.pawnPromotionRowShift} Row" to false)
     if (effect.shieldOnCaptureEvery > 0) tags.add("Ward/${effect.shieldOnCaptureEvery} Capt." to false)
+    if (effect.spawnPawnOnCaptureEvery > 0) tags.add("Pawn/${effect.spawnPawnOnCaptureEvery} Capt." to false)
+    if (effect.fortifyOnMultiJump > 0) tags.add("Chain +${effect.fortifyOnMultiJump} Ward" to false)
+    if (effect.thornOnMultiJump) tags.add("Chain Thorns" to false)
+    if (effect.chainSmiteCount > 0) tags.add("Chain Smite ${effect.chainSmiteCount}" to false)
+    if (effect.pierceShield) tags.add("Pierce Ward" to false)
+    if (effect.vampireStealShield) tags.add("Steal Ward" to false)
+    if (effect.demoteOnShieldBreak) tags.add("Break Demotes" to false)
+    if (effect.kingCaptureRevive) tags.add("Regicide Revive" to false)
+    if (effect.martyrExplode) tags.add("Martyr Blast" to false)
+    if (effect.freezeOnCapture > 0) tags.add("Freeze ${effect.freezeOnCapture} Foe" to false)
+    if (effect.freezeOnShieldBreak) tags.add("Crack Freezes" to false)
+    if (effect.freezeOnStart > 0) tags.add("Open Freeze ${effect.freezeOnStart}" to false)
+    if (effect.smiteOnStart > 0) tags.add("Open Smite ${effect.smiteOnStart}" to false)
     if (effect.reviveCount > 0) tags.add("+${effect.reviveCount} Revive" to false)
     if (effect.enemyShieldStrip > 0) tags.add("-${effect.enemyShieldStrip} Foe Ward" to false)
     if (effect.enemyKingDemote > 0) tags.add("Demote ${effect.enemyKingDemote} King" to false)
     if (effect.enemyThornStrip > 0) tags.add("-${effect.enemyThornStrip} Foe Thorns" to false)
     if (effect.enemyPawnRemove > 0) tags.add("-${effect.enemyPawnRemove} Foe Pawn" to false)
-    if (effect.captureScoreFlat > 0) tags.add("+${effect.captureScoreFlat} Capt. Pts" to false)
-    if (effect.captureScorePct > 0) tags.add("+${effect.captureScorePct}% Capt. Pts" to false)
-    if (effect.kingCaptureBonus > 0) tags.add("+${effect.kingCaptureBonus} King Kill" to false)
-    if (effect.multiJumpBonus > 0) tags.add("+${effect.multiJumpBonus} Chain Pts" to false)
-    if (effect.shieldBreakScore > 0) tags.add("+${effect.shieldBreakScore} Break Pts" to false)
-    if (effect.crownScoreFlat > 0) tags.add("+${effect.crownScoreFlat} Crown Pts" to false)
-    if (effect.moveScoreFlat > 0) tags.add("+${effect.moveScoreFlat} Move Pts" to false)
-    if (effect.coinBonusPct > 0) tags.add("+${effect.coinBonusPct}% Coins" to false)
-    if (effect.winCoinFlat > 0) tags.add("+${effect.winCoinFlat} Win Coins" to false)
-    if (effect.winScoreFlat > 0) tags.add("+${effect.winScoreFlat} Win Pts" to false)
-    if (effect.scorePerSurviving > 0) tags.add("+${effect.scorePerSurviving}/Alive" to false)
-    if (effect.coinPerSurviving > 0) tags.add("+${effect.coinPerSurviving}¢/Alive" to false)
-    if (effect.scorePerKingAtWin > 0) tags.add("+${effect.scorePerKingAtWin}/King" to false)
-    if (effect.coinPerKingAtWin > 0) tags.add("+${effect.coinPerKingAtWin}¢/King" to false)
     if (effect.drawCountsAsWin) tags.add("Draw = Win" to false)
-    if (effect.draftRerolls > 0) tags.add("+${effect.draftRerolls} Reroll" to false)
+    if (effect.draftRerolls > 0) tags.add("+${effect.draftRerolls} Free Reroll" to false)
+    if (effect.altarExtraChoices > 0) tags.add("+${effect.altarExtraChoices} Altar Slot" to false)
+    if (effect.rerollCostDiscount > 0) tags.add("-${effect.rerollCostDiscount}¢ Refresh" to false)
     // Curse / tradeoff tags shown in crimson
     if (effect.playerPawnSacrifice > 0) tags.add("-${effect.playerPawnSacrifice} Own Pawn" to true)
     if (effect.enemyExtraShield > 0) tags.add("+${effect.enemyExtraShield} Foe Ward" to true)
     if (effect.enemyExtraKing > 0) tags.add("+${effect.enemyExtraKing} Foe King" to true)
+    if (effect.enemyExtraPawn > 0) tags.add("+${effect.enemyExtraPawn} Foe Pawn" to true)
+    if (effect.enemyExtraThorn > 0) tags.add("+${effect.enemyExtraThorn} Foe Thorns" to true)
+    if (effect.enemyBackstepCurse) tags.add("Foe Backstep" to true)
+    if (effect.enemyFlyingCurse) tags.add("Foe Flying King" to true)
+    if (effect.enemyEmberCurse) tags.add("Foe Ember" to true)
     return tags.take(3)
 }
 
@@ -492,7 +509,16 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
     val bladeRed = Color(0xFFD84359)
     val royalGold = Color(0xFFF0C66B)
     val shadowGreen = Color(0xFF2EA878)
-    val greedAmber = Color(0xFFC99B3B)
+    val arcanaCyan = Color(0xFF56C2D6)
+    val curseViolet = Color(0xFFA97AE8)
+
+    if (mod.category == ModifierCategory.CURSE) {
+        items += MechanicEntry(
+            label = "+25% Total Winnings Multiplier",
+            explanation = "Every stack of a Curse relic permanently boosts both your Score and Sovereign payouts by +25% (stacking additively across all bound Curses) in exchange for a harsher battlefield.",
+            accent = royalGold,
+        )
+    }
 
     if (e.extraShields > 0) {
         items += MechanicEntry(
@@ -529,6 +555,13 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             accent = royalGold,
         )
     }
+    if (e.startBackRankKings > 0) {
+        items += MechanicEntry(
+            label = "+${e.startBackRankKings} Back-Rank King${if (e.startBackRankKings > 1) "s" else ""}",
+            explanation = "Promotes ${e.startBackRankKings} piece${if (e.startBackRankKings > 1) "s" else ""} on your home back rank into a King at match start, creating a fortified rear guard.",
+            accent = royalGold,
+        )
+    }
     if (e.extraPawns > 0) {
         items += MechanicEntry(
             label = "+${e.extraPawns} Bonus Pawn${if (e.extraPawns > 1) "s" else ""}",
@@ -540,6 +573,13 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
         items += MechanicEntry(
             label = "Thorn Mail (${e.thornTargets} Piece${if (e.thornTargets > 1) "s" else ""})",
             explanation = "Outfits ${e.thornTargets} frontline pieces with iron spikes. When an enemy captures a thorned piece, the thorns strike back — breaking the attacker's shield or destroying it.",
+            accent = bladeRed,
+        )
+    }
+    if (e.backRankThorns > 0) {
+        items += MechanicEntry(
+            label = "Back-Rank Thorn Mail (${e.backRankThorns} Piece${if (e.backRankThorns > 1) "s" else ""})",
+            explanation = "Spikes ${e.backRankThorns} piece${if (e.backRankThorns > 1) "s" else ""} on your home back rank so enemies trying to force a crown take lethal retaliation.",
             accent = bladeRed,
         )
     }
@@ -557,6 +597,13 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             accent = shadowGreen,
         )
     }
+    if (e.grantLeapFriendly) {
+        items += MechanicEntry(
+            label = "Ally Vault",
+            explanation = "Allows your pieces to make a non-capturing 2-step diagonal leap directly over adjacent friendly pieces into an open dark square, freeing clogged formations.",
+            accent = shadowGreen,
+        )
+    }
     if (e.grantEmberCapture || e.emberRange > 0 || e.emberForAllPieces) {
         val who = if (e.emberForAllPieces) "ALL of your pieces (pawns and Kings)" else "your crowned Kings"
         val extraTargets = if (e.emberRange > 0) " Adds +${e.emberRange} additional adjacent enemy target per blast (up to 4 total)." else ""
@@ -566,10 +613,17 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             accent = bladeRed,
         )
     }
+    if (e.emberOnShieldBreak) {
+        items += MechanicEntry(
+            label = "Shatter Pyre",
+            explanation = "Cracking an enemy's shield triggers an explosive ember splash that hits an adjacent enemy piece immediately.",
+            accent = bladeRed,
+        )
+    }
     if (e.shieldOnCrown > 0) {
         items += MechanicEntry(
             label = "Shield on Crowning (+${e.shieldOnCrown})",
-            explanation = "The moment one of your pawns reaches the far rank and becomes a King, it immediately gains +${e.shieldOnCrown} shield charge${if (e.shieldOnCrown > 1) "s" else ""}.",
+            explanation = "The moment one of your pawns reaches the promotion row and becomes a King, it immediately gains +${e.shieldOnCrown} shield charge${if (e.shieldOnCrown > 1) "s" else ""}.",
             accent = aegisBlue,
         )
     }
@@ -587,11 +641,116 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             accent = royalGold,
         )
     }
+    if (e.spawnPawnOnCrown > 0) {
+        items += MechanicEntry(
+            label = "Royal Levy (+${e.spawnPawnOnCrown} Pawn on Crown)",
+            explanation = "Each time a pawn promotes into a King, ${e.spawnPawnOnCrown} fresh friendly pawn${if (e.spawnPawnOnCrown > 1) "s" else ""} rallies onto an open back-rank square.",
+            accent = royalGold,
+        )
+    }
+    if (e.pawnPromotionRowShift > 0) {
+        items += MechanicEntry(
+            label = "Early Promotion (-${e.pawnPromotionRowShift} Row)",
+            explanation = "Lowers the crowning line by ${e.pawnPromotionRowShift} row${if (e.pawnPromotionRowShift > 1) "s" else ""} toward the center of the board (capped at 2 rows early), letting pawns become Kings much sooner.",
+            accent = royalGold,
+        )
+    }
     if (e.shieldOnCaptureEvery > 0) {
         items += MechanicEntry(
             label = "Ward Every ${e.shieldOnCaptureEvery} Captures",
             explanation = "Every ${e.shieldOnCaptureEvery} cumulative capture${if (e.shieldOnCaptureEvery > 1) "s" else ""} you land restores +1 shield charge directly onto the capturing piece.",
             accent = aegisBlue,
+        )
+    }
+    if (e.spawnPawnOnCaptureEvery > 0) {
+        items += MechanicEntry(
+            label = "Summon Pawn Every ${e.spawnPawnOnCaptureEvery} Captures",
+            explanation = "Every ${e.spawnPawnOnCaptureEvery} cumulative enemy elimination${if (e.spawnPawnOnCaptureEvery > 1) "s" else ""} raises a new friendly pawn on an open back-rank dark square.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.fortifyOnMultiJump > 0) {
+        items += MechanicEntry(
+            label = "Multi-Jump Ward (+${e.fortifyOnMultiJump})",
+            explanation = "Every follow-up jump in a single capture chain grants +${e.fortifyOnMultiJump} shield charge to the jumping piece, letting it dive deep safely.",
+            accent = aegisBlue,
+        )
+    }
+    if (e.thornOnMultiJump) {
+        items += MechanicEntry(
+            label = "Multi-Jump Thorns",
+            explanation = "Executing a multi-jump chain equips the jumping piece with Thorn Mail spikes.",
+            accent = bladeRed,
+        )
+    }
+    if (e.chainSmiteCount > 0) {
+        items += MechanicEntry(
+            label = "Chain Smite (${e.chainSmiteCount} Target${if (e.chainSmiteCount > 1) "s" else ""})",
+            explanation = "Landing a multi-jump chain unleashes lightning that smites ${e.chainSmiteCount} random enemy piece${if (e.chainSmiteCount > 1) "s" else ""} on the board.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.pierceShield) {
+        items += MechanicEntry(
+            label = "Armor-Piercing Strikes",
+            explanation = "Your captures bypass enemy shields entirely, slaying shielded pieces in a single leap instead of merely cracking their ward.",
+            accent = bladeRed,
+        )
+    }
+    if (e.vampireStealShield) {
+        items += MechanicEntry(
+            label = "Vampiric Siphon",
+            explanation = "Whenever your capture cracks or bypasses an enemy shield, your attacking piece steals +1 shield charge for itself.",
+            accent = curseViolet,
+        )
+    }
+    if (e.demoteOnShieldBreak) {
+        items += MechanicEntry(
+            label = "Crown-Shatter",
+            explanation = "Cracking the shield on an enemy King strips its crown, demoting it back into a regular pawn.",
+            accent = royalGold,
+        )
+    }
+    if (e.kingCaptureRevive) {
+        items += MechanicEntry(
+            label = "Regicide Resurrection",
+            explanation = "Slaying an enemy King immediately summons a fallen friendly pawn back onto an open back-rank square.",
+            accent = royalGold,
+        )
+    }
+    if (e.martyrExplode) {
+        items += MechanicEntry(
+            label = "Martyr's Blast",
+            explanation = "When any of your pieces is slain, it detonates and hits an adjacent enemy piece (breaking its shield or destroying it).",
+            accent = bladeRed,
+        )
+    }
+    if (e.freezeOnCapture > 0) {
+        items += MechanicEntry(
+            label = "Frostbite on Capture (${e.freezeOnCapture} Foe${if (e.freezeOnCapture > 1) "s" else ""})",
+            explanation = "Every capture chills ${e.freezeOnCapture} random enemy piece${if (e.freezeOnCapture > 1) "s" else ""} in frost for 1 turn, locking them in place.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.freezeOnShieldBreak) {
+        items += MechanicEntry(
+            label = "Glacial Crack",
+            explanation = "Breaking an enemy's shield freezes that target for 1 turn so it cannot counterattack or flee.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.freezeOnStart > 0) {
+        items += MechanicEntry(
+            label = "Opening Blizzard (${e.freezeOnStart} Foe${if (e.freezeOnStart > 1) "s" else ""})",
+            explanation = "Before Turn 1 begins, ${e.freezeOnStart} opposing piece${if (e.freezeOnStart > 1) "s" else ""} is encased in frost for the enemy's opening turn.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.smiteOnStart > 0) {
+        items += MechanicEntry(
+            label = "Opening Smite (${e.smiteOnStart} Foe${if (e.smiteOnStart > 1) "s" else ""})",
+            explanation = "Calls down lightning before Turn 1 to crack shields or destroy ${e.smiteOnStart} enemy piece${if (e.smiteOnStart > 1) "s" else ""} (always leaving at least 1 enemy alive).",
+            accent = arcanaCyan,
         )
     }
     if (e.reviveCount > 0) {
@@ -629,104 +788,6 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             accent = bladeRed,
         )
     }
-    if (e.captureScoreFlat > 0) {
-        items += MechanicEntry(
-            label = "+${e.captureScoreFlat} Score per Capture",
-            explanation = "Adds a flat +${e.captureScoreFlat} bonus points to your run score every time you eliminate an enemy piece.",
-            accent = greedAmber,
-        )
-    }
-    if (e.captureScorePct > 0) {
-        items += MechanicEntry(
-            label = "+${e.captureScorePct}% Capture Score Multiplier",
-            explanation = "Boosts the score gained from every capture by +${e.captureScorePct}%. Stacks additively with other multipliers.",
-            accent = greedAmber,
-        )
-    }
-    if (e.kingCaptureBonus > 0) {
-        items += MechanicEntry(
-            label = "+${e.kingCaptureBonus} King Capture Bonus",
-            explanation = "Awards an extra +${e.kingCaptureBonus} points whenever you slay an enemy King.",
-            accent = royalGold,
-        )
-    }
-    if (e.multiJumpBonus > 0) {
-        items += MechanicEntry(
-            label = "+${e.multiJumpBonus} Multi-Jump Chain Bonus",
-            explanation = "Every follow-up jump in a single chain capture awards +${e.multiJumpBonus} bonus score.",
-            accent = bladeRed,
-        )
-    }
-    if (e.shieldBreakScore > 0) {
-        items += MechanicEntry(
-            label = "+${e.shieldBreakScore} Shield Break Bonus",
-            explanation = "Cracking an enemy's protective shield awards +${e.shieldBreakScore} extra score immediately.",
-            accent = aegisBlue,
-        )
-    }
-    if (e.crownScoreFlat > 0) {
-        items += MechanicEntry(
-            label = "+${e.crownScoreFlat} Crowning Bonus",
-            explanation = "Each time one of your pawns promotes into a King, you earn +${e.crownScoreFlat} score.",
-            accent = royalGold,
-        )
-    }
-    if (e.moveScoreFlat > 0) {
-        items += MechanicEntry(
-            label = "+${e.moveScoreFlat} Score per Move",
-            explanation = "Every legal move you play awards +${e.moveScoreFlat} steady points throughout the battle.",
-            accent = shadowGreen,
-        )
-    }
-    if (e.coinBonusPct > 0) {
-        items += MechanicEntry(
-            label = "+${e.coinBonusPct}% Gold Sovereigns",
-            explanation = "Multiplies total Sovereigns earned at the end of battles by +${e.coinBonusPct}%, helping unlock Mythic & Legendary skins faster.",
-            accent = greedAmber,
-        )
-    }
-    if (e.winCoinFlat > 0) {
-        items += MechanicEntry(
-            label = "+${e.winCoinFlat} Sovereigns on Victory",
-            explanation = "Adds a guaranteed +${e.winCoinFlat} bonus Sovereigns every time you clear a Crypt floor.",
-            accent = greedAmber,
-        )
-    }
-    if (e.winScoreFlat > 0) {
-        items += MechanicEntry(
-            label = "+${e.winScoreFlat} Victory Score",
-            explanation = "Adds a flat +${e.winScoreFlat} points to your leaderboard run score on each floor cleared.",
-            accent = greedAmber,
-        )
-    }
-    if (e.scorePerSurviving > 0) {
-        items += MechanicEntry(
-            label = "+${e.scorePerSurviving} Score per Surviving Piece",
-            explanation = "When you win a floor, every friendly piece still standing on the board grants +${e.scorePerSurviving} bonus points.",
-            accent = aegisBlue,
-        )
-    }
-    if (e.coinPerSurviving > 0) {
-        items += MechanicEntry(
-            label = "+${e.coinPerSurviving} Sovereigns per Surviving Piece",
-            explanation = "Every friendly piece alive at victory pays out +${e.coinPerSurviving} extra Sovereigns.",
-            accent = greedAmber,
-        )
-    }
-    if (e.scorePerKingAtWin > 0) {
-        items += MechanicEntry(
-            label = "+${e.scorePerKingAtWin} Score per Surviving King",
-            explanation = "Winning with crowned Kings alive grants +${e.scorePerKingAtWin} points for each King still on the board.",
-            accent = royalGold,
-        )
-    }
-    if (e.coinPerKingAtWin > 0) {
-        items += MechanicEntry(
-            label = "+${e.coinPerKingAtWin} Sovereigns per Surviving King",
-            explanation = "Every living King at the end of a floor victory pays out +${e.coinPerKingAtWin} extra Sovereigns.",
-            accent = greedAmber,
-        )
-    }
     if (e.drawCountsAsWin) {
         items += MechanicEntry(
             label = "Stalemate Counts as Victory",
@@ -736,16 +797,30 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
     }
     if (e.draftRerolls > 0) {
         items += MechanicEntry(
-            label = "+${e.draftRerolls} Altar Reroll${if (e.draftRerolls > 1) "s" else ""}",
-            explanation = "Permanently increases the number of times you can refresh the 3 modifier choices after clearing every future floor.",
-            accent = royalGold,
+            label = "+${e.draftRerolls} Free Altar Reroll${if (e.draftRerolls > 1) "s" else ""}",
+            explanation = "Permanently grants +${e.draftRerolls} free refresh${if (e.draftRerolls > 1) "es" else ""} of the Altar of Relics after every cleared floor.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.altarExtraChoices > 0) {
+        items += MechanicEntry(
+            label = "+${e.altarExtraChoices} Altar Choice Slot${if (e.altarExtraChoices > 1) "s" else ""}",
+            explanation = "Expands the Altar of Relics between floors to offer +${e.altarExtraChoices} extra modifier choice${if (e.altarExtraChoices > 1) "s" else ""} per draft (up to 5 total).",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.rerollCostDiscount > 0) {
+        items += MechanicEntry(
+            label = "-${e.rerollCostDiscount} Sovereigns Refresh Cost",
+            explanation = "Lowers the Sovereign coin cost to refresh the Altar of Relics after free rerolls are spent (minimum 5 Sovereigns).",
+            accent = arcanaCyan,
         )
     }
     // Tradeoffs / Curses
     if (e.playerPawnSacrifice > 0) {
         items += MechanicEntry(
             label = "Curse: Sacrifice ${e.playerPawnSacrifice} Own Pawn${if (e.playerPawnSacrifice > 1) "s" else ""}",
-            explanation = "At match start, ${e.playerPawnSacrifice} of your own pawns is removed before Turn 1 in exchange for this relic's upside.",
+            explanation = "At match start, ${e.playerPawnSacrifice} of your own pawns is removed before Turn 1 in exchange for this relic's multiplier and power.",
             accent = BloodRose,
             isPenalty = true,
         )
@@ -766,6 +841,46 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             isPenalty = true,
         )
     }
+    if (e.enemyExtraPawn > 0) {
+        items += MechanicEntry(
+            label = "Curse: Enemy Gains +${e.enemyExtraPawn} Pawn${if (e.enemyExtraPawn > 1) "s" else ""}",
+            explanation = "The enemy deploys +${e.enemyExtraPawn} extra starting pawn${if (e.enemyExtraPawn > 1) "s" else ""} onto open forward dark squares.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
+    if (e.enemyExtraThorn > 0) {
+        items += MechanicEntry(
+            label = "Curse: Enemy Gains +${e.enemyExtraThorn} Thorn Mail",
+            explanation = "Outfits ${e.enemyExtraThorn} enemy piece${if (e.enemyExtraThorn > 1) "s" else ""} with iron spikes that retaliate when captured.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
+    if (e.enemyBackstepCurse) {
+        items += MechanicEntry(
+            label = "Curse: Enemy Pawns Gain Backstep",
+            explanation = "Opposing regular pawns can step and jump diagonally backward as well as forward.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
+    if (e.enemyFlyingCurse) {
+        items += MechanicEntry(
+            label = "Curse: Enemy Kings Fly",
+            explanation = "Opposing Kings glide any distance along open diagonals and can capture from afar.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
+    if (e.enemyEmberCurse) {
+        items += MechanicEntry(
+            label = "Curse: Enemy Kings Trigger Ember Blast",
+            explanation = "When an opposing King captures one of your pieces, flames erupt and strike an adjacent friendly piece.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
 
     val isUniquePassive = mod.maxStacks == 1
     val stackingNote = if (isUniquePassive) {
@@ -775,20 +890,22 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
     }
 
     val synergyTip = when {
-        e.playerPawnSacrifice > 0 || e.enemyExtraShield > 0 || e.enemyExtraKing > 0 ->
-            "Synergy tip: Curse payouts shine on aggressive builds — offset the downside with starting Kings, Shields, or Revives."
-        e.grantEmberCapture || e.emberRange > 0 || e.emberForAllPieces ->
-            "Synergy tip: Pairs brilliantly with Starting Kings, Flying King, and multi-jump chain bonuses to clear whole clusters in one turn."
-        e.grantFlyingKing || e.grantBackstep ->
-            "Synergy tip: Mobility unlocks longer multi-jump lines — look for Blade capture multipliers and Crown Smite."
-        e.startKings > 0 || e.scorePerKingAtWin > 0 || e.coinPerKingAtWin > 0 ->
-            "Synergy tip: Protect your Kings with King Shields or Thorn Mail so they survive until victory for massive payouts."
-        e.reviveCount > 0 || e.extraShields > 0 || e.shieldFrontRow || e.backrankShields > 0 ->
-            "Synergy tip: High survivability pairs nicely with Greed rewards per surviving piece and risky high-reward Curse relics."
-        e.coinBonusPct > 0 || e.winCoinFlat > 0 ->
-            "Synergy tip: Stack Greed early in a run to bank Sovereigns faster for Legendary and Mythic skins in the Reliquary."
+        mod.category == ModifierCategory.CURSE ->
+            "Synergy tip: Curses multiply ALL score and Sovereign payouts (including combo and win-streak bonuses) by +25% each. Pair with Pierce, Frostbite, or Revives to survive the risk."
+        e.grantEmberCapture || e.emberRange > 0 || e.emberForAllPieces || e.emberOnShieldBreak ->
+            "Synergy tip: Pairs brilliantly with Starting Kings, Flying King, and Chain Smite to clear entire clusters and push huge capture combos."
+        e.freezeOnCapture > 0 || e.freezeOnShieldBreak || e.freezeOnStart > 0 ->
+            "Synergy tip: Locking down key foes lets you set up safe multi-jumps and keep your consecutive floor win streak alive."
+        e.grantFlyingKing || e.grantBackstep || e.grantLeapFriendly ->
+            "Synergy tip: Mobility unlocks longer multi-jump chains — combine with Multi-Jump Ward, Chain Smite, and combo bonuses."
+        e.startKings > 0 || e.startBackRankKings > 0 || e.pawnPromotionRowShift > 0 ->
+            "Synergy tip: Early Kings unlock Crown Smite, Royal Levy, and Flying King tactics much faster."
+        e.pierceShield || e.vampireStealShield || e.demoteOnShieldBreak ->
+            "Synergy tip: Ideal counterplay when stacking high-multiplier Curses that give enemies extra shields and Kings."
+        e.altarExtraChoices > 0 || e.draftRerolls > 0 || e.rerollCostDiscount > 0 ->
+            "Synergy tip: Pick Arcana altar relics early to shape your ideal build with cheaper Sovereign refreshes every floor."
         else ->
-            "Synergy tip: Combine ${mod.category.label} modifiers with complementary Kings, Wards, and Capture multipliers to scale deep into the Crypt."
+            "Synergy tip: Combine ${mod.category.label} relics with complementary mobility, control, and survival picks to push your win streak deeper."
     }
 
     return DetailedBreakdown(items, stackingNote, synergyTip)
