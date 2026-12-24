@@ -232,6 +232,22 @@ object SkinCatalog {
             validMoveColor = Color(0xFFFFD05A),
             style = BoardSkinStyle.EMBER_SANCTUARY,
         ),
+        BoardSkin(
+            id = "yandere_heart",
+            name = "Yandere Heart",
+            description = "Velvet plum and hot sakura pink board drifting with love-heart bubbles. Two rival voices argue over you every capture.",
+            soundLabel = "Rival Banter",
+            costCoins = 0,
+            tier = SkinTier.MYTHIC,
+            isHidden = true,
+            isAnimated = true,
+            darkSquare = Color(0xFF3E0F2A),
+            lightSquare = Color(0xFFFF86C2),
+            frameColor = Color(0xFF210716),
+            frameAccent = Color(0xFFFF2E93),
+            validMoveColor = Color(0xFFFFC1E3),
+            style = BoardSkinStyle.YANDERE_HEART,
+        ),
     )
 
     val pieceSkins: List<PieceSkin> = listOf(
@@ -461,6 +477,22 @@ object SkinCatalog {
             darkRim = Color(0xFFFF6E38),
             crownColor = Color(0xFFFFF08A),
             style = PieceSkinStyle.PHOENIX_HEART,
+        ),
+        PieceSkin(
+            id = "yandere_heart_pieces",
+            name = "Rival Hearts",
+            description = "Hot-pink and obsessive plum medallions crested with glowing hearts. Both sides fiercely argue over who gets you!",
+            soundLabel = "Rival Voices",
+            costCoins = 0,
+            tier = SkinTier.MYTHIC,
+            isHidden = true,
+            isAnimated = true,
+            redPrimary = Color(0xFFFF2E88),
+            redRim = Color(0xFFFFC4E1),
+            darkPrimary = Color(0xFF470D2C),
+            darkRim = Color(0xFFFF6EB8),
+            crownColor = Color(0xFFFFE6F4),
+            style = PieceSkinStyle.YANDERE_HEART,
         ),
     )
 

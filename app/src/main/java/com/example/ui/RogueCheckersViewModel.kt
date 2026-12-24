@@ -7,6 +7,9 @@ import com.example.achievements.AchievementCatalog
 import com.example.achievements.AchievementDef
 import com.example.achievements.AchievementProgress
 import com.example.achievements.AchievementStore
+import com.example.audio.RivalSpeaker
+import com.example.audio.RivalVoiceBank
+import com.example.audio.RivalVoiceCue
 import com.example.data.ComboSkinState
 import com.example.data.ComboSkinStore
 import com.example.data.LeaderboardEntry
@@ -185,6 +188,16 @@ class RogueCheckersViewModel(
     private val _hapticCue = MutableSharedFlow<HapticCue>(extraBufferCapacity = 8)
     val hapticCue: SharedFlow<HapticCue> = _hapticCue.asSharedFlow()
 
+    private val _rivalVoiceCue = MutableSharedFlow<RivalVoiceCue>(extraBufferCapacity = 8)
+    val rivalVoiceCue: SharedFlow<RivalVoiceCue> = _rivalVoiceCue.asSharedFlow()
+
+    private val _activeSpeechBubble = MutableStateFlow<RivalVoiceCue?>(null)
+    val activeSpeechBubble: StateFlow<RivalVoiceCue?> = _activeSpeechBubble.asStateFlow()
+
+    private var speechBubbleJob: Job? = null
+    private var hapticTapCount = 0
+    private var lastHapticTapMs = 0L
+
     private val _game = MutableStateFlow(GameUiState())
     val game: StateFlow<GameUiState> = _game.asStateFlow()
 
@@ -313,6 +326,93 @@ class RogueCheckersViewModel(
 
     fun toggleHaptics() {
         _hapticsEnabled.value = !_hapticsEnabled.value
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastHapticTapMs > 1800L) {
+            hapticTapCount = 1
+        } else {
+            hapticTapCount += 1
+        }
+        lastHapticTapMs = now
+        if (hapticTapCount >= 7) {
+            hapticTapCount = 0
+            unlockYandereHeartSecret()
+        }
+    }
+
+    private fun isYandereThemeActive(): Boolean {
+        val profile = (profileState.value as? UiState.Success)?.data
+        return profile?.equippedBoardSkin == YANDERE_BOARD_ID ||
+            profile?.equippedPieceSkin == YANDERE_PIECE_ID ||
+            _comboSkinState.value.equippedId == YANDERE_COMBO_ID
+    }
+
+    private fun emitRivalVoice(cue: RivalVoiceCue) {
+        _rivalVoiceCue.tryEmit(cue)
+        _activeSpeechBubble.value = cue
+        speechBubbleJob?.cancel()
+        speechBubbleJob = viewModelScope.launch {
+            delay(2400L)
+            if (_activeSpeechBubble.value?.id == cue.id) {
+                _activeSpeechBubble.value = null
+            }
+        }
+    }
+
+    fun previewRivalVoices() {
+        val (first, second) = RivalVoiceBank.storePreviewLines()
+        emitRivalVoice(first)
+        _rivalVoiceCue.tryEmit(second)
+    }
+
+    private fun unlockYandereHeartSecret() {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val alreadyUnlocked = YANDERE_BOARD_ID in profile.unlockedBoardSkins &&
+            YANDERE_PIECE_ID in profile.unlockedPieceSkins &&
+            YANDERE_COMBO_ID in _comboSkinState.value.unlockedIds &&
+            YANDERE_MUSIC_ID in _musicTrackState.value.unlockedIds
+
+        viewModelScope.launch {
+            if (!alreadyUnlocked) {
+                repository.grantAchievementSkins(
+                    boardSkinIds = listOf(YANDERE_BOARD_ID),
+                    pieceSkinIds = listOf(YANDERE_PIECE_ID),
+                    currentProfile = profile,
+                )
+                repository.unlockAndEquipBoardSkin(YANDERE_BOARD_ID, 0L, profile, alreadyUnlocked = true)
+                repository.unlockAndEquipPieceSkin(YANDERE_PIECE_ID, 0L, profile, alreadyUnlocked = true)
+
+                val nextCombo = _comboSkinState.value.copy(
+                    unlockedIds = _comboSkinState.value.unlockedIds + YANDERE_COMBO_ID,
+                    equippedId = YANDERE_COMBO_ID,
+                )
+                comboSkinStore.save(nextCombo)
+                _comboSkinState.value = nextCombo
+
+                val nextMusic = _musicTrackState.value.copy(
+                    unlockedIds = _musicTrackState.value.unlockedIds + YANDERE_MUSIC_ID,
+                    equippedId = YANDERE_MUSIC_ID,
+                )
+                musicTrackStore?.save(nextMusic)
+                _musicTrackState.value = nextMusic
+
+                _toastMessage.tryEmit("SECRET UNLOCKED: Yandere Heart theme equipped!")
+            } else {
+                // Re-equip fun easter egg & trigger rivalry exchange again
+                repository.unlockAndEquipBoardSkin(YANDERE_BOARD_ID, 0L, profile, alreadyUnlocked = true)
+                repository.unlockAndEquipPieceSkin(YANDERE_PIECE_ID, 0L, profile, alreadyUnlocked = true)
+                val nextCombo = _comboSkinState.value.copy(equippedId = YANDERE_COMBO_ID)
+                comboSkinStore.save(nextCombo)
+                _comboSkinState.value = nextCombo
+                val nextMusic = _musicTrackState.value.copy(equippedId = YANDERE_MUSIC_ID)
+                musicTrackStore?.save(nextMusic)
+                _musicTrackState.value = nextMusic
+                _toastMessage.tryEmit("Yandere Heart rivalry activated!")
+            }
+            val firstCue = RivalVoiceCue(RivalSpeaker.PLAYER, RivalVoiceBank.unlockPlayerLine, combo = 3)
+            val replyCue = RivalVoiceCue(RivalSpeaker.OPPONENT, RivalVoiceBank.unlockOpponentLine, queueAfterCurrent = true)
+            emitRivalVoice(firstCue)
+            _rivalVoiceCue.tryEmit(replyCue)
+        }
     }
 
     fun toggleSound() {
@@ -901,6 +1001,8 @@ class RogueCheckersViewModel(
         val comboBonusScore: Int
         val comboBonusCoins: Int
         val nextComboPulse: Int
+        var comboHeldByGoodMove = false
+        var comboBrokenByBlunder = false
         if (current.turn == Player.RED) {
             if (outcome.enemyCapturedCount > 0) {
                 nextCombo = current.captureCombo + outcome.enemyCapturedCount
@@ -912,14 +1014,32 @@ class RogueCheckersViewModel(
                     if (nextCombo >= 5) 8 else 4
                 } else 0
                 nextComboPulse = current.comboPulseCounter + 1
-            } else if (!outcome.shieldBlocked) {
-                nextCombo = 0
+            } else if (outcome.shieldBlocked) {
+                nextCombo = current.captureCombo
+                nextBestCombo = current.bestCaptureCombo
+                comboBonusScore = 0
+                comboBonusCoins = 0
+                nextComboPulse = current.comboPulseCounter
+            } else if (current.captureCombo > 0) {
+                val isGood = CheckersAi.isGoodMove(
+                    board = current.board,
+                    move = move,
+                    player = Player.RED,
+                    forcedPieceId = current.forcedPieceId,
+                )
+                if (isGood) {
+                    nextCombo = current.captureCombo
+                    comboHeldByGoodMove = true
+                } else {
+                    nextCombo = 0
+                    comboBrokenByBlunder = true
+                }
                 nextBestCombo = current.bestCaptureCombo
                 comboBonusScore = 0
                 comboBonusCoins = 0
                 nextComboPulse = current.comboPulseCounter
             } else {
-                nextCombo = current.captureCombo
+                nextCombo = 0
                 nextBestCombo = current.bestCaptureCombo
                 comboBonusScore = 0
                 comboBonusCoins = 0
@@ -966,6 +1086,34 @@ class RogueCheckersViewModel(
         }
         _hapticCue.tryEmit(cue)
 
+        if (isYandereThemeActive() && !isOver) {
+            when {
+                current.turn == Player.RED && outcome.enemyCapturedCount > 0 -> {
+                    emitRivalVoice(
+                        RivalVoiceCue(
+                            speaker = RivalSpeaker.PLAYER,
+                            text = RivalVoiceBank.playerCaptureLine(nextCombo),
+                            combo = nextCombo,
+                        ),
+                    )
+                }
+                current.turn == Player.DARK && outcome.enemyCapturedCount > 0 -> {
+                    emitRivalVoice(
+                        RivalVoiceCue(
+                            speaker = RivalSpeaker.OPPONENT,
+                            text = RivalVoiceBank.opponentCaptureLine(),
+                        ),
+                    )
+                }
+                current.turn == Player.RED && outcome.crowned -> {
+                    emitRivalVoice(RivalVoiceCue(RivalSpeaker.PLAYER, RivalVoiceBank.playerCrownLine(), combo = 2))
+                }
+                current.turn == Player.DARK && outcome.crowned -> {
+                    emitRivalVoice(RivalVoiceCue(RivalSpeaker.OPPONENT, RivalVoiceBank.opponentCrownLine()))
+                }
+            }
+        }
+
         val banner = when {
             skippedFrozenTurn -> "Foe frozen solid! Bonus turn!"
             outcome.revivedCount > 0 -> "Soul Revive raised a fallen piece!"
@@ -978,11 +1126,13 @@ class RogueCheckersViewModel(
             outcome.frozenCount > 0 -> "Frostbite froze ${outcome.frozenCount} foe(s)!"
             outcome.summonedCount > 0 -> "Raised ${outcome.summonedCount} pawn(s) on the back rank!"
             outcome.thornTriggered -> "Thorn Mail struck back!"
-            current.turn == Player.RED && nextCombo >= 8 -> "MYTHIC ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
-            current.turn == Player.RED && nextCombo >= 5 -> "RAMPAGE ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
-            current.turn == Player.RED && nextCombo >= 3 -> "${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
+            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 8 -> "MYTHIC ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
+            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 5 -> "RAMPAGE ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
+            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 3 -> "${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
             outcome.crowned -> "Crowned a Regent!"
             outcome.multiJumpAvailable -> "Chain jump available!"
+            comboHeldByGoodMove -> "Good move — ${nextCombo}× combo held!"
+            comboBrokenByBlunder -> "Blunder — ${current.captureCombo}× combo broken"
             else -> null
         }
 
@@ -1131,6 +1281,15 @@ class RogueCheckersViewModel(
         val isFinalRunLoss = state.mode == GameMode.ROGUELIKE && !playerWon
 
         _hapticCue.tryEmit(if (playerWon) HapticCue.WIN else HapticCue.LOSE)
+        if (isYandereThemeActive() && !isDraw) {
+            emitRivalVoice(
+                RivalVoiceCue(
+                    speaker = if (playerWon) RivalSpeaker.PLAYER else RivalSpeaker.OPPONENT,
+                    text = if (playerWon) RivalVoiceBank.winLine() else RivalVoiceBank.loseLine(),
+                    combo = if (playerWon) 6 else 0,
+                ),
+            )
+        }
 
         val outcomeInfo = GameOutcomeInfo(
             winner = if (playerWon && isRawDraw) Player.RED else winner,
@@ -1365,5 +1524,9 @@ class RogueCheckersViewModel(
 
     private companion object {
         const val TAG = "RogueCheckersVM"
+        const val YANDERE_BOARD_ID = "yandere_heart"
+        const val YANDERE_PIECE_ID = "yandere_heart_pieces"
+        const val YANDERE_COMBO_ID = "combo_yandere_heart"
+        const val YANDERE_MUSIC_ID = "music_yandere_heart"
     }
 }

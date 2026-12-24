@@ -21,6 +21,7 @@ enum class MusicTrackStyle {
     VERDANT_OVERGROWTH,
     ABYSSAL_TEMPEST,
     EMBER_SANCTUARY,
+    YANDERE_HEART,
 }
 
 enum class MusicLeadVoice {
@@ -557,6 +558,34 @@ object MusicTrackCatalog {
             bassGain = 0.24f,
             arpGain = 0.074f,
             drumStyle = "INDUSTRIAL",
+        ),
+        MusicTrack(
+            id = "music_yandere_heart",
+            title = "Sugar Obsession",
+            themeName = "Yandere Heart",
+            moodLabel = "Secret Rivalry",
+            description = "Sweet-yet-dramatic 16-bit gothic music box fluttering over blushing pink beats.",
+            bpm = 114,
+            musicalKey = "E HMin",
+            costCoins = 0,
+            tier = SkinTier.MYTHIC,
+            isHidden = true,
+            isAnimated = true,
+            primaryColor = Color(0xFFFF2E93),
+            secondaryColor = Color(0xFFB51763),
+            accentColor = Color(0xFFFFD1EB),
+            surfaceColor = Color(0xFF220716),
+            style = MusicTrackStyle.YANDERE_HEART,
+            leadVoice = MusicLeadVoice.MUSIC_BOX,
+            seed = 7777,
+            filterAlpha = 0.54f,
+            echoFeedback = 0.36f,
+            echoWet = 0.28f,
+            swingAmount = 0.05,
+            crackleDensity = 550,
+            bassGain = 0.20f,
+            arpGain = 0.082f,
+            drumStyle = "SYNTH",
         ),
     )
 

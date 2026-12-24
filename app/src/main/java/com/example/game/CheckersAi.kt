@@ -70,6 +70,63 @@ object CheckersAi {
         return bestMoves.randomOrNull() ?: ordered.first()
     }
 
+    /**
+     * Checks whether a player's move is tactically solid (no major blunder compared
+     * to the best legal move at a fast local 2-ply search) so good positional moves
+     * preserve an active combo without increasing it.
+     */
+    fun isGoodMove(
+        board: List<CheckerPiece>,
+        move: CheckerMove,
+        player: Player,
+        forcedPieceId: Int? = null,
+    ): Boolean {
+        val legal = CheckersEngine.getLegalMoves(board, player, forcedPieceId)
+        if (legal.size <= 1) return true
+
+        val searchDepth = 2
+        val chosenOutcome = CheckersEngine.applyMove(board, move, emitEffects = false)
+        if (chosenOutcome.crowned || chosenOutcome.enemyCapturedCount > 0) return true
+
+        val chosenNextTurn = if (chosenOutcome.multiJumpAvailable) player else player.opponent()
+        val chosenNextForced = if (chosenOutcome.multiJumpAvailable) chosenOutcome.movedPieceId else null
+        val chosenScore = minimax(
+            board = chosenOutcome.board,
+            depth = if (chosenOutcome.multiJumpAvailable) searchDepth else searchDepth - 1,
+            alphaIn = -INF,
+            betaIn = INF,
+            turn = chosenNextTurn,
+            aiPlayer = player,
+            forcedPieceId = chosenNextForced,
+        )
+
+        var bestScore = chosenScore
+        for (candidate in orderMoves(board, legal)) {
+            if (candidate == move) continue
+            val outcome = CheckersEngine.applyMove(board, candidate, emitEffects = false)
+            val nextTurn = if (outcome.multiJumpAvailable) player else player.opponent()
+            val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
+            val score = minimax(
+                board = outcome.board,
+                depth = if (outcome.multiJumpAvailable) searchDepth else searchDepth - 1,
+                alphaIn = bestScore - GOOD_MOVE_TOLERANCE - 1,
+                betaIn = INF,
+                turn = nextTurn,
+                aiPlayer = player,
+                forcedPieceId = nextForced,
+            )
+            if (score > bestScore) {
+                bestScore = score
+                if (bestScore - chosenScore > GOOD_MOVE_TOLERANCE) {
+                    return false
+                }
+            }
+        }
+        return (bestScore - chosenScore) <= GOOD_MOVE_TOLERANCE
+    }
+
+    private const val GOOD_MOVE_TOLERANCE = 45
+
     private fun minimax(
         board: List<CheckerPiece>,
         depth: Int,

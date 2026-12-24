@@ -361,6 +361,7 @@ object MusicLoopComposer {
             MusicTrackStyle.VERDANT_OVERGROWTH -> ThemeRecipe(57, intArrayOf(0, 2, 3, 5, 7, 8, 10), 1)    // A minor
             MusicTrackStyle.ABYSSAL_TEMPEST -> ThemeRecipe(54, intArrayOf(0, 2, 3, 5, 7, 8, 10), 7)       // F# minor
             MusicTrackStyle.EMBER_SANCTUARY -> ThemeRecipe(57, intArrayOf(0, 1, 3, 5, 7, 8, 10), 3)       // A Phrygian
+            MusicTrackStyle.YANDERE_HEART -> ThemeRecipe(52, intArrayOf(0, 2, 3, 5, 7, 8, 11), 5)         // E harmonic minor
         }
 
         fun deg(degree: Int, octOffset: Int = 0): Int {

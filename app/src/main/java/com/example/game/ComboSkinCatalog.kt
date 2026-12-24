@@ -21,6 +21,7 @@ enum class ComboSkinStyle {
     VERDANT_FOREST,
     ABYSSAL_TEMPEST,
     EMBER_SANCTUARY,
+    YANDERE_HEART,
 }
 
 data class ComboSkin(
@@ -281,6 +282,20 @@ object ComboSkinCatalog {
             accentColor = Color(0xFFFFE57F),
             surfaceColor = Color(0xFF170705),
             style = ComboSkinStyle.EMBER_SANCTUARY,
+        ),
+        ComboSkin(
+            id = "combo_yandere_heart",
+            name = "Obsession Bubbles",
+            description = "Glossy pink love-heart bubbles burst from the center and float around the board as rival voices escalate every combo!",
+            costCoins = 0,
+            tier = SkinTier.MYTHIC,
+            isHidden = true,
+            isAnimated = true,
+            primaryColor = Color(0xFFFF2E93),
+            secondaryColor = Color(0xFFB51763),
+            accentColor = Color(0xFFFFD1EB),
+            surfaceColor = Color(0xFF220716),
+            style = ComboSkinStyle.YANDERE_HEART,
         ),
     )
 

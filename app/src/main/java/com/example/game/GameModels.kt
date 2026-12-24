@@ -432,6 +432,7 @@ enum class BoardSkinStyle {
     VERDANT_FOREST,
     ABYSSAL_TEMPEST,
     EMBER_SANCTUARY,
+    YANDERE_HEART,
 }
 
 enum class PieceSkinStyle {
@@ -450,6 +451,7 @@ enum class PieceSkinStyle {
     SYLVAN_AMBER,
     STORM_LEVIATHAN,
     PHOENIX_HEART,
+    YANDERE_HEART,
 }
 
 data class BoardSkin(

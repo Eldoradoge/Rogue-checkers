@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.achievements.AchievementCatalog
 import com.example.achievements.AchievementStore
 import com.example.audio.BackgroundMusicManager
+import com.example.audio.RivalVoiceManager
 import com.example.audio.SoundEffectsManager
 import com.example.data.ComboSkinStore
 import com.example.data.LocalGameRepository
@@ -163,6 +164,7 @@ private fun OfflineGameShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val soundManager = remember(context) { SoundEffectsManager(context) }
+    val rivalVoiceManager = remember(context) { RivalVoiceManager(context) }
     val audioPrefs = remember(context) {
         context.applicationContext.getSharedPreferences("rogue_checkers_audio_prefs", Context.MODE_PRIVATE)
     }
@@ -180,6 +182,10 @@ private fun OfflineGameShell(
 
     DisposableEffect(soundManager) {
         onDispose { soundManager.release() }
+    }
+
+    DisposableEffect(rivalVoiceManager) {
+        onDispose { rivalVoiceManager.release() }
     }
 
     DisposableEffect(musicManager, lifecycleOwner) {
@@ -210,7 +216,18 @@ private fun OfflineGameShell(
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
     val soundEnabled by vm.soundEnabled.collectAsStateWithLifecycle()
     val musicEnabled by vm.musicEnabled.collectAsStateWithLifecycle()
+    val activeSpeechBubble by vm.activeSpeechBubble.collectAsStateWithLifecycle()
     val isDeletingAccount by vm.isDeletingAccount.collectAsStateWithLifecycle()
+
+    LaunchedEffect(soundEnabled) {
+        rivalVoiceManager.setEnabled(soundEnabled)
+    }
+
+    LaunchedEffect(vm, rivalVoiceManager) {
+        vm.rivalVoiceCue.collect { cue ->
+            rivalVoiceManager.speak(cue)
+        }
+    }
 
     LaunchedEffect(musicTrackState.equippedId, previewingMusicId) {
         val activeId = previewingMusicId ?: musicTrackState.equippedId
@@ -287,6 +304,7 @@ private fun OfflineGameShell(
                 onToggleMusic = onToggleMusic,
                 onProceedUpgradeDraft = vm::proceedToUpgradeDraft,
                 onReturnHome = { vm.navigateTo(AppScreen.HOME) },
+                activeSpeechBubble = activeSpeechBubble,
             )
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -468,6 +486,7 @@ private fun OfflineGameShell(
                             onPreviewSound = { bId, pId ->
                                 if (soundEnabled) soundManager.previewCombo(bId, pId)
                             },
+                            onPreviewRivalVoices = vm::previewRivalVoices,
                             onPreviewMusic = { trackId ->
                                 previewingMusicId = trackId
                                 if (trackId != null && !musicEnabled) {

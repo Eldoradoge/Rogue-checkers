@@ -420,6 +420,7 @@ private fun DrawScope.drawComboSurfaceEffects(
         ComboSkinStyle.ORBITAL, ComboSkinStyle.SOVEREIGN -> drawSciFiGlyphOverlay(w, h, fastPhase, skin)
         ComboSkinStyle.HELLFORGE -> drawMagmaCrackOverlay(w, h, fastPhase, skin, intensity)
         ComboSkinStyle.WALNUT, ComboSkinStyle.BRASS -> drawRivetsOverlay(w, h, skin)
+        ComboSkinStyle.YANDERE_HEART -> drawFrostGlintOverlay(w, h, fastPhase, skin)
         else -> Unit
     }
 

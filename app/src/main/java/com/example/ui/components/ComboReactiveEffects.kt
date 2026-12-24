@@ -58,6 +58,7 @@ enum class ComboElementFamily {
     NATURE,
     NEON,
     ARCANE,
+    HEARTS,
 }
 
 fun ComboSkinStyle.elementFamily(): ComboElementFamily = when (this) {
@@ -75,6 +76,8 @@ fun ComboSkinStyle.elementFamily(): ComboElementFamily = when (this) {
 
     ComboSkinStyle.NEON,
     ComboSkinStyle.CIRCUIT -> ComboElementFamily.NEON
+
+    ComboSkinStyle.YANDERE_HEART -> ComboElementFamily.HEARTS
 
     ComboSkinStyle.OBSIDIAN,
     ComboSkinStyle.WALNUT,
@@ -101,13 +104,14 @@ fun comboIntensity(combo: Int): Float = when {
 }
 
 private fun comboCalloutTitle(combo: Int, family: ComboElementFamily): String = when {
-    combo >= 10 -> "CATACLYSM"
+    combo >= 10 -> if (family == ComboElementFamily.HEARTS) "ETERNAL MINE" else "CATACLYSM"
     combo >= 8 -> when (family) {
         ComboElementFamily.FIRE -> "INFERNO"
         ComboElementFamily.STORM -> "MAELSTROM"
         ComboElementFamily.NATURE -> "OVERGROWTH"
         ComboElementFamily.NEON -> "OVERDRIVE"
         ComboElementFamily.ARCANE -> "MYTHIC"
+        ComboElementFamily.HEARTS -> "OBSESSED"
     }
     combo >= 5 -> when (family) {
         ComboElementFamily.FIRE -> "BLAZING"
@@ -115,6 +119,7 @@ private fun comboCalloutTitle(combo: Int, family: ComboElementFamily): String = 
         ComboElementFamily.NATURE -> "WILDFIRE"
         ComboElementFamily.NEON -> "HYPER"
         ComboElementFamily.ARCANE -> "RAMPAGE"
+        ComboElementFamily.HEARTS -> "YANDERE"
     }
     combo >= 3 -> when (family) {
         ComboElementFamily.FIRE -> "IGNITED"
@@ -122,9 +127,10 @@ private fun comboCalloutTitle(combo: Int, family: ComboElementFamily): String = 
         ComboElementFamily.NATURE -> "BLOOMING"
         ComboElementFamily.NEON -> "CHARGED"
         ComboElementFamily.ARCANE -> "FIERCE"
+        ComboElementFamily.HEARTS -> "DEVOTED"
     }
-    combo == 2 -> "COMBO"
-    else -> "STRIKE"
+    combo == 2 -> if (family == ComboElementFamily.HEARTS) "MINE!" else "COMBO"
+    else -> if (family == ComboElementFamily.HEARTS) "XOXO" else "STRIKE"
 }
 
 /**
@@ -188,6 +194,7 @@ fun ComboOuterFrameOverlay(
             ComboElementFamily.NATURE -> drawFrameNature(left, top, right, bottom, boxW, boxH, t, intensity, combo, skin)
             ComboElementFamily.NEON -> drawFrameNeon(left, top, right, bottom, boxW, boxH, t, intensity, combo, skin)
             ComboElementFamily.ARCANE -> drawFrameArcane(left, top, right, bottom, boxW, boxH, t, intensity, combo, skin)
+            ComboElementFamily.HEARTS -> drawFrameHearts(left, top, right, bottom, boxW, boxH, t, intensity, combo, skin)
         }
     }
 }
@@ -592,6 +599,96 @@ private fun DrawScope.drawFrameArcane(
     }
 }
 
+private fun DrawScope.drawLoveHeartBubble(
+    center: Offset,
+    heartSize: Float,
+    fillColor: Color,
+    alpha: Float,
+) {
+    val bubbleR = heartSize * 1.28f
+    drawCircle(
+        color = Color(0xFFFFC9E8).copy(alpha = alpha * 0.24f),
+        radius = bubbleR,
+        center = center,
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = alpha * 0.56f),
+        radius = bubbleR,
+        center = center,
+        style = Stroke(width = 1.4.dp.toPx()),
+    )
+    val path = Path().apply {
+        moveTo(center.x, center.y + heartSize * 0.74f)
+        cubicTo(
+            center.x - heartSize * 1.12f,
+            center.y + heartSize * 0.10f,
+            center.x - heartSize * 0.98f,
+            center.y - heartSize * 0.86f,
+            center.x,
+            center.y - heartSize * 0.24f,
+        )
+        cubicTo(
+            center.x + heartSize * 0.98f,
+            center.y - heartSize * 0.86f,
+            center.x + heartSize * 1.12f,
+            center.y + heartSize * 0.10f,
+            center.x,
+            center.y + heartSize * 0.74f,
+        )
+        close()
+    }
+    drawPath(path, color = fillColor.copy(alpha = alpha))
+    drawCircle(
+        color = Color.White.copy(alpha = alpha * 0.88f),
+        radius = (heartSize * 0.19f).coerceAtLeast(1.2f),
+        center = Offset(center.x - bubbleR * 0.42f, center.y - bubbleR * 0.38f),
+    )
+}
+
+private fun DrawScope.drawFrameHearts(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    boxW: Float,
+    boxH: Float,
+    t: Float,
+    intensity: Float,
+    combo: Int,
+    skin: ComboSkin,
+) {
+    // Rising glossy love-heart bubbles erupting around all 4 edges of the frame
+    val bubbleCount = (10 + combo * 4).coerceAtMost(38)
+    for (i in 0 until bubbleCount) {
+        val speed = 0.75f + (i % 3) * 0.35f
+        val p = ((t / (2f * PI.toFloat())) * speed + i * 0.293f) % 1f
+        val side = i % 4
+        val sway = sin(t * 2.8f + i * 1.7f) * (5.dp.toPx() + 5.dp.toPx() * intensity)
+        val pos = when (side) {
+            0 -> Offset(left + ((i * 0.618f) % 1f) * boxW + sway, top - p * (14.dp.toPx() + 26.dp.toPx() * intensity))
+            1 -> Offset(left - (3.dp.toPx() + p * 16.dp.toPx() * intensity), top + ((i * 0.382f) % 1f) * boxH - p * 18.dp.toPx() + sway * 0.4f)
+            2 -> Offset(right + (3.dp.toPx() + p * 16.dp.toPx() * intensity), top + ((i * 0.713f) % 1f) * boxH - p * 18.dp.toPx() + sway * 0.4f)
+            else -> Offset(left + ((i * 0.471f) % 1f) * boxW + sway, bottom + 2.dp.toPx() - p * (10.dp.toPx() + 18.dp.toPx() * intensity))
+        }
+        val hs = (4.5.dp.toPx() + 6.dp.toPx() * intensity) * (0.70f + (i % 3) * 0.24f)
+        val alpha = (1f - p * 0.85f) * (0.58f + 0.42f * intensity)
+        val color = when (i % 3) {
+            0 -> skin.primaryColor
+            1 -> Color(0xFFFF75B8)
+            else -> skin.accentColor
+        }
+        drawLoveHeartBubble(pos, hs, color, alpha.coerceIn(0f, 0.96f))
+    }
+
+    // Corner pulsing oversized heart crests
+    val corners = listOf(Offset(left, top), Offset(right, top), Offset(left, bottom), Offset(right, bottom))
+    val cornerSize = 8.dp.toPx() + 8.dp.toPx() * intensity
+    for ((idx, c) in corners.withIndex()) {
+        val pulse = 0.82f + 0.18f * sin(t * 4f + idx * 1.4f)
+        drawLoveHeartBubble(c, cornerSize * pulse, skin.primaryColor, 0.65f + 0.30f * intensity)
+    }
+}
+
 private fun perimeterPoint(d: Float, left: Float, top: Float, right: Float, bottom: Float, boxW: Float, boxH: Float): Offset = when {
     d < boxW -> Offset(left + d, top)
     d < boxW + boxH -> Offset(right, top + (d - boxW))
@@ -733,6 +830,22 @@ fun DrawScope.drawComboPieceReaction(
                 style = Stroke(width = radius * 0.06f),
             )
         }
+        ComboElementFamily.HEARTS -> {
+            val hearts = (2 + (combo / 2).coerceAtMost(4)).coerceAtMost(6)
+            for (i in 0 until hearts) {
+                val ang = t * 1.55f + i * (2f * PI.toFloat() / hearts)
+                val r = radius * (1.10f + 0.18f * intensity * (0.65f + 0.35f * sin(t * 2.5f + i)))
+                val pt = Offset(center.x + cos(ang) * r, center.y + sin(ang) * r)
+                val hs = radius * (0.16f + 0.11f * intensity)
+                drawLoveHeartBubble(pt, hs, if (i % 2 == 0) skin.primaryColor else Color(0xFFFF88C6), 0.78f + 0.22f * intensity)
+            }
+            drawCircle(
+                color = skin.primaryColor.copy(alpha = 0.52f * intensity),
+                radius = radius * 1.12f,
+                center = center,
+                style = Stroke(width = radius * 0.08f),
+            )
+        }
     }
 }
 
@@ -864,7 +977,7 @@ fun ComboCenterBurstOverlay(
                 val distScale = 0.55f + (i % 3) * 0.22f
                 val easeOut = 1f - (1f - p) * (1f - p)
                 val dist = maxR * distScale * easeOut
-                val driftY = if (family == ComboElementFamily.FIRE) -p * p * 28.dp.toPx() else p * p * 12.dp.toPx()
+                val driftY = if (family == ComboElementFamily.FIRE || family == ComboElementFamily.HEARTS) -p * p * 32.dp.toPx() else p * p * 12.dp.toPx()
                 val pt = Offset(center.x + cos(ang) * dist, center.y + sin(ang) * dist + driftY)
                 val pr = (3.dp.toPx() + 4.dp.toPx() * intensity) * (1f - p * 0.55f)
                 val pColor = when (i % 3) {
@@ -872,10 +985,10 @@ fun ComboCenterBurstOverlay(
                     1 -> skin.accentColor
                     else -> skin.primaryColor
                 }
-                if (family == ComboElementFamily.ARCANE || i % 4 == 0) {
-                    drawSparkleStar(pt, pr * 1.45f, pColor.copy(alpha = fadeAlpha * 0.92f))
-                } else {
-                    drawCircle(pColor.copy(alpha = fadeAlpha * 0.92f), pr, pt)
+                when {
+                    family == ComboElementFamily.HEARTS -> drawLoveHeartBubble(pt, pr * 1.35f, if (i % 2 == 0) skin.primaryColor else skin.accentColor, fadeAlpha * 0.94f)
+                    family == ComboElementFamily.ARCANE || i % 4 == 0 -> drawSparkleStar(pt, pr * 1.45f, pColor.copy(alpha = fadeAlpha * 0.92f))
+                    else -> drawCircle(pColor.copy(alpha = fadeAlpha * 0.92f), pr, pt)
                 }
             }
         }

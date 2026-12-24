@@ -102,6 +102,7 @@ fun GameScreen(
     comboSkin: ComboSkin = ComboSkinCatalog.comboSkins.first(),
     musicEnabled: Boolean = true,
     onToggleMusic: () -> Unit = {},
+    activeSpeechBubble: com.example.audio.RivalVoiceCue? = null,
 ) {
     BackHandler { onBack() }
 
@@ -238,6 +239,8 @@ fun GameScreen(
                 isThinking = state.isAiThinking,
                 subtitle = if (state.mode == GameMode.ROGUELIKE) CheckersEngine.getFloorAffixSummary(state.floor) else null,
             )
+
+            com.example.ui.components.RivalSpeechBubbleRow(cue = activeSpeechBubble)
 
             // Showpiece Animated Checkers Board (anchored — never pushed by notifications)
             CheckersBoardView(

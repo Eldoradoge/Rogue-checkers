@@ -103,6 +103,7 @@ fun SkinsScreen(
     onSelectMusicTrack: (MusicTrack) -> Unit = {},
     onPreviewSound: (boardSkinId: String, pieceSkinId: String) -> Unit,
     onPreviewMusic: (trackId: String?) -> Unit = {},
+    onPreviewRivalVoices: () -> Unit = {},
     onOpenAchievements: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -468,8 +469,12 @@ fun SkinsScreen(
                             val masked = skin.isHidden && !unlocked
                             CarouselDetailCard(
                                 title = if (masked) "??? Secret Board" else skin.name,
-                                description = if (masked) "Earn its hidden achievement to unveil this animated heirloom board." else skin.description,
-                                metaTag = if (masked) "Hidden Relic" else "SFX: ${skin.soundLabel}",
+                                description = when {
+                                    masked && skin.unlockAchievementId == null -> "A hidden Easter egg awaits somewhere in your match controls."
+                                    masked -> "Earn its hidden achievement to unveil this animated heirloom board."
+                                    else -> skin.description
+                                },
+                                metaTag = if (masked) "Hidden Secret" else "SFX: ${skin.soundLabel}",
                                 tier = skin.tier,
                                 isAnimated = skin.isAnimated && !masked,
                                 unlockFloor = skin.unlockFloor,
@@ -478,9 +483,12 @@ fun SkinsScreen(
                                 equipped = equipped,
                                 isSecretLocked = masked,
                                 canAfford = profile.coins >= skin.costCoins,
-                                previewLabel = "Hear SFX",
+                                previewLabel = if (skin.id == "yandere_heart") "Hear Voices" else "Hear SFX",
                                 previewIcon = Icons.AutoMirrored.Filled.VolumeUp,
-                                onPreview = { onPreviewSound(skin.id, profile.equippedPieceSkin) },
+                                onPreview = {
+                                    if (skin.id == "yandere_heart") onPreviewRivalVoices()
+                                    else onPreviewSound(skin.id, profile.equippedPieceSkin)
+                                },
                                 onAction = {
                                     if (masked) onOpenAchievements() else onSelectBoardSkin(skin)
                                 },
@@ -496,8 +504,12 @@ fun SkinsScreen(
                             val masked = skin.isHidden && !unlocked
                             CarouselDetailCard(
                                 title = if (masked) "??? Secret Pieces" else skin.name,
-                                description = if (masked) "Earn its hidden achievement to unveil this animated piece set." else skin.description,
-                                metaTag = if (masked) "Hidden Relic" else "SFX: ${skin.soundLabel}",
+                                description = when {
+                                    masked && skin.unlockAchievementId == null -> "A hidden Easter egg awaits somewhere in your match controls."
+                                    masked -> "Earn its hidden achievement to unveil this animated piece set."
+                                    else -> skin.description
+                                },
+                                metaTag = if (masked) "Hidden Secret" else "SFX: ${skin.soundLabel}",
                                 tier = skin.tier,
                                 isAnimated = skin.isAnimated && !masked,
                                 unlockFloor = skin.unlockFloor,
@@ -506,9 +518,12 @@ fun SkinsScreen(
                                 equipped = equipped,
                                 isSecretLocked = masked,
                                 canAfford = profile.coins >= skin.costCoins,
-                                previewLabel = "Hear SFX",
+                                previewLabel = if (skin.id == "yandere_heart_pieces") "Hear Voices" else "Hear SFX",
                                 previewIcon = Icons.AutoMirrored.Filled.VolumeUp,
-                                onPreview = { onPreviewSound(profile.equippedBoardSkin, skin.id) },
+                                onPreview = {
+                                    if (skin.id == "yandere_heart_pieces") onPreviewRivalVoices()
+                                    else onPreviewSound(profile.equippedBoardSkin, skin.id)
+                                },
                                 onAction = {
                                     if (masked) onOpenAchievements() else onSelectPieceSkin(skin)
                                 },
@@ -524,8 +539,12 @@ fun SkinsScreen(
                             val masked = skin.isHidden && !unlocked
                             CarouselDetailCard(
                                 title = if (masked) "??? Secret Combo Effect" else skin.name,
-                                description = if (masked) "Chain consecutive captures to unlock this reactive combo effect." else skin.description,
-                                metaTag = if (masked) "Hidden Relic" else "Combo Effect Theme",
+                                description = when {
+                                    masked && skin.unlockAchievementId == null -> "A hidden Easter egg awaits somewhere in your match controls."
+                                    masked -> "Chain consecutive captures to unlock this reactive combo effect."
+                                    else -> skin.description
+                                },
+                                metaTag = if (masked) "Hidden Secret" else "Combo Effect Theme",
                                 tier = skin.tier,
                                 isAnimated = skin.isAnimated && !masked,
                                 unlockFloor = skin.unlockFloor,
@@ -536,7 +555,10 @@ fun SkinsScreen(
                                 canAfford = profile.coins >= skin.costCoins,
                                 previewLabel = "Test Burst",
                                 previewIcon = Icons.Filled.Whatshot,
-                                onPreview = { comboPulseKey++ },
+                                onPreview = {
+                                    comboPulseKey++
+                                    if (skin.id == "combo_yandere_heart") onPreviewRivalVoices()
+                                },
                                 onAction = {
                                     if (masked) onOpenAchievements() else onSelectComboSkin(skin)
                                 },
@@ -553,7 +575,11 @@ fun SkinsScreen(
                             val masked = track.isHidden && !unlocked
                             CarouselDetailCard(
                                 title = if (masked) "??? Mystery CD" else track.title,
-                                description = if (masked) "Earn its hidden achievement to unlock this secret 16-bit soundtrack." else track.description,
+                                description = when {
+                                    masked && track.unlockAchievementId == null -> "A hidden Easter egg awaits somewhere in your match controls."
+                                    masked -> "Earn its hidden achievement to unlock this secret 16-bit soundtrack."
+                                    else -> track.description
+                                },
                                 metaTag = if (masked) "Hidden Soundtrack" else "${track.themeName} • ${track.bpm} BPM • ${track.musicalKey}",
                                 tier = track.tier,
                                 isAnimated = track.isAnimated && !masked,

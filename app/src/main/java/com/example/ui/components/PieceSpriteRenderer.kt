@@ -355,6 +355,36 @@ fun DrawScope.drawOrnateSquareTexture(
                 center = Offset(cx, cy),
             )
         }
+        BoardSkinStyle.YANDERE_HEART -> {
+            // Velvet-plum & sakura-pink tiles inlaid with glowing recessed heart crests
+            val cx = topLeft.x + cell * 0.5f
+            val cy = topLeft.y + cell * 0.52f
+            val hs = cell * 0.24f
+            val heart = Path().apply {
+                moveTo(cx, cy + hs * 0.85f)
+                cubicTo(cx - hs * 1.15f, cy + hs * 0.15f, cx - hs * 1.05f, cy - hs * 0.90f, cx, cy - hs * 0.26f)
+                cubicTo(cx + hs * 1.05f, cy - hs * 0.90f, cx + hs * 1.15f, cy + hs * 0.15f, cx, cy + hs * 0.85f)
+                close()
+            }
+            drawPath(
+                path = heart,
+                color = if (isDark) accent.copy(alpha = 0.28f) else Color(0xFFB51763).copy(alpha = 0.18f),
+            )
+            drawPath(
+                path = heart,
+                color = if (isDark) Color(0xFFFFB5DE).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.42f),
+                style = Stroke(width = 1.1f),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFF4DA6).copy(alpha = if (isDark) 0.20f else 0.12f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.46f,
+                ),
+                radius = cell * 0.46f,
+                center = Offset(cx, cy),
+            )
+        }
     }
 }
 
@@ -881,6 +911,51 @@ fun DrawScope.drawStyledCheckerPiece(
                     radius = radius * 0.075f,
                     center = Offset(center.x + cos(ea) * radius * 0.92f, center.y + sin(ea) * radius * 0.92f),
                 )
+            }
+        }
+        PieceSkinStyle.YANDERE_HEART -> {
+            // Neon hot-pink heart halo + sculpted glossy heart crest + orbiting blushing hearts
+            drawCircle(
+                color = Color(0xFFFF2E93).copy(alpha = 0.48f + pulseSin * 0.28f),
+                radius = radius * 0.96f,
+                center = center,
+                style = Stroke(width = radius * 0.14f),
+            )
+            if (!piece.isKing) {
+                val hs = radius * (0.40f + pulseSin * 0.05f)
+                val cy = center.y + hs * 0.06f
+                val heart = Path().apply {
+                    moveTo(center.x, cy + hs * 0.78f)
+                    cubicTo(center.x - hs * 1.12f, cy + hs * 0.10f, center.x - hs * 1.02f, cy - hs * 0.88f, center.x, cy - hs * 0.26f)
+                    cubicTo(center.x + hs * 1.02f, cy - hs * 0.88f, center.x + hs * 1.12f, cy + hs * 0.10f, center.x, cy + hs * 0.78f)
+                    close()
+                }
+                drawPath(
+                    path = heart,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFFFE8F5), Color(0xFFFF75B8), Color(0xFFFF1F85)),
+                        startY = cy - hs,
+                        endY = cy + hs,
+                    ),
+                )
+                drawPath(
+                    path = heart,
+                    color = Color.White.copy(alpha = 0.72f),
+                    style = Stroke(width = radius * 0.045f),
+                )
+            }
+            for (i in 0..1) {
+                val ha = (animPhase * 2.0 * PI + i * PI).toFloat()
+                val hx = center.x + cos(ha) * radius * 0.92f
+                val hy = center.y + sin(ha) * radius * 0.92f
+                val ms = radius * 0.13f
+                val mini = Path().apply {
+                    moveTo(hx, hy + ms * 0.72f)
+                    cubicTo(hx - ms * 1.1f, hy + ms * 0.1f, hx - ms * 1.0f, hy - ms * 0.85f, hx, hy - ms * 0.24f)
+                    cubicTo(hx + ms * 1.0f, hy - ms * 0.85f, hx + ms * 1.1f, hy + ms * 0.1f, hx, hy + ms * 0.72f)
+                    close()
+                }
+                drawPath(mini, color = Color(0xFFFFCBE8))
             }
         }
     }

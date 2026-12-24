@@ -51,7 +51,8 @@ fun AnimatedBoardThemeOverlay(
 fun BoardSkinStyle.isAnimatedBoardStyle(): Boolean =
     this == BoardSkinStyle.VERDANT_FOREST ||
         this == BoardSkinStyle.ABYSSAL_TEMPEST ||
-        this == BoardSkinStyle.EMBER_SANCTUARY
+        this == BoardSkinStyle.EMBER_SANCTUARY ||
+        this == BoardSkinStyle.YANDERE_HEART
 
 fun DrawScope.drawAnimatedBoardFrameOverlay(
     style: BoardSkinStyle,
@@ -63,6 +64,7 @@ fun DrawScope.drawAnimatedBoardFrameOverlay(
         BoardSkinStyle.VERDANT_FOREST -> drawVerdantForestOverlay(livingPhase, ambientPhase, isMiniPreview)
         BoardSkinStyle.ABYSSAL_TEMPEST -> drawAbyssalTempestOverlay(livingPhase, ambientPhase, isMiniPreview)
         BoardSkinStyle.EMBER_SANCTUARY -> drawEmberSanctuaryOverlay(livingPhase, ambientPhase, isMiniPreview)
+        BoardSkinStyle.YANDERE_HEART -> drawYandereHeartOverlay(livingPhase, ambientPhase, isMiniPreview)
         else -> Unit
     }
 }
@@ -573,6 +575,71 @@ private fun DrawScope.drawEmberSanctuaryOverlay(
             drawPath(rightWing, color = Color(0xFFFF8C2B).copy(alpha = 0.90f))
             drawCircle(Color(0xFFFFF4AD), ms * 0.30f, mothPos)
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 4. YANDERE HEART — Floating glossy pink love-heart bubbles & blush sparkles
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawYandereHeartOverlay(
+    livingPhase: Float,
+    ambientPhase: Float,
+    isMiniPreview: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val t = ambientPhase * 2f * PI.toFloat()
+
+    // Soft pulsing neon-magenta vignette framing the board edges
+    val pulse = 0.55f + 0.45f * sin(t * 2f)
+    drawRect(
+        color = Color(0xFFFF2E93).copy(alpha = 0.22f * pulse),
+        style = Stroke(width = if (isMiniPreview) 5f else 12f),
+    )
+
+    val count = if (isMiniPreview) 10 else 20
+    for (i in 0 until count) {
+        val speed = 0.7f + (i % 3) * 0.32f
+        val p = (livingPhase * speed * 2f + i * 0.193f) % 1f
+        val baseX = ((i * 0.618f) % 0.88f + 0.06f) * w
+        val sway = sin(t * 1.8f + i * 2.1f) * (if (isMiniPreview) 6f else 18f)
+        val x = baseX + sway
+        val y = h * (1.06f - p * 1.16f)
+        val hs = (if (isMiniPreview) 6f else 13f) * (0.75f + (i % 3) * 0.28f)
+        val alpha = (sin(p * PI.toFloat())).coerceIn(0f, 1f) * 0.72f
+
+        // Glossy bubble halo
+        drawCircle(
+            color = Color(0xFFFFB8E0).copy(alpha = alpha * 0.22f),
+            radius = hs * 1.25f,
+            center = Offset(x, y),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = alpha * 0.48f),
+            radius = hs * 1.25f,
+            center = Offset(x, y),
+            style = Stroke(width = if (isMiniPreview) 1f else 1.8f),
+        )
+
+        val heart = Path().apply {
+            moveTo(x, y + hs * 0.74f)
+            cubicTo(x - hs * 1.1f, y + hs * 0.08f, x - hs * 0.98f, y - hs * 0.84f, x, y - hs * 0.24f)
+            cubicTo(x + hs * 0.98f, y - hs * 0.84f, x + hs * 1.1f, y + hs * 0.08f, x, y + hs * 0.74f)
+            close()
+        }
+        val fill = when (i % 3) {
+            0 -> Color(0xFFFF2E93)
+            1 -> Color(0xFFFF75B8)
+            else -> Color(0xFFFFC2E5)
+        }
+        drawPath(heart, color = fill.copy(alpha = alpha))
+        // Tiny specular highlight dot inside bubble
+        drawCircle(
+            color = Color.White.copy(alpha = alpha * 0.85f),
+            radius = hs * 0.18f,
+            center = Offset(x - hs * 0.42f, y - hs * 0.42f),
+        )
     }
 }
 
