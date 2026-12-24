@@ -11,6 +11,8 @@ import com.example.data.ComboSkinState
 import com.example.data.ComboSkinStore
 import com.example.data.LeaderboardEntry
 import com.example.data.MatchRecord
+import com.example.data.MusicTrackState
+import com.example.data.MusicTrackStore
 import com.example.data.RogueCheckersRepository
 import com.example.data.SavedGameSnapshot
 import com.example.data.SavedGameStore
@@ -26,6 +28,8 @@ import com.example.game.ComboSkin
 import com.example.game.ComboSkinCatalog
 import com.example.game.GameMode
 import com.example.game.GameOutcomeInfo
+import com.example.game.MusicTrack
+import com.example.game.MusicTrackCatalog
 import com.example.game.PieceSkin
 import com.example.game.Player
 import com.example.game.RogueModifier
@@ -151,6 +155,7 @@ class RogueCheckersViewModel(
     private val savedGameStore: SavedGameStore,
     private val achievementStore: AchievementStore,
     private val comboSkinStore: ComboSkinStore,
+    private val musicTrackStore: MusicTrackStore? = null,
     val currentUserId: String,
     initialDisplayName: String?,
 ) : ViewModel() {
@@ -190,6 +195,9 @@ class RogueCheckersViewModel(
 
     private val _comboSkinState = MutableStateFlow(comboSkinStore.load())
     val comboSkinState: StateFlow<ComboSkinState> = _comboSkinState.asStateFlow()
+
+    private val _musicTrackState = MutableStateFlow(musicTrackStore?.load() ?: MusicTrackState())
+    val musicTrackState: StateFlow<MusicTrackState> = _musicTrackState.asStateFlow()
 
     private val _unlockedAchievementEvents = MutableSharedFlow<AchievementDef>(extraBufferCapacity = 16)
     val unlockedAchievementEvents: SharedFlow<AchievementDef> = _unlockedAchievementEvents.asSharedFlow()
@@ -287,6 +295,9 @@ class RogueCheckersViewModel(
     fun activeComboSkin(): ComboSkin =
         ComboSkinCatalog.getComboSkin(_comboSkinState.value.equippedId)
 
+    fun activeMusicTrack(): MusicTrack =
+        MusicTrackCatalog.getTrack(_musicTrackState.value.equippedId)
+
     fun navigateTo(screen: AppScreen) {
         if (_currentScreen.value == AppScreen.GAME && screen != AppScreen.GAME && screen != AppScreen.UPGRADE_DRAFT) {
             aiJob?.cancel()
@@ -351,9 +362,11 @@ class RogueCheckersViewModel(
                     savedGameStore.clearAll()
                     achievementStore.clear()
                     comboSkinStore.clear()
+                    musicTrackStore?.clear()
                     _savedGames.value = emptyMap()
                     _achievementProgress.value = AchievementProgress()
                     _comboSkinState.value = ComboSkinState()
+                    _musicTrackState.value = MusicTrackState()
                     hasReconciledProfileAchievements = false
                     _isDeletingAccount.value = false
                     onDeleted()
@@ -493,6 +506,44 @@ class RogueCheckersViewModel(
             _comboSkinState.value = next
             _toastMessage.tryEmit(
                 if (unlocked) "Equipped ${skin.name} meter" else "Claimed & equipped ${skin.name} meter",
+            )
+        }
+    }
+
+    fun isMusicTrackUnlocked(track: MusicTrack, profile: UserProfile): Boolean {
+        val unlockedAchIds = _achievementProgress.value.unlockedIds
+        return track.id in _musicTrackState.value.unlockedIds ||
+            (track.unlockAchievementId != null && track.unlockAchievementId in unlockedAchIds) ||
+            (track.unlockFloor > 0 && profile.bestRogueFloor >= track.unlockFloor)
+    }
+
+    fun purchaseOrEquipMusicTrack(track: MusicTrack) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val unlocked = isMusicTrackUnlocked(track, profile)
+        if (!unlocked && track.isHidden) {
+            _toastMessage.tryEmit("Hidden disc! Earn its secret achievement to unlock.")
+            return
+        }
+        if (!unlocked && profile.coins < track.costCoins) {
+            _toastMessage.tryEmit("Need ${track.costCoins - profile.coins} more sovereigns")
+            return
+        }
+        viewModelScope.launch {
+            if (!unlocked && track.costCoins > 0) {
+                val spendResult = repository.spendCoins(track.costCoins.toLong(), profile)
+                if (spendResult.isFailure) {
+                    _toastMessage.tryEmit(spendResult.exceptionOrNull()?.message ?: "Could not unlock disc")
+                    return@launch
+                }
+            }
+            val next = _musicTrackState.value.copy(
+                unlockedIds = _musicTrackState.value.unlockedIds + track.id,
+                equippedId = track.id,
+            )
+            musicTrackStore?.save(next)
+            _musicTrackState.value = next
+            _toastMessage.tryEmit(
+                if (unlocked) "Now spinning: ${track.title}" else "Unlocked & playing: ${track.title}",
             )
         }
     }

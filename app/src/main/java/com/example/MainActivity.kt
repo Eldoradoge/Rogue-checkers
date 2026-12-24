@@ -71,6 +71,7 @@ import com.example.auth.signOutUser
 import com.example.data.ComboSkinStore
 import com.example.data.GameRepository
 import com.example.data.LocalGameRepository
+import com.example.data.MusicTrackStore
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
 import com.example.legal.EulaPreferences
@@ -218,6 +219,7 @@ private fun AuthenticatedShell(
                     savedGameStore = SavedGameStore(app, currentUserId),
                     achievementStore = AchievementStore(app, currentUserId),
                     comboSkinStore = ComboSkinStore(app, currentUserId),
+                    musicTrackStore = MusicTrackStore(app, currentUserId),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
                 )
@@ -291,11 +293,24 @@ private fun AuthenticatedShell(
     val savedGames by vm.savedGames.collectAsStateWithLifecycle()
     val achievementProgress by vm.achievementProgress.collectAsStateWithLifecycle()
     val comboSkinState by vm.comboSkinState.collectAsStateWithLifecycle()
+    val musicTrackState by vm.musicTrackState.collectAsStateWithLifecycle()
+    var previewingMusicId by remember { mutableStateOf<String?>(null) }
     val playGamesStatus by (playGamesManager?.status ?: offlinePlayGamesStatus).collectAsStateWithLifecycle()
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
     val soundEnabled by vm.soundEnabled.collectAsStateWithLifecycle()
     val musicEnabled by vm.musicEnabled.collectAsStateWithLifecycle()
     val isDeletingAccount by vm.isDeletingAccount.collectAsStateWithLifecycle()
+
+    LaunchedEffect(musicTrackState.equippedId, previewingMusicId) {
+        val activeId = previewingMusicId ?: musicTrackState.equippedId
+        musicManager.setTrack(activeId)
+    }
+
+    LaunchedEffect(screen) {
+        if (screen != AppScreen.SKINS && previewingMusicId != null) {
+            previewingMusicId = null
+        }
+    }
 
     val onToggleMusic: () -> Unit = {
         val next = !musicEnabled
@@ -609,12 +624,23 @@ private fun AuthenticatedShell(
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,
                             comboSkinState = comboSkinState,
+                            musicTrackState = musicTrackState,
                             unlockedAchievementIds = achievementProgress.unlockedIds,
+                            previewingMusicId = previewingMusicId,
                             onSelectBoardSkin = vm::purchaseOrEquipBoardSkin,
                             onSelectPieceSkin = vm::purchaseOrEquipPieceSkin,
                             onSelectComboSkin = vm::purchaseOrEquipComboSkin,
+                            onSelectMusicTrack = vm::purchaseOrEquipMusicTrack,
                             onPreviewSound = { bId, pId ->
                                 if (soundEnabled) soundManager.previewCombo(bId, pId)
+                            },
+                            onPreviewMusic = { trackId ->
+                                previewingMusicId = trackId
+                                if (trackId != null && !musicEnabled) {
+                                    vm.setMusicEnabled(true)
+                                    musicManager.setEnabled(true)
+                                    audioPrefs.edit().putBoolean("music_enabled", true).apply()
+                                }
                             },
                             onOpenAchievements = { vm.navigateTo(AppScreen.ACHIEVEMENTS) },
                         )

@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,89 +14,151 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Adjust
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.ComboSkinState
+import com.example.data.MusicTrackState
 import com.example.data.UserProfile
 import com.example.game.BoardSkin
 import com.example.game.ComboSkin
 import com.example.game.ComboSkinCatalog
+import com.example.game.MusicTrack
+import com.example.game.MusicTrackCatalog
 import com.example.game.PieceSkin
 import com.example.game.SkinCatalog
 import com.example.game.SkinTier
+import com.example.ui.components.BoardCoverArtwork
+import com.example.ui.components.CdCarouselPager
+import com.example.ui.components.CdJewelCaseCard
 import com.example.ui.components.CoinPill
-import com.example.ui.components.ComboMeterView
+import com.example.ui.components.ComboCoverArtwork
 import com.example.ui.components.GothicDivider
-import com.example.ui.components.MiniBoardPreview
+import com.example.ui.components.MusicAlbumCoverArtwork
 import com.example.ui.components.gothicCryptBackdrop
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
 import com.example.ui.theme.EmeraldRelic
 import com.example.ui.theme.ObsidianNight
+import kotlinx.coroutines.launch
+
+private enum class StoreGenre(val label: String, val icon: ImageVector) {
+    BOARDS("Boards", Icons.Filled.GridView),
+    PIECES("Pieces", Icons.Filled.Adjust),
+    COMBOS("Combos", Icons.Filled.Whatshot),
+    MUSIC("Music", Icons.Filled.Album),
+}
 
 @Composable
 fun SkinsScreen(
     profile: UserProfile,
     comboSkinState: ComboSkinState,
+    musicTrackState: MusicTrackState = MusicTrackState(),
     unlockedAchievementIds: Set<String>,
+    previewingMusicId: String? = null,
     onSelectBoardSkin: (BoardSkin) -> Unit,
     onSelectPieceSkin: (PieceSkin) -> Unit,
     onSelectComboSkin: (ComboSkin) -> Unit,
+    onSelectMusicTrack: (MusicTrack) -> Unit = {},
     onPreviewSound: (boardSkinId: String, pieceSkinId: String) -> Unit,
+    onPreviewMusic: (trackId: String?) -> Unit = {},
     onOpenAchievements: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Boards, 1 = Pieces, 2 = Combo Meters
-    var selectedTier by remember { mutableStateOf<SkinTier?>(null) } // null = All tiers
-    var previewBoardId by remember(profile.equippedBoardSkin) { mutableStateOf(profile.equippedBoardSkin) }
-    var previewPieceId by remember(profile.equippedPieceSkin) { mutableStateOf(profile.equippedPieceSkin) }
-    var previewComboId by remember(comboSkinState.equippedId) { mutableStateOf(comboSkinState.equippedId) }
-    var previewComboCount by remember { mutableIntStateOf(3) }
-    var previewComboPulse by remember { mutableIntStateOf(1) }
+    var selectedGenre by remember { mutableStateOf(StoreGenre.BOARDS) }
+    var selectedTier by remember { mutableStateOf<SkinTier?>(null) }
+    var comboPulseKey by remember { mutableIntStateOf(1) }
+    val scope = rememberCoroutineScope()
 
-    val previewBoard = SkinCatalog.getBoardSkin(previewBoardId)
-    val previewPiece = SkinCatalog.getPieceSkin(previewPieceId)
-    val previewCombo = ComboSkinCatalog.getComboSkin(previewComboId)
-    val activePreviewTier = when (selectedTab) {
-        0 -> previewBoard.tier
-        1 -> previewPiece.tier
-        else -> previewCombo.tier
+    // Stop live music preview when leaving the store screen
+    DisposableEffect(Unit) {
+        onDispose { onPreviewMusic(null) }
     }
+
+    val filteredBoards = remember(selectedTier) {
+        SkinCatalog.boardSkins.filter { selectedTier == null || it.tier == selectedTier }
+    }
+    val filteredPieces = remember(selectedTier) {
+        SkinCatalog.pieceSkins.filter { selectedTier == null || it.tier == selectedTier }
+    }
+    val filteredCombos = remember(selectedTier) {
+        ComboSkinCatalog.comboSkins.filter { selectedTier == null || it.tier == selectedTier }
+    }
+    val filteredTracks = remember(selectedTier) {
+        MusicTrackCatalog.tracks.filter { selectedTier == null || it.tier == selectedTier }
+    }
+
+    val activeCount = when (selectedGenre) {
+        StoreGenre.BOARDS -> filteredBoards.size
+        StoreGenre.PIECES -> filteredPieces.size
+        StoreGenre.COMBOS -> filteredCombos.size
+        StoreGenre.MUSIC -> filteredTracks.size
+    }
+
+    val initialPage = remember(selectedGenre, selectedTier) {
+        when (selectedGenre) {
+            StoreGenre.BOARDS -> filteredBoards.indexOfFirst { it.id == profile.equippedBoardSkin }
+            StoreGenre.PIECES -> filteredPieces.indexOfFirst { it.id == profile.equippedPieceSkin }
+            StoreGenre.COMBOS -> filteredCombos.indexOfFirst { it.id == comboSkinState.equippedId }
+            StoreGenre.MUSIC -> filteredTracks.indexOfFirst { it.id == musicTrackState.equippedId }
+        }.coerceAtLeast(0)
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = initialPage,
+        pageCount = { activeCount.coerceAtLeast(1) },
+    )
+
+    // Jump to equipped item when switching store genre tab or tier filter
+    LaunchedEffect(selectedGenre, selectedTier) {
+        if (selectedGenre != StoreGenre.MUSIC) {
+            onPreviewMusic(null)
+        }
+        val target = initialPage.coerceIn(0, (activeCount - 1).coerceAtLeast(0))
+        pagerState.scrollToPage(target)
+    }
+
+    val currentIndex = pagerState.currentPage.coerceIn(0, (activeCount - 1).coerceAtLeast(0))
 
     Box(
         modifier = modifier
@@ -109,13 +169,16 @@ fun SkinsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 620.dp)
+                .widthIn(max = 640.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Header
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
@@ -136,340 +199,84 @@ fun SkinsScreen(
                     )
                 }
                 Text(
-                    text = "Preview acoustics, heirloom boards, pieces & combo meters.",
+                    text = "Flick through boards, pieces, combo meters & 16-bit CDs.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            GothicDivider()
+            GothicDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-            // Live Preview Stage
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(
-                    width = if (activePreviewTier == SkinTier.MYTHIC || (selectedTab == 2 && previewCombo.isAnimated)) 1.5.dp else 1.dp,
-                    color = when (activePreviewTier) {
-                        SkinTier.MYTHIC -> activePreviewTier.accentColor.copy(alpha = 0.85f)
-                        SkinTier.LEGENDARY -> BrassGold.copy(alpha = 0.85f)
-                        else -> BrassGold.copy(alpha = 0.55f)
-                    },
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (selectedTab == 2) {
-                    val comboUnlocked = previewCombo.id in comboSkinState.unlockedIds ||
-                        (previewCombo.unlockAchievementId != null && previewCombo.unlockAchievementId in unlockedAchievementIds) ||
-                        (previewCombo.unlockFloor > 0 && profile.bestRogueFloor >= previewCombo.unlockFloor)
-                    val comboMasked = previewCombo.isHidden && !comboUnlocked
-                    val comboEquipped = previewCombo.id == comboSkinState.equippedId
-
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("LIVE PREVIEW", style = MaterialTheme.typography.labelSmall, color = BrassGoldBright)
-                            TierBadge(tier = previewCombo.tier)
-                            if (previewCombo.isAnimated && !comboMasked) {
-                                LivingBadge()
-                            }
-                        }
-
-                        if (comboMasked) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF1F1829),
-                                border = BorderStroke(1.dp, Color(0xFFA97AE8).copy(alpha = 0.55f)),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = "Secret combo meter",
-                                        tint = Color(0xFFD0A8FF),
-                                        modifier = Modifier.size(26.dp),
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "??? Secret Combo Meter",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color(0xFFD8B8FF),
-                                        )
-                                        Text(
-                                            text = "Chain consecutive captures to earn its hidden Achievement and unveil this living animated meter.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            ComboMeterView(
-                                combo = previewComboCount,
-                                skin = previewCombo,
-                                pulseKey = previewComboPulse,
-                                bestCombo = maxOf(previewComboCount, 8),
-                                previewMode = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Text(
-                                text = previewCombo.name,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = previewCombo.description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        previewComboCount = if (previewComboCount >= 10) 1 else previewComboCount + 1
-                                        previewComboPulse += 1
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, previewCombo.accentColor.copy(alpha = 0.65f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("preview_combo_bump_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Add,
-                                        contentDescription = "Increase preview combo",
-                                        tint = BrassGoldBright,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "Test ${if (previewComboCount >= 10) 1 else previewComboCount + 1}×",
-                                        color = BrassGoldBright,
-                                        maxLines = 1,
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        previewComboCount = 0
-                                        previewComboPulse += 1
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("preview_combo_reset_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Refresh,
-                                        contentDescription = "Reset preview combo",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Reset", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                }
-                            }
-                        }
-
-                        if (comboMasked) {
-                            Button(
-                                onClick = onOpenAchievements,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFA97AE8),
-                                    contentColor = ObsidianNight,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("secret_combo_achievements_button"),
-                            ) {
-                                Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("View Achievements", fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            SkinActionButton(
-                                unlocked = comboUnlocked,
-                                equipped = comboEquipped,
-                                cost = previewCombo.costCoins,
-                                canAfford = profile.coins >= previewCombo.costCoins,
-                                onClick = { onSelectComboSkin(previewCombo) },
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        MiniBoardPreview(
-                            boardSkin = previewBoard,
-                            pieceSkin = previewPiece,
-                            modifier = Modifier.size(126.dp),
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            val previewBoardUnlocked = previewBoard.id in profile.unlockedBoardSkins ||
-                                (previewBoard.unlockAchievementId != null && previewBoard.unlockAchievementId in unlockedAchievementIds) ||
-                                (previewBoard.unlockFloor > 0 && profile.bestRogueFloor >= previewBoard.unlockFloor)
-                            val previewPieceUnlocked = previewPiece.id in profile.unlockedPieceSkins ||
-                                (previewPiece.unlockAchievementId != null && previewPiece.unlockAchievementId in unlockedAchievementIds) ||
-                                (previewPiece.unlockFloor > 0 && profile.bestRogueFloor >= previewPiece.unlockFloor)
-                            val activeIsMasked = if (selectedTab == 0) {
-                                previewBoard.isHidden && !previewBoardUnlocked
-                            } else {
-                                previewPiece.isHidden && !previewPieceUnlocked
-                            }
-                            val activeIsAnimated = if (selectedTab == 0) previewBoard.isAnimated else previewPiece.isAnimated
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text("LIVE PREVIEW", style = MaterialTheme.typography.labelSmall, color = BrassGoldBright)
-                                TierBadge(tier = activePreviewTier)
-                                if (activeIsAnimated && !activeIsMasked) {
-                                    LivingBadge()
-                                }
-                            }
-                            Text(
-                                text = if (activeIsMasked) "??? Secret Relic" else if (selectedTab == 0) previewBoard.name else previewPiece.name,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = if (activeIsMasked) {
-                                    "Earn its hidden Achievement to unveil this living animated skin."
-                                } else {
-                                    "${previewPiece.name} • ${previewPiece.soundLabel}"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (!activeIsMasked) {
-                                Text(
-                                    "Board acoustics: ${previewBoard.soundLabel}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = BrassGoldBright.copy(alpha = 0.85f),
-                                )
-                                OutlinedButton(
-                                    onClick = { onPreviewSound(previewBoard.id, previewPiece.id) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.6f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("preview_sfx_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                        contentDescription = "Preview sound effects",
-                                        tint = BrassGoldBright,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Hear SFX", color = BrassGoldBright)
-                                }
-                            }
-                            if (activeIsMasked) {
-                                Button(
-                                    onClick = onOpenAchievements,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFA97AE8),
-                                        contentColor = ObsidianNight,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("secret_skin_achievements_button"),
-                                ) {
-                                    Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("View Achievements", fontWeight = FontWeight.Bold)
-                                }
-                            } else if (selectedTab == 0) {
-                                val equipped = previewBoard.id == profile.equippedBoardSkin
-                                SkinActionButton(
-                                    unlocked = previewBoardUnlocked,
-                                    equipped = equipped,
-                                    cost = previewBoard.costCoins,
-                                    canAfford = profile.coins >= previewBoard.costCoins,
-                                    onClick = { onSelectBoardSkin(previewBoard) },
-                                )
-                            } else {
-                                val equipped = previewPiece.id == profile.equippedPieceSkin
-                                SkinActionButton(
-                                    unlocked = previewPieceUnlocked,
-                                    equipped = equipped,
-                                    cost = previewPiece.costCoins,
-                                    canAfford = profile.coins >= previewPiece.costCoins,
-                                    onClick = { onSelectPieceSkin(previewPiece) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Tab chips (scrollable for 3 tabs on narrow phones)
+            // Unified Store Genre Tabs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilterChip(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    label = { Text("Board Skins (${SkinCatalog.boardSkins.size})", maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = BrassGold.copy(alpha = 0.2f),
-                        selectedLabelColor = BrassGoldBright,
-                    ),
-                    modifier = Modifier.testTag("tab_boards"),
-                )
-                FilterChip(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    label = { Text("Piece Skins (${SkinCatalog.pieceSkins.size})", maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = BrassGold.copy(alpha = 0.2f),
-                        selectedLabelColor = BrassGoldBright,
-                    ),
-                    modifier = Modifier.testTag("tab_pieces"),
-                )
-                FilterChip(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    label = { Text("Combo Meters (${ComboSkinCatalog.comboSkins.size})", maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = BrassGold.copy(alpha = 0.2f),
-                        selectedLabelColor = BrassGoldBright,
-                    ),
-                    modifier = Modifier.testTag("tab_combos"),
-                )
+                StoreGenre.entries.forEach { genre ->
+                    val selected = selectedGenre == genre
+                    val unlockedCount = when (genre) {
+                        StoreGenre.BOARDS -> SkinCatalog.boardSkins.count {
+                            it.id in profile.unlockedBoardSkins ||
+                                (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
+                                (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
+                        }
+                        StoreGenre.PIECES -> SkinCatalog.pieceSkins.count {
+                            it.id in profile.unlockedPieceSkins ||
+                                (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
+                                (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
+                        }
+                        StoreGenre.COMBOS -> ComboSkinCatalog.comboSkins.count {
+                            it.id in comboSkinState.unlockedIds ||
+                                (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
+                                (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
+                        }
+                        StoreGenre.MUSIC -> MusicTrackCatalog.tracks.count {
+                            it.id in musicTrackState.unlockedIds ||
+                                (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
+                                (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
+                        }
+                    }
+                    val totalCount = when (genre) {
+                        StoreGenre.BOARDS -> SkinCatalog.boardSkins.size
+                        StoreGenre.PIECES -> SkinCatalog.pieceSkins.size
+                        StoreGenre.COMBOS -> ComboSkinCatalog.comboSkins.size
+                        StoreGenre.MUSIC -> MusicTrackCatalog.tracks.size
+                    }
+                    FilterChip(
+                        selected = selected,
+                        onClick = { selectedGenre = genre },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = genre.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "${genre.label} ($unlockedCount/$totalCount)",
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BrassGold,
+                            selectedLabelColor = ObsidianNight,
+                            selectedLeadingIconColor = ObsidianNight,
+                        ),
+                        modifier = Modifier.testTag("store_tab_${genre.name.lowercase()}"),
+                    )
+                }
             }
 
             // Tier filter chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(
@@ -477,10 +284,9 @@ fun SkinsScreen(
                     onClick = { selectedTier = null },
                     label = { Text("All Tiers") },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = BrassGold.copy(alpha = 0.22f),
+                        selectedContainerColor = BrassGold.copy(alpha = 0.24f),
                         selectedLabelColor = BrassGoldBright,
                     ),
-                    modifier = Modifier.testTag("tier_filter_all"),
                 )
                 SkinTier.entries.forEach { tier ->
                     FilterChip(
@@ -488,146 +294,497 @@ fun SkinsScreen(
                         onClick = { selectedTier = if (selectedTier == tier) null else tier },
                         label = { Text(tier.label) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = tier.accentColor.copy(alpha = 0.22f),
+                            selectedContainerColor = tier.accentColor.copy(alpha = 0.26f),
                             selectedLabelColor = tier.accentColor,
                         ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selectedTier == tier,
-                            borderColor = tier.accentColor.copy(alpha = 0.35f),
-                            selectedBorderColor = tier.accentColor.copy(alpha = 0.85f),
-                        ),
-                        modifier = Modifier.testTag("tier_filter_${tier.name.lowercase()}"),
                     )
                 }
             }
 
-            if (selectedTab == 0) {
-                val filteredBoards = SkinCatalog.boardSkins.filter { selectedTier == null || it.tier == selectedTier }
-                filteredBoards.forEach { skin ->
-                    val unlocked = skin.id in profile.unlockedBoardSkins ||
-                        (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
-                        (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
-                    val equipped = skin.id == profile.equippedBoardSkin
-                    val selectedForPreview = skin.id == previewBoardId
-                    val isMasked = skin.isHidden && !unlocked
-                    SkinRowCard(
-                        name = if (isMasked) "???" else skin.name,
-                        description = if (isMasked) "Secret animated board unlocked by a hidden Achievement." else skin.description,
-                        soundLabel = if (isMasked) "Locked" else skin.soundLabel,
-                        tier = skin.tier,
-                        isAnimated = skin.isAnimated && !isMasked,
-                        isSecretLocked = isMasked,
-                        swatchA = if (isMasked) androidx.compose.ui.graphics.Color(0xFF1F1829) else skin.darkSquare,
-                        swatchB = if (isMasked) androidx.compose.ui.graphics.Color(0xFF332642) else skin.lightSquare,
-                        accent = if (isMasked) androidx.compose.ui.graphics.Color(0xFFD0A8FF) else skin.frameAccent,
-                        cost = skin.costCoins,
-                        unlockFloor = skin.unlockFloor,
-                        unlocked = unlocked,
-                        equipped = equipped,
-                        selected = selectedForPreview,
-                        onClick = {
-                            previewBoardId = skin.id
-                            if (!isMasked) onPreviewSound(skin.id, previewPieceId)
-                        },
-                    )
-                }
-            } else if (selectedTab == 1) {
-                val filteredPieces = SkinCatalog.pieceSkins.filter { selectedTier == null || it.tier == selectedTier }
-                filteredPieces.forEach { skin ->
-                    val unlocked = skin.id in profile.unlockedPieceSkins ||
-                        (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
-                        (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
-                    val equipped = skin.id == profile.equippedPieceSkin
-                    val selectedForPreview = skin.id == previewPieceId
-                    val isMasked = skin.isHidden && !unlocked
-                    SkinRowCard(
-                        name = if (isMasked) "???" else skin.name,
-                        description = if (isMasked) "Secret animated piece set unlocked by a hidden Achievement." else skin.description,
-                        soundLabel = if (isMasked) "Locked" else skin.soundLabel,
-                        tier = skin.tier,
-                        isAnimated = skin.isAnimated && !isMasked,
-                        isSecretLocked = isMasked,
-                        swatchA = if (isMasked) Color(0xFF1F1829) else skin.redPrimary,
-                        swatchB = if (isMasked) Color(0xFF332642) else skin.darkPrimary,
-                        accent = if (isMasked) Color(0xFFD0A8FF) else skin.crownColor,
-                        cost = skin.costCoins,
-                        unlockFloor = skin.unlockFloor,
-                        unlocked = unlocked,
-                        equipped = equipped,
-                        selected = selectedForPreview,
-                        onClick = {
-                            previewPieceId = skin.id
-                            if (!isMasked) onPreviewSound(previewBoardId, skin.id)
-                        },
+            // Old-CD Cover-Flow Carousel
+            if (activeCount == 0) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Text(
+                        text = "No unlocks in this tier yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(24.dp),
                     )
                 }
             } else {
-                val filteredCombos = ComboSkinCatalog.comboSkins.filter { selectedTier == null || it.tier == selectedTier }
-                filteredCombos.forEach { skin ->
-                    val unlocked = skin.id in comboSkinState.unlockedIds ||
-                        (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
-                        (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
-                    val equipped = skin.id == comboSkinState.equippedId
-                    val selectedForPreview = skin.id == previewComboId
-                    val isMasked = skin.isHidden && !unlocked
-                    SkinRowCard(
-                        name = if (isMasked) "???" else skin.name,
-                        description = if (isMasked) "Secret animated combo meter unlocked by a hidden streak Achievement." else skin.description,
-                        soundLabel = if (isMasked) "Locked" else if (skin.isAnimated) "Escalating living VFX" else "Escalating streak bar",
-                        tier = skin.tier,
-                        isAnimated = skin.isAnimated && !isMasked,
-                        isSecretLocked = isMasked,
-                        swatchA = if (isMasked) Color(0xFF1F1829) else skin.primaryColor,
-                        swatchB = if (isMasked) Color(0xFF332642) else skin.secondaryColor,
-                        accent = if (isMasked) Color(0xFFD0A8FF) else skin.accentColor,
-                        cost = skin.costCoins,
-                        unlockFloor = skin.unlockFloor,
-                        unlocked = unlocked,
-                        equipped = equipped,
-                        selected = selectedForPreview,
-                        isComboMeter = true,
-                        onClick = {
-                            previewComboId = skin.id
-                            previewComboPulse += 1
-                        },
-                    )
+                CdCarouselPager(
+                    pagerState = pagerState,
+                    itemCount = activeCount,
+                    onStepPrev = {
+                        if (pagerState.currentPage > 0) {
+                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                        }
+                    },
+                    onStepNext = {
+                        if (pagerState.currentPage < activeCount - 1) {
+                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                        }
+                    },
+                ) { page, isCentered ->
+                    when (selectedGenre) {
+                        StoreGenre.BOARDS -> {
+                            val skin = filteredBoards.getOrNull(page) ?: return@CdCarouselPager
+                            val unlocked = skin.id in profile.unlockedBoardSkins ||
+                                (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
+                                (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
+                            val equipped = skin.id == profile.equippedBoardSkin
+                            val masked = skin.isHidden && !unlocked
+                            CdJewelCaseCard(
+                                indexLabel = "BD-${"%02d".format(page + 1)}",
+                                title = skin.name,
+                                subtitle = "SFX: ${skin.soundLabel}",
+                                tier = skin.tier,
+                                primaryColor = skin.frameAccent,
+                                secondaryColor = skin.darkSquare,
+                                accentColor = skin.validMoveColor,
+                                surfaceColor = skin.frameColor,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSpinning = isCentered && (skin.isAnimated || equipped),
+                                isSecretLocked = masked,
+                                costCoins = skin.costCoins,
+                                onClick = {
+                                    if (!isCentered) {
+                                        scope.launch { pagerState.animateScrollToPage(page) }
+                                    } else if (!masked) {
+                                        onPreviewSound(skin.id, profile.equippedPieceSkin)
+                                    }
+                                },
+                                modifier = Modifier.testTag("cd_board_${skin.id}"),
+                            ) {
+                                BoardCoverArtwork(
+                                    boardSkin = skin,
+                                    pieceSkin = SkinCatalog.getPieceSkin(profile.equippedPieceSkin),
+                                )
+                            }
+                        }
+
+                        StoreGenre.PIECES -> {
+                            val skin = filteredPieces.getOrNull(page) ?: return@CdCarouselPager
+                            val unlocked = skin.id in profile.unlockedPieceSkins ||
+                                (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
+                                (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
+                            val equipped = skin.id == profile.equippedPieceSkin
+                            val masked = skin.isHidden && !unlocked
+                            CdJewelCaseCard(
+                                indexLabel = "PC-${"%02d".format(page + 1)}",
+                                title = skin.name,
+                                subtitle = "SFX: ${skin.soundLabel}",
+                                tier = skin.tier,
+                                primaryColor = skin.redPrimary,
+                                secondaryColor = skin.darkPrimary,
+                                accentColor = skin.crownColor,
+                                surfaceColor = Color(0xFF191522),
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSpinning = isCentered && (skin.isAnimated || equipped),
+                                isSecretLocked = masked,
+                                costCoins = skin.costCoins,
+                                onClick = {
+                                    if (!isCentered) {
+                                        scope.launch { pagerState.animateScrollToPage(page) }
+                                    } else if (!masked) {
+                                        onPreviewSound(profile.equippedBoardSkin, skin.id)
+                                    }
+                                },
+                                modifier = Modifier.testTag("cd_piece_${skin.id}"),
+                            ) {
+                                BoardCoverArtwork(
+                                    boardSkin = SkinCatalog.getBoardSkin(profile.equippedBoardSkin),
+                                    pieceSkin = skin,
+                                )
+                            }
+                        }
+
+                        StoreGenre.COMBOS -> {
+                            val skin = filteredCombos.getOrNull(page) ?: return@CdCarouselPager
+                            val unlocked = skin.id in comboSkinState.unlockedIds ||
+                                (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
+                                (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
+                            val equipped = skin.id == comboSkinState.equippedId
+                            val masked = skin.isHidden && !unlocked
+                            CdJewelCaseCard(
+                                indexLabel = "CM-${"%02d".format(page + 1)}",
+                                title = skin.name,
+                                subtitle = if (skin.isAnimated) "Animated Meter" else "Combo Meter",
+                                tier = skin.tier,
+                                primaryColor = skin.primaryColor,
+                                secondaryColor = skin.secondaryColor,
+                                accentColor = skin.accentColor,
+                                surfaceColor = skin.surfaceColor,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSpinning = isCentered && (skin.isAnimated || equipped),
+                                isSecretLocked = masked,
+                                costCoins = skin.costCoins,
+                                onClick = {
+                                    if (!isCentered) {
+                                        scope.launch { pagerState.animateScrollToPage(page) }
+                                    } else if (!masked) {
+                                        comboPulseKey++
+                                    }
+                                },
+                                modifier = Modifier.testTag("cd_combo_${skin.id}"),
+                            ) {
+                                ComboCoverArtwork(comboSkin = skin, pulseKey = comboPulseKey)
+                            }
+                        }
+
+                        StoreGenre.MUSIC -> {
+                            val track = filteredTracks.getOrNull(page) ?: return@CdCarouselPager
+                            val unlocked = track.id in musicTrackState.unlockedIds ||
+                                (track.unlockAchievementId != null && track.unlockAchievementId in unlockedAchievementIds) ||
+                                (track.unlockFloor > 0 && profile.bestRogueFloor >= track.unlockFloor)
+                            val equipped = track.id == musicTrackState.equippedId
+                            val isPreviewing = track.id == previewingMusicId
+                            val masked = track.isHidden && !unlocked
+                            CdJewelCaseCard(
+                                indexLabel = "CD-${"%02d".format(page + 1)}",
+                                title = track.title,
+                                subtitle = "${track.themeName} • ${track.moodLabel}",
+                                tier = track.tier,
+                                primaryColor = track.primaryColor,
+                                secondaryColor = track.secondaryColor,
+                                accentColor = track.accentColor,
+                                surfaceColor = track.surfaceColor,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSpinning = isCentered && (isPreviewing || (equipped && previewingMusicId == null)),
+                                isSecretLocked = masked,
+                                costCoins = track.costCoins,
+                                onClick = {
+                                    if (!isCentered) {
+                                        scope.launch { pagerState.animateScrollToPage(page) }
+                                    } else if (!masked) {
+                                        onPreviewMusic(if (isPreviewing) null else track.id)
+                                    }
+                                },
+                                modifier = Modifier.testTag("cd_music_${track.id}"),
+                            ) {
+                                MusicAlbumCoverArtwork(
+                                    track = track,
+                                    isSpinning = isPreviewing || (equipped && previewingMusicId == null),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Active Centered Disc Detail & Purchase Card
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    when (selectedGenre) {
+                        StoreGenre.BOARDS -> {
+                            val skin = filteredBoards[currentIndex]
+                            val unlocked = skin.id in profile.unlockedBoardSkins ||
+                                (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
+                                (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
+                            val equipped = skin.id == profile.equippedBoardSkin
+                            val masked = skin.isHidden && !unlocked
+                            CarouselDetailCard(
+                                title = if (masked) "??? Secret Board" else skin.name,
+                                description = if (masked) "Earn its hidden achievement to unveil this animated heirloom board." else skin.description,
+                                metaTag = if (masked) "Hidden Relic" else "SFX: ${skin.soundLabel}",
+                                tier = skin.tier,
+                                isAnimated = skin.isAnimated && !masked,
+                                unlockFloor = skin.unlockFloor,
+                                costCoins = skin.costCoins,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSecretLocked = masked,
+                                canAfford = profile.coins >= skin.costCoins,
+                                previewLabel = "Hear SFX",
+                                previewIcon = Icons.AutoMirrored.Filled.VolumeUp,
+                                onPreview = { onPreviewSound(skin.id, profile.equippedPieceSkin) },
+                                onAction = {
+                                    if (masked) onOpenAchievements() else onSelectBoardSkin(skin)
+                                },
+                            )
+                        }
+
+                        StoreGenre.PIECES -> {
+                            val skin = filteredPieces[currentIndex]
+                            val unlocked = skin.id in profile.unlockedPieceSkins ||
+                                (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
+                                (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
+                            val equipped = skin.id == profile.equippedPieceSkin
+                            val masked = skin.isHidden && !unlocked
+                            CarouselDetailCard(
+                                title = if (masked) "??? Secret Pieces" else skin.name,
+                                description = if (masked) "Earn its hidden achievement to unveil this animated piece set." else skin.description,
+                                metaTag = if (masked) "Hidden Relic" else "SFX: ${skin.soundLabel}",
+                                tier = skin.tier,
+                                isAnimated = skin.isAnimated && !masked,
+                                unlockFloor = skin.unlockFloor,
+                                costCoins = skin.costCoins,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSecretLocked = masked,
+                                canAfford = profile.coins >= skin.costCoins,
+                                previewLabel = "Hear SFX",
+                                previewIcon = Icons.AutoMirrored.Filled.VolumeUp,
+                                onPreview = { onPreviewSound(profile.equippedBoardSkin, skin.id) },
+                                onAction = {
+                                    if (masked) onOpenAchievements() else onSelectPieceSkin(skin)
+                                },
+                            )
+                        }
+
+                        StoreGenre.COMBOS -> {
+                            val skin = filteredCombos[currentIndex]
+                            val unlocked = skin.id in comboSkinState.unlockedIds ||
+                                (skin.unlockAchievementId != null && skin.unlockAchievementId in unlockedAchievementIds) ||
+                                (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
+                            val equipped = skin.id == comboSkinState.equippedId
+                            val masked = skin.isHidden && !unlocked
+                            CarouselDetailCard(
+                                title = if (masked) "??? Secret Combo Meter" else skin.name,
+                                description = if (masked) "Chain consecutive captures to unlock this animated combo meter." else skin.description,
+                                metaTag = if (masked) "Hidden Relic" else "Combo Meter Skin",
+                                tier = skin.tier,
+                                isAnimated = skin.isAnimated && !masked,
+                                unlockFloor = skin.unlockFloor,
+                                costCoins = skin.costCoins,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSecretLocked = masked,
+                                canAfford = profile.coins >= skin.costCoins,
+                                previewLabel = "Test Pulse",
+                                previewIcon = Icons.Filled.Whatshot,
+                                onPreview = { comboPulseKey++ },
+                                onAction = {
+                                    if (masked) onOpenAchievements() else onSelectComboSkin(skin)
+                                },
+                            )
+                        }
+
+                        StoreGenre.MUSIC -> {
+                            val track = filteredTracks[currentIndex]
+                            val unlocked = track.id in musicTrackState.unlockedIds ||
+                                (track.unlockAchievementId != null && track.unlockAchievementId in unlockedAchievementIds) ||
+                                (track.unlockFloor > 0 && profile.bestRogueFloor >= track.unlockFloor)
+                            val equipped = track.id == musicTrackState.equippedId
+                            val isPreviewing = track.id == previewingMusicId
+                            val masked = track.isHidden && !unlocked
+                            CarouselDetailCard(
+                                title = if (masked) "??? Mystery CD" else track.title,
+                                description = if (masked) "Earn its hidden achievement to unlock this secret 16-bit soundtrack." else track.description,
+                                metaTag = if (masked) "Hidden Soundtrack" else "${track.themeName} • ${track.bpm} BPM • ${track.musicalKey}",
+                                tier = track.tier,
+                                isAnimated = track.isAnimated && !masked,
+                                unlockFloor = track.unlockFloor,
+                                costCoins = track.costCoins,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSecretLocked = masked,
+                                canAfford = profile.coins >= track.costCoins,
+                                previewLabel = if (isPreviewing) "Stop Preview" else "Preview CD",
+                                previewIcon = if (isPreviewing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                onPreview = {
+                                    onPreviewMusic(if (isPreviewing) null else track.id)
+                                },
+                                onAction = {
+                                    if (masked) {
+                                        onOpenAchievements()
+                                    } else {
+                                        onPreviewMusic(null)
+                                        onSelectMusicTrack(track)
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
 
 @Composable
-private fun SkinActionButton(
+private fun CarouselDetailCard(
+    title: String,
+    description: String,
+    metaTag: String,
+    tier: SkinTier,
+    isAnimated: Boolean,
+    unlockFloor: Int,
+    costCoins: Int,
     unlocked: Boolean,
     equipped: Boolean,
-    cost: Int,
+    isSecretLocked: Boolean,
     canAfford: Boolean,
-    onClick: () -> Unit,
+    previewLabel: String,
+    previewIcon: ImageVector,
+    onPreview: () -> Unit,
+    onAction: () -> Unit,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = !equipped && (unlocked || canAfford),
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (unlocked) EmeraldRelic else BrassGold,
-            contentColor = ObsidianNight,
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = if (equipped || tier == SkinTier.MYTHIC) 1.5.dp else 1.dp,
+            color = when {
+                equipped -> EmeraldRelic.copy(alpha = 0.85f)
+                isSecretLocked -> Color(0xFFA97AE8).copy(alpha = 0.65f)
+                tier == SkinTier.MYTHIC -> tier.accentColor.copy(alpha = 0.78f)
+                else -> BrassGold.copy(alpha = 0.45f)
+            },
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .testTag("skin_action_button"),
+            .testTag("carousel_detail_card"),
     ) {
-        when {
-            equipped -> Text("Equipped", fontWeight = FontWeight.Bold)
-            unlocked -> Text("Equip Skin", fontWeight = FontWeight.Bold)
-            else -> {
-                Icon(Icons.Filled.MonetizationOn, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Unlock ($cost)", fontWeight = FontWeight.Bold)
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TierBadge(tier = tier)
+                    if (isAnimated) {
+                        LivingBadge()
+                    }
+                }
+                if (equipped) {
+                    Surface(
+                        shape = CircleShape,
+                        color = EmeraldRelic.copy(alpha = 0.16f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldRelic, modifier = Modifier.size(13.dp))
+                            Text("EQUIPPED", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = EmeraldRelic)
+                        }
+                    }
+                } else if (unlocked) {
+                    Surface(
+                        shape = CircleShape,
+                        color = EmeraldRelic.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            "OWNED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldRelic,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSecretLocked) Color(0xFFD8B8FF) else BrassGoldBright,
+                )
+                Text(
+                    text = metaTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSecretLocked) Color(0xFFA98ED4) else tier.accentColor,
+                )
+            }
+
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (unlockFloor > 0 && !unlocked && !isSecretLocked) {
+                Text(
+                    text = "Or unlock free by reaching Crypt Floor $unlockFloor.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BrassGoldBright.copy(alpha = 0.85f),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (!isSecretLocked) {
+                    OutlinedButton(
+                        onClick = onPreview,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("carousel_preview_button"),
+                    ) {
+                        Icon(previewIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(previewLabel, maxLines = 1)
+                    }
+                }
+
+                Button(
+                    onClick = onAction,
+                    enabled = isSecretLocked || equipped || unlocked || canAfford,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = when {
+                            isSecretLocked -> Color(0xFF7D4CCB)
+                            equipped -> EmeraldRelic.copy(alpha = 0.25f)
+                            else -> BrassGold
+                        },
+                        contentColor = when {
+                            isSecretLocked -> Color.White
+                            equipped -> EmeraldRelic
+                            else -> ObsidianNight
+                        },
+                    ),
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .height(48.dp)
+                        .testTag("carousel_action_button"),
+                ) {
+                    when {
+                        isSecretLocked -> {
+                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Achievements", fontWeight = FontWeight.Bold)
+                        }
+                        equipped -> {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Equipped", fontWeight = FontWeight.Bold)
+                        }
+                        unlocked -> {
+                            Text("Equip", fontWeight = FontWeight.Bold)
+                        }
+                        else -> {
+                            Icon(Icons.Filled.MonetizationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Unlock • $costCoins", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }
@@ -636,12 +793,12 @@ private fun SkinActionButton(
 @Composable
 private fun TierBadge(tier: SkinTier) {
     Surface(
-        shape = CircleShape,
-        color = tier.accentColor.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, tier.accentColor.copy(alpha = 0.60f)),
+        shape = RoundedCornerShape(4.dp),
+        color = tier.accentColor.copy(alpha = 0.18f),
+        border = BorderStroke(0.75.dp, tier.accentColor.copy(alpha = 0.65f)),
     ) {
         Text(
-            text = tier.label.uppercase(),
+            text = tier.label,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = tier.accentColor,
@@ -653,179 +810,22 @@ private fun TierBadge(tier: SkinTier) {
 @Composable
 private fun LivingBadge() {
     Surface(
-        shape = CircleShape,
-        color = EmeraldRelic.copy(alpha = 0.20f),
-        border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.72f)),
+        shape = RoundedCornerShape(4.dp),
+        color = EmeraldRelic.copy(alpha = 0.18f),
+        border = BorderStroke(0.75.dp, EmeraldRelic.copy(alpha = 0.65f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Icon(
-                imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = null,
-                tint = EmeraldRelic,
-                modifier = Modifier.size(10.dp),
-            )
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = EmeraldRelic, modifier = Modifier.size(11.dp))
             Text(
                 text = "LIVING",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = EmeraldRelic,
             )
-        }
-    }
-}
-
-@Composable
-private fun SkinRowCard(
-    name: String,
-    description: String,
-    soundLabel: String,
-    tier: SkinTier,
-    isAnimated: Boolean,
-    isSecretLocked: Boolean,
-    swatchA: androidx.compose.ui.graphics.Color,
-    swatchB: androidx.compose.ui.graphics.Color,
-    accent: androidx.compose.ui.graphics.Color,
-    cost: Int,
-    unlockFloor: Int,
-    unlocked: Boolean,
-    equipped: Boolean,
-    selected: Boolean,
-    isComboMeter: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = if (selected || equipped || tier == SkinTier.MYTHIC || isAnimated) 1.5.dp else 1.dp,
-            color = when {
-                equipped -> EmeraldRelic.copy(alpha = 0.8f)
-                selected -> tier.accentColor
-                isSecretLocked -> Color(0xFFA97AE8).copy(alpha = 0.55f)
-                isAnimated -> EmeraldRelic.copy(alpha = 0.65f)
-                tier == SkinTier.MYTHIC -> tier.accentColor.copy(alpha = 0.65f)
-                tier == SkinTier.LEGENDARY -> tier.accentColor.copy(alpha = 0.50f)
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-            },
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .size(46.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isComboMeter) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(swatchA, swatchB),
-                                ),
-                            ),
-                    )
-                } else {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxSize().background(swatchA))
-                        Box(Modifier.weight(1f).fillMaxSize().background(swatchB))
-                    }
-                }
-                if (isSecretLocked) {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = "Secret skin",
-                        tint = Color(0xFFD0A8FF),
-                        modifier = Modifier.size(20.dp),
-                    )
-                } else if (isComboMeter) {
-                    Icon(
-                        imageVector = Icons.Filled.Whatshot,
-                        contentDescription = null,
-                        tint = accent.copy(alpha = 0.92f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (isSecretLocked) Color(0xFFD8B8FF) else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    TierBadge(tier = tier)
-                    if (isAnimated) {
-                        LivingBadge()
-                    }
-                }
-                Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!isSecretLocked) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isComboMeter) Icons.Filled.Whatshot else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = if (isComboMeter) soundLabel else "SFX: $soundLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                        )
-                    }
-                }
-                if (unlockFloor > 0 && !unlocked && !isSecretLocked) {
-                    Text(
-                        "Free at Floor $unlockFloor",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            when {
-                equipped -> Icon(Icons.Filled.CheckCircle, contentDescription = "Equipped", tint = EmeraldRelic)
-                unlocked -> Surface(shape = CircleShape, color = EmeraldRelic.copy(alpha = 0.16f)) {
-                    Text(
-                        "OWNED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldRelic,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                isSecretLocked -> Surface(shape = CircleShape, color = androidx.compose.ui.graphics.Color(0xFFA97AE8).copy(alpha = 0.2f)) {
-                    Text(
-                        "SECRET",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = androidx.compose.ui.graphics.Color(0xFFD8B8FF),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Filled.Lock, contentDescription = "Locked", tint = BrassGoldBright, modifier = Modifier.size(16.dp))
-                    Text(cost.toString(), style = MaterialTheme.typography.labelMedium, color = BrassGoldBright)
-                }
-            }
         }
     }
 }
