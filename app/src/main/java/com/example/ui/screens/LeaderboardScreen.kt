@@ -21,13 +21,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,8 +55,6 @@ fun LeaderboardScreen(
     matchesState: UiState<List<MatchRecord>>,
     onSelectMode: (GameMode) -> Unit,
     modifier: Modifier = Modifier,
-    isOfflineStandalone: Boolean = false,
-    onOpenPlayGamesLeaderboard: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -74,38 +70,13 @@ fun LeaderboardScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("CHRONICLE", style = MaterialTheme.typography.headlineLarge, color = BrassGoldBright)
-                    Text(
-                        if (isOfflineStandalone) {
-                            "Personal best records saved on this device."
-                        } else {
-                            "Sovereigns of the crypt, synced in real time."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (onOpenPlayGamesLeaderboard != null) {
-                    OutlinedButton(
-                        onClick = onOpenPlayGamesLeaderboard,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
-                        modifier = Modifier.testTag("open_play_games_lb_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SportsEsports,
-                            contentDescription = "Google Play Games Leaderboards",
-                            tint = BrassGoldBright,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("CHRONICLE", style = MaterialTheme.typography.headlineLarge, color = BrassGoldBright)
+                Text(
+                    "Personal best records saved on this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             GothicDivider()
@@ -179,11 +150,7 @@ fun LeaderboardScreen(
                                 )
                                 Text("No scores yet in ${selectedMode.label}", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    if (isOfflineStandalone) {
-                                        "Finish a match to record your personal best!"
-                                    } else {
-                                        "Finish a match to claim the #1 throne!"
-                                    },
+                                    "Finish a match to record your personal best!",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,

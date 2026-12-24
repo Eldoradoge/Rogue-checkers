@@ -1,9 +1,7 @@
 package com.example.achievements
 
 import android.content.Context
-import androidx.annotation.StringRes
 import androidx.core.content.edit
-import com.example.R
 import com.example.game.GameMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,7 +17,6 @@ data class AchievementDef(
     val title: String,
     val description: String,
     val category: AchievementCategory,
-    @StringRes val playGamesIdRes: Int,
     val rewardBoardSkinId: String? = null,
     val rewardPieceSkinId: String? = null,
     val rewardComboSkinId: String? = null,
@@ -34,21 +31,18 @@ object AchievementCatalog {
             title = "First Descent",
             description = "Clear Floor 1 in Crypt Run.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_first_crypt_clear,
         ),
         AchievementDef(
             id = "rogue_floor_3",
             title = "Relic Seeker",
             description = "Reach Floor 3 in Crypt Run.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_rogue_floor_3,
         ),
         AchievementDef(
             id = "rogue_floor_5",
             title = "Sylvan Survivor",
             description = "Reach Floor 5 in Crypt Run. Unlocks a hidden animated Forest board skin.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_rogue_floor_5,
             rewardBoardSkinId = "verdant_overgrowth",
         ),
         AchievementDef(
@@ -56,14 +50,12 @@ object AchievementCatalog {
             title = "Crypt Sovereign",
             description = "Reach Floor 8 in Crypt Run.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_rogue_floor_8,
         ),
         AchievementDef(
             id = "relic_hoarder",
             title = "Mythic Arbiter",
             description = "Clear a Crypt Run floor with 5 or more modifiers bound. Unlocks a hidden animated piece set.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_relic_hoarder,
             rewardPieceSkinId = "phoenix_heart",
         ),
         AchievementDef(
@@ -71,39 +63,34 @@ object AchievementCatalog {
             title = "Ashborn Sovereign",
             description = "Score 5,000+ points in a single Crypt Run. Unlocks a hidden animated Volcanic board skin.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_rogue_score_5000,
             rewardBoardSkinId = "ember_sanctuary",
         ),
 
-        // Single Player vs AI
+        // Single Player vs Computer
         AchievementDef(
             id = "ai_easy_win",
             title = "First Blood",
-            description = "Defeat the Novice AI.",
+            description = "Defeat the Novice Computer.",
             category = AchievementCategory.SINGLE_PLAYER,
-            playGamesIdRes = R.string.achievement_ai_easy_win,
         ),
         AchievementDef(
             id = "ai_medium_win",
             title = "Knight's Bane",
-            description = "Defeat the Knight AI.",
+            description = "Defeat the Knight Computer.",
             category = AchievementCategory.SINGLE_PLAYER,
-            playGamesIdRes = R.string.achievement_ai_medium_win,
         ),
         AchievementDef(
             id = "ai_hard_win",
             title = "Stormbreaker",
-            description = "Defeat the Inquisitor AI. Unlocks a hidden animated Tempest board skin.",
+            description = "Defeat the Inquisitor Computer. Unlocks a hidden animated Tempest board skin.",
             category = AchievementCategory.SINGLE_PLAYER,
-            playGamesIdRes = R.string.achievement_ai_hard_win,
             rewardBoardSkinId = "abyssal_tempest",
         ),
         AchievementDef(
             id = "ai_trifecta",
             title = "Automaton Slayer",
-            description = "Defeat Novice, Knight, and Inquisitor AI. Unlocks a hidden animated piece set.",
+            description = "Defeat Novice, Knight, and Inquisitor Computer opponents. Unlocks a hidden animated piece set.",
             category = AchievementCategory.SINGLE_PLAYER,
-            playGamesIdRes = R.string.achievement_ai_trifecta,
             rewardPieceSkinId = "storm_leviathan",
         ),
 
@@ -113,22 +100,19 @@ object AchievementCatalog {
             title = "Bramble Reaper",
             description = "Capture 10+ enemy pieces in a single match. Unlocks a hidden animated Forest piece set.",
             category = AchievementCategory.MASTERY,
-            playGamesIdRes = R.string.achievement_capture_master,
             rewardPieceSkinId = "sylvan_amber",
         ),
         AchievementDef(
             id = "veteran_10",
             title = "Seasoned Tactician",
-            description = "Win 10 ranked matches across Crypt Run or AI modes.",
+            description = "Win 10 matches across Crypt Run or vs Computer modes.",
             category = AchievementCategory.MASTERY,
-            playGamesIdRes = R.string.achievement_veteran_10,
         ),
         AchievementDef(
             id = "combo_3_chain",
             title = "Storm Caller",
             description = "Reach a 3× consecutive capture combo in Crypt Run. Unlocks a hidden animated Tempest combo meter.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_combo_3_chain,
             rewardComboSkinId = "combo_abyssal_surge",
         ),
         AchievementDef(
@@ -136,7 +120,6 @@ object AchievementCatalog {
             title = "Chain Reaper",
             description = "Reach a 5× consecutive capture combo in Crypt Run. Unlocks a hidden animated Forest combo meter.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_combo_5_chain,
             rewardComboSkinId = "combo_verdant_bloom",
         ),
         AchievementDef(
@@ -144,7 +127,6 @@ object AchievementCatalog {
             title = "Ashen Cataclysm",
             description = "Reach an 8× consecutive capture combo in Crypt Run. Unlocks a hidden animated Volcanic combo meter.",
             category = AchievementCategory.ROGUELIKE,
-            playGamesIdRes = R.string.achievement_combo_8_chain,
             rewardComboSkinId = "combo_phoenix_inferno",
         ),
     )
@@ -158,9 +140,8 @@ data class AchievementProgress(
 )
 
 /**
- * Local persistent tracker for earned achievements per signed-in user.
- * Syncs outward to Google Play Games Services when linked, and ensures
- * hidden achievement skins unlock reliably even before Play Console is linked.
+ * Local persistent tracker for earned achievements and secret animated skin unlocks
+ * stored directly on this device.
  */
 class AchievementStore(
     context: Context,

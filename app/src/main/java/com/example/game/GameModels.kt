@@ -11,9 +11,9 @@ enum class Player {
 
 enum class GameMode(val apiKey: String, val label: String) {
     ROGUELIKE("ROGUELIKE", "Crypt Run"),
-    AI_EASY("AI_EASY", "Novice AI"),
-    AI_MEDIUM("AI_MEDIUM", "Knight AI"),
-    AI_HARD("AI_HARD", "Inquisitor AI"),
+    AI_EASY("AI_EASY", "Novice CPU"),
+    AI_MEDIUM("AI_MEDIUM", "Knight CPU"),
+    AI_HARD("AI_HARD", "Inquisitor CPU"),
     LOCAL_PVP("LOCAL_PVP", "Duel (2P)");
 
     val isVsAi: Boolean get() = this != LOCAL_PVP

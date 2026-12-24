@@ -36,7 +36,6 @@ import com.example.game.RogueModifier
 import com.example.game.RogueModifierCatalog
 import com.example.game.SkinCatalog
 import com.example.game.SquarePos
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -121,6 +120,8 @@ data class GameUiState(
     val captureCombo: Int = 0,
     val bestCaptureCombo: Int = 0,
     val comboPulseCounter: Int = 0,
+    val lastComboBonusScore: Int = 0,
+    val lastComboBonusCoins: Int = 0,
     val activeEffects: List<BoardEffect> = emptyList(),
     val shakeCounter: Int = 0,
     val outcome: GameOutcomeInfo? = null,
@@ -199,12 +200,6 @@ class RogueCheckersViewModel(
     private val _musicTrackState = MutableStateFlow(musicTrackStore?.load() ?: MusicTrackState())
     val musicTrackState: StateFlow<MusicTrackState> = _musicTrackState.asStateFlow()
 
-    private val _unlockedAchievementEvents = MutableSharedFlow<AchievementDef>(extraBufferCapacity = 16)
-    val unlockedAchievementEvents: SharedFlow<AchievementDef> = _unlockedAchievementEvents.asSharedFlow()
-
-    private val _scoreSubmittedEvents = MutableSharedFlow<Pair<GameMode, Long>>(extraBufferCapacity = 8)
-    val scoreSubmittedEvents: SharedFlow<Pair<GameMode, Long>> = _scoreSubmittedEvents.asSharedFlow()
-
     private val _isDeletingAccount = MutableStateFlow(false)
     val isDeletingAccount: StateFlow<Boolean> = _isDeletingAccount.asStateFlow()
 
@@ -223,13 +218,9 @@ class RogueCheckersViewModel(
             }
         }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Profile observe error", root)
-            emit(UiState.Error(root.message ?: "Failed to load player profile."))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Profile observe error", error)
+            emit(UiState.Error(error.message ?: "Failed to load player profile."))
         }
         .stateIn(
             scope = viewModelScope,
@@ -242,13 +233,9 @@ class RogueCheckersViewModel(
             repository.observeLeaderboard(mode)
                 .map<List<LeaderboardEntry>, UiState<List<LeaderboardEntry>>> { UiState.Success(it) }
                 .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val root = firestoreError ?: error
-                    Log.w(TAG, "Leaderboard observe error", root)
-                    emit(UiState.Error(root.message ?: "Failed to load leaderboard."))
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Leaderboard observe error", error)
+                    emit(UiState.Error(error.message ?: "Failed to load personal records."))
                 }
         }
         .stateIn(
@@ -260,13 +247,9 @@ class RogueCheckersViewModel(
     val matchesState: StateFlow<UiState<List<MatchRecord>>> = repository.observeRecentMatches(currentUserId)
         .map<List<MatchRecord>, UiState<List<MatchRecord>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Match history observe error", root)
-            emit(UiState.Error(root.message ?: "Failed to load match history."))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Match history observe error", error)
+            emit(UiState.Error(error.message ?: "Failed to load match history."))
         }
         .stateIn(
             scope = viewModelScope,
@@ -397,7 +380,6 @@ class RogueCheckersViewModel(
         achievementStore.save(updated)
         _achievementProgress.value = updated
         val defs = missingIds.mapNotNull(AchievementCatalog::getById)
-        defs.forEach { _unlockedAchievementEvents.tryEmit(it) }
 
         val boardRewards = defs.mapNotNull { it.rewardBoardSkinId }.filterNot { it in profile.unlockedBoardSkins }
         val pieceRewards = defs.mapNotNull { it.rewardPieceSkinId }.filterNot { it in profile.unlockedPieceSkins }
@@ -1025,6 +1007,8 @@ class RogueCheckersViewModel(
                 captureCombo = nextCombo,
                 bestCaptureCombo = nextBestCombo,
                 comboPulseCounter = nextComboPulse,
+                lastComboBonusScore = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusScore else it.lastComboBonusScore,
+                lastComboBonusCoins = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusCoins else it.lastComboBonusCoins,
                 revivesRemaining = nextRevives,
                 noProgressPlies = nextNoProgress,
                 activeEffects = it.activeEffects + outcome.effects,
@@ -1212,10 +1196,6 @@ class RogueCheckersViewModel(
         val boardRewards = newlyUnlocked.mapNotNull { it.rewardBoardSkinId }
         val pieceRewards = newlyUnlocked.mapNotNull { it.rewardPieceSkinId }
 
-        if (state.mode.isRanked && (newRunScore > 0 || playerWon)) {
-            _scoreSubmittedEvents.tryEmit(state.mode to newRunScore.toLong())
-        }
-
         viewModelScope.launch {
             repository.recordMatchResult(
                 mode = state.mode,
@@ -1227,7 +1207,7 @@ class RogueCheckersViewModel(
                 captures = state.capturesThisMatch.toLong(),
                 profile = profile,
             ).onFailure {
-                _toastMessage.tryEmit("Match saved locally; cloud sync pending.")
+                _toastMessage.tryEmit("Could not save match record on this device.")
             }
             if (boardRewards.isNotEmpty() || pieceRewards.isNotEmpty()) {
                 repository.grantAchievementSkins(
@@ -1297,9 +1277,6 @@ class RogueCheckersViewModel(
         _achievementProgress.value = updatedProgress
 
         val defs = newlyUnlockedIds.mapNotNull(AchievementCatalog::getById)
-        for (def in defs) {
-            _unlockedAchievementEvents.tryEmit(def)
-        }
         if (defs.size == 1) {
             val d = defs.first()
             val rewardNote = if (d.isSecretReward) " Secret animated skin unlocked!" else ""
@@ -1333,9 +1310,6 @@ class RogueCheckersViewModel(
             )
             comboSkinStore.save(nextSkins)
             _comboSkinState.value = nextSkins
-        }
-        for (def in defs) {
-            _unlockedAchievementEvents.tryEmit(def)
         }
         if (defs.size == 1) {
             _toastMessage.tryEmit("Achievement: ${defs.first().title}! Secret animated combo meter unlocked!")

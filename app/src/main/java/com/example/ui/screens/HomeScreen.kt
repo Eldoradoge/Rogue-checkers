@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -99,10 +98,8 @@ fun HomeScreen(
     onOpenGrimoire: () -> Unit,
     onOpenEula: () -> Unit,
     onEditName: (String) -> Unit,
-    onSignOut: () -> Unit,
-    onDeleteAccount: () -> Unit,
-    isDeletingAccount: Boolean = false,
-    isOfflineStandalone: Boolean = false,
+    onResetProgress: () -> Unit,
+    isResettingProgress: Boolean = false,
     musicEnabled: Boolean = true,
     onToggleMusic: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -132,22 +129,18 @@ fun HomeScreen(
 
     if (showDeleteAccountDialog) {
         AlertDialog(
-            onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
+            onDismissRequest = { if (!isResettingProgress) showDeleteAccountDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = {
                 Text(
-                    if (isOfflineStandalone) "Reset Local Progress?" else "Delete Account & Data?",
+                    "Reset Local Progress?",
                     style = MaterialTheme.typography.headlineMedium,
                     color = BloodRose,
                 )
             },
             text = {
                 Text(
-                    text = if (isOfflineStandalone) {
-                        "This permanently resets your local profile, Sovereign coins, unlocked skins, match history, personal records, saved games, and trophy progress on this device. This cannot be undone."
-                    } else {
-                        "This permanently deletes your cloud profile, Sovereign coins, unlocked skins, match history, Chronicle leaderboard entries, local saved games, local trophy progress, and Google Sign-In link. This cannot be undone."
-                    },
+                    text = "This permanently resets your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device. This cannot be undone.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -156,29 +149,22 @@ fun HomeScreen(
                 Button(
                     onClick = {
                         showDeleteAccountDialog = false
-                        onDeleteAccount()
+                        onResetProgress()
                     },
-                    enabled = !isDeletingAccount,
+                    enabled = !isResettingProgress,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BurnishedCrimson,
                         contentColor = Color.White,
                     ),
                     modifier = Modifier.testTag("confirm_delete_account_button"),
                 ) {
-                    Text(
-                        when {
-                            isDeletingAccount && isOfflineStandalone -> "Resetting…"
-                            isDeletingAccount -> "Deleting…"
-                            isOfflineStandalone -> "Reset Progress"
-                            else -> "Delete Forever"
-                        }
-                    )
+                    Text(if (isResettingProgress) "Resetting…" else "Reset Progress")
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = { showDeleteAccountDialog = false },
-                    enabled = !isDeletingAccount,
+                    enabled = !isResettingProgress,
                 ) {
                     Text("Cancel")
                 }
@@ -311,36 +297,21 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isOfflineStandalone) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = EmeraldRelic.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
-                            modifier = Modifier.testTag("offline_mode_badge"),
-                        ) {
-                            Text(
-                                text = "OFFLINE",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldRelic,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = EmeraldRelic.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("offline_mode_badge"),
+                    ) {
+                        Text(
+                            text = "OFFLINE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldRelic,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
                     CoinPill(coins = profile.coins)
-                    if (!isOfflineStandalone) {
-                        IconButton(
-                            onClick = onSignOut,
-                            modifier = Modifier.testTag("sign_out_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = "Sign out",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
                 }
             }
 
@@ -616,16 +587,16 @@ fun HomeScreen(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Filled.SmartToy,
-                                    contentDescription = "Automaton opponent",
+                                    contentDescription = "Built-in computer opponent",
                                     tint = BloodRose,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
                         Column {
-                            Text("Trial vs Automaton", style = MaterialTheme.typography.titleLarge)
+                            Text("Trial vs Computer", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "Classic checkers against scaled gothic foes.",
+                                "Classic checkers against the built-in computer.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -944,7 +915,7 @@ fun HomeScreen(
                 )
                 TextButton(
                     onClick = { showDeleteAccountDialog = true },
-                    enabled = !isDeletingAccount,
+                    enabled = !isResettingProgress,
                     modifier = Modifier.testTag("home_delete_account_button"),
                 ) {
                     Icon(
@@ -955,12 +926,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = when {
-                            isDeletingAccount && isOfflineStandalone -> "Resetting…"
-                            isDeletingAccount -> "Deleting…"
-                            isOfflineStandalone -> "Reset Progress"
-                            else -> "Delete Account"
-                        },
+                        text = if (isResettingProgress) "Resetting…" else "Reset Progress",
                         style = MaterialTheme.typography.labelMedium,
                         color = BloodRose,
                     )

@@ -73,7 +73,6 @@ import com.example.game.Player
 import com.example.game.RogueModifierCatalog
 import com.example.ui.GameUiState
 import com.example.ui.components.CheckersBoardView
-import com.example.ui.components.ComboMeterView
 import com.example.ui.components.ModifierChip
 import com.example.ui.components.gothicCryptBackdrop
 import com.example.ui.theme.BrassGold
@@ -251,6 +250,11 @@ fun GameScreen(
                 shakeCounter = state.shakeCounter,
                 boardSkin = boardSkin,
                 pieceSkin = pieceSkin,
+                combo = state.captureCombo,
+                comboSkin = comboSkin,
+                comboPulseKey = state.comboPulseCounter,
+                lastComboBonusScore = state.lastComboBonusScore,
+                lastComboBonusCoins = state.lastComboBonusCoins,
                 onSquareTap = onSquareTap,
                 onPieceDragStart = onPieceDragStart,
                 onPieceDrop = onPieceDrop,
@@ -288,17 +292,7 @@ fun GameScreen(
                 }
             }
 
-            // Escalating Capture Combo Meter (always visible in Crypt Run, active on streaks elsewhere)
-            if (state.mode == GameMode.ROGUELIKE || state.captureCombo > 0) {
-                ComboMeterView(
-                    combo = state.captureCombo,
-                    skin = comboSkin,
-                    pulseKey = state.comboPulseCounter,
-                    bestCombo = state.bestCaptureCombo,
-                )
-            }
-
-            // Player Bar
+            // Player Bar (includes compact active combo crest badge instead of a bar meter)
             SideStatusBar(
                 name = if (state.mode == GameMode.LOCAL_PVP) "Player 1 (Crimson)" else "You (Crimson)",
                 pieceColor = pieceSkin.redPrimary,
@@ -309,6 +303,9 @@ fun GameScreen(
                 isThinking = false,
                 subtitle = if (state.mode == GameMode.ROGUELIKE) "Run Score: ${state.runScore + state.matchScore}  •  Slain: ${state.capturesThisMatch}" else "Captures: ${state.capturesThisMatch}",
                 revivesRemaining = if (state.mode == GameMode.ROGUELIKE) state.revivesRemaining else 0,
+                activeCombo = state.captureCombo,
+                comboAccentColor = comboSkin.accentColor,
+                comboPrimaryColor = comboSkin.primaryColor,
             )
 
             // Active Roguelike Modifiers Strip
@@ -417,6 +414,9 @@ private fun SideStatusBar(
     isThinking: Boolean,
     subtitle: String?,
     revivesRemaining: Int = 0,
+    activeCombo: Int = 0,
+    comboAccentColor: Color = BrassGoldBright,
+    comboPrimaryColor: Color = BrassGold,
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -472,6 +472,22 @@ private fun SideStatusBar(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrassGoldBright,
                             )
+                        }
+                        if (activeCombo > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = comboPrimaryColor.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, comboAccentColor.copy(alpha = 0.78f)),
+                                modifier = Modifier.testTag("game_combo_crest"),
+                            ) {
+                                Text(
+                                    text = "${activeCombo}×",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = comboAccentColor,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                     if (!subtitle.isNullOrBlank()) {

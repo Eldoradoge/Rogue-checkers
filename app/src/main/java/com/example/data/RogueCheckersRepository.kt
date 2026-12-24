@@ -4,9 +4,8 @@ import com.example.game.GameMode
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Shared contract for player profile, cosmetics, match history, and leaderboard storage.
- * Implemented by [GameRepository] for cloud/Firebase builds and [LocalGameRepository]
- * for standalone offline builds.
+ * Shared contract for player profile, cosmetics, match history, and personal-best storage.
+ * Implemented by [LocalGameRepository] for the standalone offline edition.
  */
 interface RogueCheckersRepository {
     fun observeProfile(userId: String): Flow<UserProfile?>

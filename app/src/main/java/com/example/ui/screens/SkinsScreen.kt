@@ -68,13 +68,14 @@ import com.example.game.MusicTrackCatalog
 import com.example.game.PieceSkin
 import com.example.game.SkinCatalog
 import com.example.game.SkinTier
-import com.example.ui.components.BoardCoverArtwork
+import com.example.ui.components.BoardOnlyShowcaseCard
 import com.example.ui.components.CdCarouselPager
 import com.example.ui.components.CdJewelCaseCard
 import com.example.ui.components.CoinPill
-import com.example.ui.components.ComboCoverArtwork
+import com.example.ui.components.ComboEffectShowcaseCard
 import com.example.ui.components.GothicDivider
 import com.example.ui.components.MusicAlbumCoverArtwork
+import com.example.ui.components.PiecePairShowcaseCard
 import com.example.ui.components.gothicCryptBackdrop
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
@@ -199,7 +200,7 @@ fun SkinsScreen(
                     )
                 }
                 Text(
-                    text = "Flick through boards, pieces, combo meters & 16-bit CDs.",
+                    text = "Flick through boards, pieces, combo effects & 16-bit CDs.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -319,9 +320,17 @@ fun SkinsScreen(
                     )
                 }
             } else {
+                val itemLabel = when (selectedGenre) {
+                    StoreGenre.BOARDS -> "board"
+                    StoreGenre.PIECES -> "piece set"
+                    StoreGenre.COMBOS -> "combo effect"
+                    StoreGenre.MUSIC -> "disc"
+                }
                 CdCarouselPager(
                     pagerState = pagerState,
                     itemCount = activeCount,
+                    counterIcon = selectedGenre.icon,
+                    itemLabel = itemLabel,
                     onStepPrev = {
                         if (pagerState.currentPage > 0) {
                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
@@ -341,20 +350,12 @@ fun SkinsScreen(
                                 (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
                             val equipped = skin.id == profile.equippedBoardSkin
                             val masked = skin.isHidden && !unlocked
-                            CdJewelCaseCard(
-                                indexLabel = "BD-${"%02d".format(page + 1)}",
-                                title = skin.name,
-                                subtitle = "SFX: ${skin.soundLabel}",
-                                tier = skin.tier,
-                                primaryColor = skin.frameAccent,
-                                secondaryColor = skin.darkSquare,
-                                accentColor = skin.validMoveColor,
-                                surfaceColor = skin.frameColor,
+                            BoardOnlyShowcaseCard(
+                                boardSkin = skin,
                                 unlocked = unlocked,
                                 equipped = equipped,
-                                isSpinning = isCentered && (skin.isAnimated || equipped),
+                                isCentered = isCentered,
                                 isSecretLocked = masked,
-                                costCoins = skin.costCoins,
                                 onClick = {
                                     if (!isCentered) {
                                         scope.launch { pagerState.animateScrollToPage(page) }
@@ -363,12 +364,7 @@ fun SkinsScreen(
                                     }
                                 },
                                 modifier = Modifier.testTag("cd_board_${skin.id}"),
-                            ) {
-                                BoardCoverArtwork(
-                                    boardSkin = skin,
-                                    pieceSkin = SkinCatalog.getPieceSkin(profile.equippedPieceSkin),
-                                )
-                            }
+                            )
                         }
 
                         StoreGenre.PIECES -> {
@@ -378,20 +374,12 @@ fun SkinsScreen(
                                 (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
                             val equipped = skin.id == profile.equippedPieceSkin
                             val masked = skin.isHidden && !unlocked
-                            CdJewelCaseCard(
-                                indexLabel = "PC-${"%02d".format(page + 1)}",
-                                title = skin.name,
-                                subtitle = "SFX: ${skin.soundLabel}",
-                                tier = skin.tier,
-                                primaryColor = skin.redPrimary,
-                                secondaryColor = skin.darkPrimary,
-                                accentColor = skin.crownColor,
-                                surfaceColor = Color(0xFF191522),
+                            PiecePairShowcaseCard(
+                                pieceSkin = skin,
                                 unlocked = unlocked,
                                 equipped = equipped,
-                                isSpinning = isCentered && (skin.isAnimated || equipped),
+                                isCentered = isCentered,
                                 isSecretLocked = masked,
-                                costCoins = skin.costCoins,
                                 onClick = {
                                     if (!isCentered) {
                                         scope.launch { pagerState.animateScrollToPage(page) }
@@ -400,12 +388,7 @@ fun SkinsScreen(
                                     }
                                 },
                                 modifier = Modifier.testTag("cd_piece_${skin.id}"),
-                            ) {
-                                BoardCoverArtwork(
-                                    boardSkin = SkinCatalog.getBoardSkin(profile.equippedBoardSkin),
-                                    pieceSkin = skin,
-                                )
-                            }
+                            )
                         }
 
                         StoreGenre.COMBOS -> {
@@ -415,20 +398,13 @@ fun SkinsScreen(
                                 (skin.unlockFloor > 0 && profile.bestRogueFloor >= skin.unlockFloor)
                             val equipped = skin.id == comboSkinState.equippedId
                             val masked = skin.isHidden && !unlocked
-                            CdJewelCaseCard(
-                                indexLabel = "CM-${"%02d".format(page + 1)}",
-                                title = skin.name,
-                                subtitle = if (skin.isAnimated) "Animated Meter" else "Combo Meter",
-                                tier = skin.tier,
-                                primaryColor = skin.primaryColor,
-                                secondaryColor = skin.secondaryColor,
-                                accentColor = skin.accentColor,
-                                surfaceColor = skin.surfaceColor,
+                            ComboEffectShowcaseCard(
+                                comboSkin = skin,
+                                pulseKey = comboPulseKey,
                                 unlocked = unlocked,
                                 equipped = equipped,
-                                isSpinning = isCentered && (skin.isAnimated || equipped),
+                                isCentered = isCentered,
                                 isSecretLocked = masked,
-                                costCoins = skin.costCoins,
                                 onClick = {
                                     if (!isCentered) {
                                         scope.launch { pagerState.animateScrollToPage(page) }
@@ -437,9 +413,7 @@ fun SkinsScreen(
                                     }
                                 },
                                 modifier = Modifier.testTag("cd_combo_${skin.id}"),
-                            ) {
-                                ComboCoverArtwork(comboSkin = skin, pulseKey = comboPulseKey)
-                            }
+                            )
                         }
 
                         StoreGenre.MUSIC -> {
@@ -549,9 +523,9 @@ fun SkinsScreen(
                             val equipped = skin.id == comboSkinState.equippedId
                             val masked = skin.isHidden && !unlocked
                             CarouselDetailCard(
-                                title = if (masked) "??? Secret Combo Meter" else skin.name,
-                                description = if (masked) "Chain consecutive captures to unlock this animated combo meter." else skin.description,
-                                metaTag = if (masked) "Hidden Relic" else "Combo Meter Skin",
+                                title = if (masked) "??? Secret Combo Effect" else skin.name,
+                                description = if (masked) "Chain consecutive captures to unlock this reactive combo effect." else skin.description,
+                                metaTag = if (masked) "Hidden Relic" else "Combo Effect Theme",
                                 tier = skin.tier,
                                 isAnimated = skin.isAnimated && !masked,
                                 unlockFloor = skin.unlockFloor,
@@ -560,7 +534,7 @@ fun SkinsScreen(
                                 equipped = equipped,
                                 isSecretLocked = masked,
                                 canAfford = profile.coins >= skin.costCoins,
-                                previewLabel = "Test Pulse",
+                                previewLabel = "Test Burst",
                                 previewIcon = Icons.Filled.Whatshot,
                                 onPreview = { comboPulseKey++ },
                                 onAction = {

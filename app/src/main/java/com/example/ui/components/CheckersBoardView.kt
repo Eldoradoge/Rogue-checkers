@@ -55,6 +55,8 @@ import com.example.game.BoardSkin
 import com.example.game.CheckerMove
 import com.example.game.CheckerPiece
 import com.example.game.CheckersEngine
+import com.example.game.ComboSkin
+import com.example.game.ComboSkinCatalog
 import com.example.game.EffectType
 import com.example.game.PieceSkin
 import com.example.game.Player
@@ -83,6 +85,11 @@ fun CheckersBoardView(
     boardSkin: BoardSkin,
     pieceSkin: PieceSkin,
     modifier: Modifier = Modifier,
+    combo: Int = 0,
+    comboSkin: ComboSkin = ComboSkinCatalog.comboSkins.first(),
+    comboPulseKey: Int = 0,
+    lastComboBonusScore: Int = 0,
+    lastComboBonusCoins: Int = 0,
     onSquareTap: (row: Int, col: Int) -> Unit,
     onPieceDragStart: (pieceId: Int) -> Unit = {},
     onPieceDrop: (pieceId: Int, toRow: Int, toCol: Int) -> Unit = { _, _, _ -> },
@@ -172,17 +179,24 @@ fun CheckersBoardView(
     val latestOnPieceDrop by rememberUpdatedState(onPieceDrop)
     val latestOnDragActiveChange by rememberUpdatedState(onDragActiveChange)
 
+    val framePaddingDp = 6.dp
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { translationX = shakeOffset.value }
-            .shadow(24.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .background(boardSkin.frameColor)
-            .border(1.5.dp, boardSkin.frameAccent.copy(alpha = 0.78f), RoundedCornerShape(12.dp))
-            .padding(10.dp)
-            .testTag("checkers_board"),
+            .padding(framePaddingDp),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(24.dp, RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .background(boardSkin.frameColor)
+                .border(1.5.dp, boardSkin.frameAccent.copy(alpha = 0.78f), RoundedCornerShape(12.dp))
+                .padding(10.dp)
+                .testTag("checkers_board"),
+        ) {
         // Gothic corner diamond finials + warm flickering candlelight glow
         Canvas(modifier = Modifier.matchParentSize()) {
             val stud = 5.dp.toPx()
@@ -524,6 +538,17 @@ fun CheckersBoardView(
                             )
                         }
 
+                        if (combo > 0) {
+                            drawComboPieceReaction(
+                                center = center,
+                                radius = radius,
+                                combo = combo,
+                                skin = comboSkin,
+                                animPhase = ambientPhase,
+                                isPlayerPiece = piece.owner == Player.RED,
+                            )
+                        }
+
                         drawStyledCheckerPiece(
                             center = center,
                             radius = radius,
@@ -601,6 +626,15 @@ fun CheckersBoardView(
                     )
                 }
             }
+            // Layer 6b: Center-board eye-candy combo pop-up burst (non-blocking)
+            ComboCenterBurstOverlay(
+                combo = combo,
+                bonusScore = lastComboBonusScore,
+                bonusCoins = lastComboBonusCoins,
+                pulseKey = comboPulseKey,
+                skin = comboSkin,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         // Layer 7: Living frame + board overlay (growing vines, forest insects, lightning & embers)
@@ -611,6 +645,18 @@ fun CheckersBoardView(
                 ambientPhase = ambientPhase,
                 modifier = Modifier.matchParentSize(),
                 isMiniPreview = false,
+            )
+        }
+        }
+
+        // Layer 8: Unclipped combo-reactive outer board flames / lightning / vines / glow
+        if (combo > 0) {
+            ComboOuterFrameOverlay(
+                combo = combo,
+                skin = comboSkin,
+                ambientPhase = ambientPhase,
+                frameInsetPx = 0f,
+                modifier = Modifier.matchParentSize(),
             )
         }
     }

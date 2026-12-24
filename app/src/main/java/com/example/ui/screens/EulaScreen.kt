@@ -23,12 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
@@ -195,7 +194,7 @@ fun EulaScreen(
             ) {
                 if (isGateMode) {
                     Text(
-                        text = "Before entering Rogue Checkers, please review and accept this End User License Agreement (EULA) and prominent Data Disclosure. No account sign-in or cloud data transmission occurs until you accept.",
+                        text = "Before entering Rogue Checkers, please review and accept this End User License Agreement (EULA) and Data Disclosure. This edition runs 100% offline on your device with no accounts, servers, or internet access.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -206,80 +205,64 @@ fun EulaScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    PolicyBadge("100% OFFLINE", EmeraldRelic, Modifier.weight(1f))
                     PolicyBadge("NO ADS", EmeraldRelic, Modifier.weight(1f))
-                    PolicyBadge("NO DATA SOLD", EmeraldRelic, Modifier.weight(1f))
                     PolicyBadge("NO TRACKING", SapphireShield, Modifier.weight(1f))
                 }
 
                 EulaSectionCard(
-                    icon = Icons.Filled.Cloud,
-                    accent = SapphireShield,
-                    title = "1. Data Stored in the Cloud (Firebase)",
-                    items = listOf(
-                        "Google Sign-In & Firebase Authentication: Used exclusively to identify your account via a unique User ID (uid). Your Google email address, password, and profile photo are NOT saved into the game database.",
-                        "Initial Public Title: Generated from your Google display name (or the text before '@' in your email if no display name is provided), truncated to 40 characters. You may edit this title anytime inside the app.",
-                        "Private Player Profile (users/{uid}): Stores userId, displayName, virtual Sovereign coins, bestRogueScore, bestRogueFloor, totalWins, totalGames, unlockedBoardSkins (including secret animated skins unlocked via achievements, up to 20), unlockedPieceSkins (up to 20), equippedBoardSkin, equippedPieceSkin, createdAt, and updatedAt.",
-                        "Private Match History (users/{uid}/matches): Stores mode, outcome (WIN/DRAW/LOSS), score, floor, coinsEarned, captures, userId, and createdAt for your recent matches.",
-                    ),
-                )
-
-                EulaSectionCard(
-                    icon = Icons.Filled.Public,
-                    accent = BrassGoldBright,
-                    title = "2. Public Leaderboard Visibility",
-                    items = listOf(
-                        "When you finish a ranked match (Crypt Run or Trial vs Automaton), an entry is written to the global leaderboard (leaderboard/{uid}_{mode}).",
-                        "Other signed-in players can view your userId, displayName (public title), mode, best score, best floor, total wins, and timestamps.",
-                        "Local Duel (2P) matches are NOT posted to the global leaderboard.",
-                        "Do not place personal or sensitive information (such as your real full name, address, phone number, or email) in your public display name.",
-                    ),
-                )
-
-                EulaSectionCard(
                     icon = Icons.Filled.PhoneAndroid,
                     accent = EmeraldRelic,
-                    title = "3. Data Kept Only on Your Device",
+                    title = "1. Data Stored Only on Your Device",
                     items = listOf(
-                        "Agreement Record (rogue_checkers_prefs): Stores only the accepted EULA version number and acceptance timestamp, so you are not prompted on every launch until the agreement changes.",
-                        "Saved Games in Progress (rogue_checkers_saves_v1): Stores one local save slot per game mode per account (board layout, piece abilities, turn, forced jump piece, last move highlight, scores, floor, captures, coins earned in the run, active modifiers, Altar of Relics draft options, rerolls, revives, undo stack, and save timestamp) so you can resume after closing the app. Overwritten when starting a new match or removed when finished or discarded.",
-                        "Achievements & AI Progress (rogue_checkers_achievements_v1): Stores your earned achievement IDs and defeated AI difficulty tiers locally per account so progress and secret animated skin unlocks work reliably even offline or before linking Play Games.",
-                        "Combo Meter Skins (rogue_checkers_combo_skins_v1): Stores your unlocked and equipped capture combo meter skins locally per account (including secret animated combo meters unlocked by achievements). Included in Android Auto Backup and wiped on account deletion.",
-                        "Audio Cache (cacheDir/sfx_v2): Stores procedurally generated WAV sound effects for your equipped board and piece themes. Automatically pruned to keep at most 4 recent theme folders (and deletes legacy sfx_v1 caches). Android may also clear this cache anytime.",
-                        "Temporary Session State: Active sound and haptics toggles, drag/animation effects, and current screen state are held in memory while playing and reset when the app closes.",
+                        "Zero Cloud Storage: Rogue Checkers does not use Google Sign-In, Firebase, Google Play Games Services, or any external servers. All progress stays strictly inside this app's private local storage.",
+                        "Player Profile & Records (rogue_checkers_offline_v1): Stores your editable local display title, Sovereign coins, best Crypt Run score and floor, win/trial totals, unlocked and equipped board and piece skins, recent match history (up to 20 matches), and per-mode personal best scores.",
+                        "Saved Games in Progress (rogue_checkers_saves_v1): Stores one local save slot per game mode (board layout, piece abilities, turn, forced jump piece, last move highlight, scores, floor, captures, coins earned in the run, active modifiers, Altar of Relics draft options, rerolls, win streak, revives, undo stack, and save timestamp) so you can resume after closing the app.",
+                        "Achievements & Computer Progress (rogue_checkers_achievements_v1): Stores your earned trophy IDs and defeated computer difficulty tiers locally so secret animated skins, combo meters, and discs unlock offline.",
+                        "Cosmetic & Music Stores (rogue_checkers_combo_skins_v1 & rogue_checkers_music_tracks_v1): Stores unlocked and equipped combo meter skins and 16-bit gothic lo-fi music discs.",
+                        "Audio & Agreement Prefs (rogue_checkers_audio_prefs & rogue_checkers_prefs): Stores your background music on/off toggle, accepted EULA version, and acceptance timestamp.",
+                        "Audio Cache (cacheDir/sfx_v2): Stores procedurally generated WAV sound effects for your equipped board and piece themes, automatically pruned to the 4 most recent theme folders.",
+                    ),
+                )
+
+                EulaSectionCard(
+                    icon = Icons.Filled.Computer,
+                    accent = BrassGoldBright,
+                    title = "2. Built-In Computer Opponent",
+                    items = listOf(
+                        "All single-player matches (Crypt Run and Trial vs Computer across Novice, Knight, and Inquisitor tiers) are played against a deterministic, on-device minimax game engine.",
+                        "No cloud AI, generative models, or internet connection are used to choose moves or power gameplay.",
                     ),
                 )
 
                 EulaSectionCard(
                     icon = Icons.Filled.Lock,
-                    accent = EmeraldRelic,
-                    title = "4. Permissions & Third-Party Services",
+                    accent = SapphireShield,
+                    title = "3. Permissions & Privacy",
                     items = listOf(
-                        "Permissions Declared: Rogue Checkers directly declares only INTERNET (install-time). Bundled Google Sign-In, Firebase, and Play Services libraries automatically add standard connectivity and sign-in support permissions (such as ACCESS_NETWORK_STATE, Credential Manager biometric prompt support, and internal Play Services flags). This app does NOT request location, camera, microphone, contacts, SMS, call logs, phone state, photos/media, external storage, or advertising ID.",
-                        "Core Cloud SDKs: Google Credential Manager (Sign-In), Firebase Authentication, and Google Cloud Firestore are used strictly to sign you in and sync gameplay progress over encrypted HTTPS/TLS connections.",
-                        "Google Play Games Services v2 (Optional): When the Play Console Games App ID is configured and you link your Play Games account, Rogue Checkers checks your Play Games sign-in status, reads your Play Games display name, submits unlocked achievement IDs, and submits ranked high scores to Google Play Games Services. Automatic startup initialization is disabled until configured, and no Play Games requests run before you accept this EULA.",
-                        "No Advertising or Tracking: This app contains zero ads, zero ad-mediation SDKs, zero analytics trackers, and does NOT sell or share personal data with data brokers.",
+                        "No Special Permissions: Rogue Checkers does not request INTERNET, location, camera, microphone, contacts, SMS, call logs, phone state, photos/media, external storage, or advertising ID.",
+                        "No Advertising or Analytics: This app contains zero ads, zero ad SDKs, zero analytics trackers, and never transmits or sells personal data.",
                     ),
                 )
 
                 EulaSectionCard(
                     icon = Icons.Filled.Gavel,
                     accent = BrassGold,
-                    title = "5. License, Conduct & Virtual Items",
+                    title = "4. License & Virtual Items",
                     items = listOf(
                         "License Grant: You are granted a limited, non-exclusive, non-transferable, revocable license to use Rogue Checkers for personal, non-commercial entertainment.",
-                        "Restrictions: You may not reverse engineer, tamper with leaderboard scores or achievements, exploit cloud APIs, or bypass security rules.",
-                        "Acceptable Public Titles: Display names must not contain hate speech, harassment, sexually explicit text, impersonation, or unlawful content. Violations may result in entry removal or account suspension.",
-                        "Virtual Items: Sovereigns (in-game coins), board skins, piece skins, combo meter skins, earned achievements, secret animated skins, and roguelike modifiers have zero real-world monetary value, cannot be redeemed for cash, and may be adjusted as the game evolves.",
+                        "Virtual Items: Sovereigns (in-game coins), board skins, piece skins, combo meter skins, music discs, trophies, and roguelike modifiers have zero real-world monetary value and cannot be redeemed for cash.",
+                        "Display Title: Keep your local title appropriate if sharing screenshots.",
                     ),
                 )
 
                 EulaSectionCard(
                     icon = Icons.Filled.DeleteOutline,
                     accent = BloodRose,
-                    title = "6. Data Retention, Deletion & Eligibility",
+                    title = "5. Data Retention & Reset",
                     items = listOf(
-                        "Signing Out & Local Data: Signing out clears your active credential session on this device while keeping your cloud profile tied to your Google account. You may discard any saved match from the Sanctum screen, and clearing app storage or uninstalling removes your local EULA acceptance record, saved games, local achievement cache, combo meter skin store, and audio cache.",
-                        "In-App Account & Cloud Deletion: Use Sanctum → Delete Account to permanently delete your Firestore profile, match history, Chronicle leaderboard entries, local saved games, local achievement cache, combo meter skin store, and Firebase Auth account link. You may also request deletion through the support contact listed on the Google Play store page, and manage Play Games achievements/scores inside your Google Play Games account settings.",
+                        "In-App Reset: Use Sanctum → Reset Progress to permanently clear your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device.",
+                        "Device Storage: You may also clear all app data or uninstall the app at any time via Android Settings to erase every local file, including the EULA acceptance record and audio cache.",
                         "Eligibility: Intended for general audiences (PG-13 / 13+ or with parental/guardian consent where required by local law).",
                     ),
                 )
@@ -287,11 +270,11 @@ fun EulaScreen(
                 EulaSectionCard(
                     icon = Icons.Filled.Shield,
                     accent = SapphireShield,
-                    title = "7. Warranty Disclaimer & Updates",
+                    title = "6. Warranty Disclaimer & Updates",
                     items = listOf(
                         "Rogue Checkers is provided \"as is\" without warranties of any kind to the maximum extent permitted by applicable law.",
-                        "To the extent permitted by law, the developer is not liable for indirect or incidental damages, including loss of virtual scores, coins, or uninterrupted cloud availability.",
-                        "Material updates to this agreement or our data practices will increment the EULA version and prompt you to review and accept again before continuing to play.",
+                        "To the extent permitted by law, the developer is not liable for indirect or incidental damages, including loss of local scores, coins, or saved games.",
+                        "Material updates to this agreement will increment the EULA version and prompt you to review and accept again before continuing to play.",
                     ),
                 )
 

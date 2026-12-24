@@ -3,14 +3,12 @@ package com.example.data
 import android.content.Context
 import androidx.core.content.edit
 import com.example.game.GameMode
-import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Date
 
 /**
  * Purely device-local implementation of [RogueCheckersRepository] used for the standalone
@@ -52,8 +50,8 @@ class LocalGameRepository(
         unlockedPieceSkins = listOf(DEFAULT_PIECE_SKIN),
         equippedBoardSkin = DEFAULT_BOARD_SKIN,
         equippedPieceSkin = DEFAULT_PIECE_SKIN,
-        createdAt = Timestamp(Date()),
-        updatedAt = Timestamp(Date()),
+        createdAt = System.currentTimeMillis(),
+        updatedAt = System.currentTimeMillis(),
     )
 
     override fun observeProfile(userId: String): Flow<UserProfile?> =
@@ -77,14 +75,14 @@ class LocalGameRepository(
             synchronized(lock) {
                 val updated = profileFlow.value.copy(
                     displayName = safeName,
-                    updatedAt = Timestamp(Date()),
+                    updatedAt = System.currentTimeMillis(),
                 )
                 saveProfileLocked(updated)
                 profileFlow.value = updated
 
                 // Keep personal-best leaderboard entries in sync with the updated title.
                 val updatedBoards = leaderboardFlow.value.mapValues { (_, entry) ->
-                    entry.copy(displayName = safeName, updatedAt = Timestamp(Date()))
+                    entry.copy(displayName = safeName, updatedAt = System.currentTimeMillis())
                 }
                 saveLeaderboardsLocked(updatedBoards)
                 leaderboardFlow.value = updatedBoards
@@ -131,7 +129,7 @@ class LocalGameRepository(
                     coins = newCoins,
                     unlockedBoardSkins = updatedUnlocked,
                     equippedBoardSkin = skinId,
-                    updatedAt = Timestamp(Date()),
+                    updatedAt = System.currentTimeMillis(),
                 )
                 saveProfileLocked(updated)
                 profileFlow.value = updated
@@ -161,7 +159,7 @@ class LocalGameRepository(
                     coins = newCoins,
                     unlockedPieceSkins = updatedUnlocked,
                     equippedPieceSkin = skinId,
-                    updatedAt = Timestamp(Date()),
+                    updatedAt = System.currentTimeMillis(),
                 )
                 saveProfileLocked(updated)
                 profileFlow.value = updated
@@ -191,7 +189,7 @@ class LocalGameRepository(
                 val updated = latest.copy(
                     unlockedBoardSkins = updatedBoards,
                     unlockedPieceSkins = updatedPieces,
-                    updatedAt = Timestamp(Date()),
+                    updatedAt = System.currentTimeMillis(),
                 )
                 saveProfileLocked(updated)
                 profileFlow.value = updated
@@ -210,7 +208,7 @@ class LocalGameRepository(
                 check(latest.coins >= costCoins) { "Not enough coins." }
                 val updated = latest.copy(
                     coins = (latest.coins - costCoins).coerceAtLeast(0L),
-                    updatedAt = Timestamp(Date()),
+                    updatedAt = System.currentTimeMillis(),
                 )
                 saveProfileLocked(updated)
                 profileFlow.value = updated
@@ -238,7 +236,7 @@ class LocalGameRepository(
                 draw -> "DRAW"
                 else -> "LOSS"
             }
-            val now = Timestamp(Date())
+            val now = System.currentTimeMillis()
 
             synchronized(lock) {
                 val latest = profileFlow.value
@@ -343,8 +341,8 @@ class LocalGameRepository(
                     .ifBlank { DEFAULT_BOARD_SKIN },
                 equippedPieceSkin = obj.optString("equippedPieceSkin", DEFAULT_PIECE_SKIN)
                     .ifBlank { DEFAULT_PIECE_SKIN },
-                createdAt = Timestamp(Date(obj.optLong("createdAtMillis", System.currentTimeMillis()))),
-                updatedAt = Timestamp(Date(obj.optLong("updatedAtMillis", System.currentTimeMillis()))),
+                createdAt = obj.optLong("createdAtMillis", System.currentTimeMillis()),
+                updatedAt = obj.optLong("updatedAtMillis", System.currentTimeMillis()),
             )
         }.getOrNull()
     }
@@ -361,8 +359,8 @@ class LocalGameRepository(
             put("unlockedPieceSkins", JSONArray(profile.unlockedPieceSkins))
             put("equippedBoardSkin", profile.equippedBoardSkin)
             put("equippedPieceSkin", profile.equippedPieceSkin)
-            put("createdAtMillis", profile.createdAt?.toDate()?.time ?: System.currentTimeMillis())
-            put("updatedAtMillis", profile.updatedAt?.toDate()?.time ?: System.currentTimeMillis())
+            put("createdAtMillis", profile.createdAt ?: System.currentTimeMillis())
+            put("updatedAtMillis", profile.updatedAt ?: System.currentTimeMillis())
         }
         prefs.edit { putString(KEY_PROFILE, obj.toString()) }
     }
@@ -384,7 +382,7 @@ class LocalGameRepository(
                             floor = obj.optLong("floor", 0L),
                             coinsEarned = obj.optLong("coinsEarned", 0L),
                             captures = obj.optLong("captures", 0L),
-                            createdAt = Timestamp(Date(obj.optLong("createdAtMillis", System.currentTimeMillis()))),
+                            createdAt = obj.optLong("createdAtMillis", System.currentTimeMillis()),
                         )
                     )
                 }
@@ -404,7 +402,7 @@ class LocalGameRepository(
                     put("floor", m.floor)
                     put("coinsEarned", m.coinsEarned)
                     put("captures", m.captures)
-                    put("createdAtMillis", m.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+                    put("createdAtMillis", m.createdAt ?: System.currentTimeMillis())
                 }
             )
         }
@@ -428,8 +426,8 @@ class LocalGameRepository(
                     score = item.optLong("score", 0L),
                     floor = item.optLong("floor", 0L),
                     wins = item.optLong("wins", 0L),
-                    createdAt = Timestamp(Date(item.optLong("createdAtMillis", System.currentTimeMillis()))),
-                    updatedAt = Timestamp(Date(item.optLong("updatedAtMillis", System.currentTimeMillis()))),
+                    createdAt = item.optLong("createdAtMillis", System.currentTimeMillis()),
+                    updatedAt = item.optLong("updatedAtMillis", System.currentTimeMillis()),
                 )
             }
             result
@@ -446,8 +444,8 @@ class LocalGameRepository(
                     put("score", entry.score)
                     put("floor", entry.floor)
                     put("wins", entry.wins)
-                    put("createdAtMillis", entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())
-                    put("updatedAtMillis", entry.updatedAt?.toDate()?.time ?: System.currentTimeMillis())
+                    put("createdAtMillis", entry.createdAt ?: System.currentTimeMillis())
+                    put("updatedAtMillis", entry.updatedAt ?: System.currentTimeMillis())
                 },
             )
         }

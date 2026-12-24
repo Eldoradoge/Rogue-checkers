@@ -55,7 +55,7 @@ data class SavedGameSnapshot(
             "$turnLabel • $redCount vs $darkCount pieces"
         }
         else -> {
-            val turnLabel = if (turn == Player.RED) "Your turn" else "AI turn"
+            val turnLabel = if (turn == Player.RED) "Your turn" else "Computer turn"
             "$turnLabel • $redCount vs $darkCount pieces"
         }
     }
@@ -63,7 +63,7 @@ data class SavedGameSnapshot(
 
 /**
  * Local JSON-backed persistence storing one independent in-progress game slot
- * per GameMode for each signed-in account. Works offline and survives restarts.
+ * per GameMode on this device. Works offline and survives restarts.
  */
 class SavedGameStore(
     context: Context,

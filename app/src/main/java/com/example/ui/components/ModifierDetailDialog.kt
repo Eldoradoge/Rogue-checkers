@@ -763,7 +763,7 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
     if (e.enemyShieldStrip > 0) {
         items += MechanicEntry(
             label = "Strip ${e.enemyShieldStrip} Enemy Shield${if (e.enemyShieldStrip > 1) "s" else ""}",
-            explanation = "Removes ${e.enemyShieldStrip} shield charge${if (e.enemyShieldStrip > 1) "s" else ""} from the AI's pieces before Turn 1 begins.",
+            explanation = "Removes ${e.enemyShieldStrip} shield charge${if (e.enemyShieldStrip > 1) "s" else ""} from the computer's pieces before Turn 1 begins.",
             accent = bladeRed,
         )
     }
@@ -828,7 +828,7 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
     if (e.enemyExtraShield > 0) {
         items += MechanicEntry(
             label = "Curse: Enemy Gains +${e.enemyExtraShield} Shield${if (e.enemyExtraShield > 1) "s" else ""}",
-            explanation = "The opposing AI starts every match with +${e.enemyExtraShield} additional shield charge${if (e.enemyExtraShield > 1) "s" else ""} on its pieces.",
+            explanation = "The opposing computer starts every match with +${e.enemyExtraShield} additional shield charge${if (e.enemyExtraShield > 1) "s" else ""} on its pieces.",
             accent = BloodRose,
             isPenalty = true,
         )

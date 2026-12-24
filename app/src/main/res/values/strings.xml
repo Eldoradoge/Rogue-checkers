@@ -1,13 +1,11 @@
 <resources>
     <string name="app_name">Rogue Checkers</string>
     <string name="tagline">Bind Curses. Claim the Crypt.</string>
-    <string name="sign_in_google">Enter with Google</string>
-    <string name="sign_out">Leave Crypt</string>
     <string name="nav_play">Sanctum</string>
     <string name="nav_skins">Reliquary</string>
     <string name="nav_leaderboard">Chronicle</string>
     <string name="mode_roguelike">Crypt Run</string>
-    <string name="mode_vs_ai">Trial vs Automaton</string>
+    <string name="mode_vs_ai">Trial vs Computer</string>
     <string name="mode_pvp">Duel (2P)</string>
     <string name="diff_easy">Novice</string>
     <string name="diff_medium">Knight</string>
