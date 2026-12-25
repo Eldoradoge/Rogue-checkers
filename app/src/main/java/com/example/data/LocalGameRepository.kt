@@ -107,6 +107,14 @@ class LocalGameRepository(
         }
     }
 
+    fun reloadFromDisk() {
+        synchronized(lock) {
+            profileFlow.value = loadProfileOrNull() ?: defaultProfile()
+            matchesFlow.value = loadMatches()
+            leaderboardFlow.value = loadLeaderboards()
+        }
+    }
+
     override suspend fun unlockAndEquipBoardSkin(
         skinId: String,
         costCoins: Long,

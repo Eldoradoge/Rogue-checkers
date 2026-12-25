@@ -7,8 +7,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -65,9 +68,11 @@ import com.example.achievements.AchievementStore
 import com.example.audio.BackgroundMusicManager
 import com.example.audio.RivalVoiceManager
 import com.example.audio.SoundEffectsManager
+import com.example.data.AccountAvatarStore
 import com.example.data.ComboSkinStore
 import com.example.data.LocalGameRepository
 import com.example.data.MusicTrackStore
+import com.example.data.ProgressBackupManager
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
 import com.example.legal.EulaPreferences
@@ -168,16 +173,23 @@ private fun OfflineGameShell(
     val audioPrefs = remember(context) {
         context.applicationContext.getSharedPreferences("rogue_checkers_audio_prefs", Context.MODE_PRIVATE)
     }
+    val avatarStore = remember(context) { AccountAvatarStore(context) }
+    val avatarBitmap by avatarStore.avatarBitmap.collectAsStateWithLifecycle()
     val initialMusicEnabled = remember(audioPrefs) { audioPrefs.getBoolean("music_enabled", true) }
+    val initialSoundEnabled = remember(audioPrefs) { audioPrefs.getBoolean("sound_enabled", true) }
+    val initialHapticsEnabled = remember(audioPrefs) { audioPrefs.getBoolean("haptics_enabled", true) }
     val musicManager = remember(initialMusicEnabled) {
         BackgroundMusicManager().apply { setEnabled(initialMusicEnabled) }
     }
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isBusyWithBackup by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialMusicEnabled) {
+    LaunchedEffect(initialMusicEnabled, initialSoundEnabled, initialHapticsEnabled) {
         vm.setMusicEnabled(initialMusicEnabled)
+        vm.setSoundEnabled(initialSoundEnabled)
+        vm.setHapticsEnabled(initialHapticsEnabled)
     }
 
     DisposableEffect(soundManager) {
@@ -247,6 +259,75 @@ private fun OfflineGameShell(
         audioPrefs.edit().putBoolean("music_enabled", next).apply()
     }
 
+    val onToggleSound: () -> Unit = {
+        val next = !soundEnabled
+        vm.toggleSound()
+        audioPrefs.edit().putBoolean("sound_enabled", next).apply()
+    }
+
+    val onToggleHaptics: () -> Unit = {
+        val next = !hapticsEnabled
+        vm.toggleHaptics()
+        audioPrefs.edit().putBoolean("haptics_enabled", next).apply()
+    }
+
+    val pickAvatarLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                avatarStore.saveFromUri(uri)
+                    .onSuccess { snackbarHostState.showSnackbar("Account picture updated.") }
+                    .onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Could not load selected picture.")
+                    }
+            }
+        }
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            isBusyWithBackup = true
+            scope.launch {
+                ProgressBackupManager.exportToUri(context, uri, avatarStore)
+                    .onSuccess { snackbarHostState.showSnackbar("Save backup exported.") }
+                    .onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Could not export backup.")
+                    }
+                isBusyWithBackup = false
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            isBusyWithBackup = true
+            scope.launch {
+                ProgressBackupManager.importFromUri(context, uri, avatarStore)
+                    .onSuccess {
+                        vm.reloadAllLocalStores()
+                        avatarStore.reloadFromDisk()
+                        val m = audioPrefs.getBoolean("music_enabled", true)
+                        val s = audioPrefs.getBoolean("sound_enabled", true)
+                        val h = audioPrefs.getBoolean("haptics_enabled", true)
+                        vm.setMusicEnabled(m)
+                        musicManager.setEnabled(m)
+                        vm.setSoundEnabled(s)
+                        vm.setHapticsEnabled(h)
+                        snackbarHostState.showSnackbar("Progress restored from backup!")
+                    }
+                    .onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Could not restore backup.")
+                    }
+                isBusyWithBackup = false
+            }
+        }
+    }
+
     val profile = (profileState as? UiState.Success)?.data
         ?: UserProfile(
             id = currentUserId,
@@ -299,8 +380,8 @@ private fun OfflineGameShell(
                 onPieceDrop = vm::onPieceDrop,
                 onUndo = vm::undoLastMove,
                 onRestart = vm::restartCurrentMatch,
-                onToggleHaptics = vm::toggleHaptics,
-                onToggleSound = vm::toggleSound,
+                onToggleHaptics = onToggleHaptics,
+                onToggleSound = onToggleSound,
                 onToggleMusic = onToggleMusic,
                 onProceedUpgradeDraft = vm::proceedToUpgradeDraft,
                 onReturnHome = { vm.navigateTo(AppScreen.HOME) },
@@ -448,6 +529,7 @@ private fun OfflineGameShell(
                     when (screen) {
                         AppScreen.HOME -> HomeScreen(
                             profile = profile,
+                            avatarBitmap = avatarBitmap,
                             selectedAiDifficulty = selectedAiDifficulty,
                             savedGames = savedGames,
                             unlockedAchievementsCount = achievementProgress.unlockedIds.size,
@@ -456,22 +538,41 @@ private fun OfflineGameShell(
                             onStartGame = vm::startNewGame,
                             onResumeGame = vm::resumeGame,
                             onDiscardSavedGame = vm::discardSavedGame,
-                            onOpenSkins = { vm.navigateTo(AppScreen.SKINS) },
-                            onOpenLeaderboard = { vm.navigateTo(AppScreen.LEADERBOARD) },
                             onOpenAchievements = { vm.navigateTo(AppScreen.ACHIEVEMENTS) },
                             onOpenGrimoire = { vm.navigateTo(AppScreen.GRIMOIRE) },
                             onOpenEula = { vm.navigateTo(AppScreen.EULA) },
                             onEditName = vm::updateDisplayName,
+                            onPickAvatar = {
+                                pickAvatarLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            onResetAvatar = {
+                                avatarStore.clearAvatar()
+                                scope.launch { snackbarHostState.showSnackbar("Reset to default crest.") }
+                            },
+                            onExportBackup = {
+                                exportBackupLauncher.launch("rogue_checkers_backup.json")
+                            },
+                            onImportBackup = {
+                                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
                             onResetProgress = {
                                 vm.deleteAccountAndData {
+                                    avatarStore.clearAvatar()
                                     scope.launch {
                                         snackbarHostState.showSnackbar("Local progress reset.")
                                     }
                                 }
                             },
                             isResettingProgress = isDeletingAccount,
+                            isBusyWithBackup = isBusyWithBackup,
                             musicEnabled = musicEnabled,
+                            soundEnabled = soundEnabled,
+                            hapticsEnabled = hapticsEnabled,
                             onToggleMusic = onToggleMusic,
+                            onToggleSound = onToggleSound,
+                            onToggleHaptics = onToggleHaptics,
                         )
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,

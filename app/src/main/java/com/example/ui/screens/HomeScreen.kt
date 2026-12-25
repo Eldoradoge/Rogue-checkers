@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -7,8 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,21 +21,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
@@ -55,8 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -68,22 +67,26 @@ import com.example.data.SavedGameSnapshot
 import com.example.data.UserProfile
 import com.example.game.GameMode
 import com.example.game.RogueModifierCatalog
+import com.example.ui.components.AccountAvatarButton
+import com.example.ui.components.AccountMenuSheet
 import com.example.ui.components.CoinPill
 import com.example.ui.components.EditNameDialog
-import com.example.ui.components.GothicDivider
 import com.example.ui.components.GothicFrameCard
 import com.example.ui.components.gothicCryptBackdrop
+import com.example.ui.theme.BloodRose
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
-import com.example.ui.theme.BloodRose
 import com.example.ui.theme.BurnishedCrimson
 import com.example.ui.theme.EmeraldRelic
 import com.example.ui.theme.ObsidianNight
+import com.example.ui.theme.ObsidianOutline
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class ClassicTab { COMPUTER, DUEL }
+
 @Composable
 fun HomeScreen(
     profile: UserProfile,
+    avatarBitmap: ImageBitmap?,
     selectedAiDifficulty: GameMode,
     savedGames: Map<GameMode, SavedGameSnapshot>,
     unlockedAchievementsCount: Int,
@@ -92,22 +95,31 @@ fun HomeScreen(
     onStartGame: (GameMode) -> Unit,
     onResumeGame: (GameMode) -> Unit,
     onDiscardSavedGame: (GameMode) -> Unit,
-    onOpenSkins: () -> Unit,
-    onOpenLeaderboard: () -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenGrimoire: () -> Unit,
     onOpenEula: () -> Unit,
     onEditName: (String) -> Unit,
+    onPickAvatar: () -> Unit,
+    onResetAvatar: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onResetProgress: () -> Unit,
     isResettingProgress: Boolean = false,
+    isBusyWithBackup: Boolean = false,
     musicEnabled: Boolean = true,
+    soundEnabled: Boolean = true,
+    hapticsEnabled: Boolean = true,
     onToggleMusic: () -> Unit = {},
+    onToggleSound: () -> Unit = {},
+    onToggleHaptics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var showAccountSheet by remember { mutableStateOf(false) }
     var showEditName by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var pendingDiscardMode by remember { mutableStateOf<GameMode?>(null) }
     var pendingNewOverwriteMode by remember { mutableStateOf<GameMode?>(null) }
+    var classicTab by remember { mutableStateOf(ClassicTab.COMPUTER) }
 
     val latestSave = remember(savedGames) {
         savedGames.values.maxByOrNull { it.savedAtMillis }
@@ -115,6 +127,35 @@ fun HomeScreen(
     val rogueSave = savedGames[GameMode.ROGUELIKE]
     val selectedAiSave = savedGames[selectedAiDifficulty]
     val pvpSave = savedGames[GameMode.LOCAL_PVP]
+
+    if (showAccountSheet) {
+        AccountMenuSheet(
+            profile = profile,
+            avatarBitmap = avatarBitmap,
+            musicEnabled = musicEnabled,
+            soundEnabled = soundEnabled,
+            hapticsEnabled = hapticsEnabled,
+            isResettingProgress = isResettingProgress,
+            isBusyWithBackup = isBusyWithBackup,
+            onDismiss = { showAccountSheet = false },
+            onPickAvatar = onPickAvatar,
+            onResetAvatar = onResetAvatar,
+            onEditName = { showEditName = true },
+            onToggleMusic = onToggleMusic,
+            onToggleSound = onToggleSound,
+            onToggleHaptics = onToggleHaptics,
+            onExportBackup = onExportBackup,
+            onImportBackup = onImportBackup,
+            onOpenEula = {
+                showAccountSheet = false
+                onOpenEula()
+            },
+            onRequestResetProgress = {
+                showAccountSheet = false
+                showDeleteAccountDialog = true
+            },
+        )
+    }
 
     if (showEditName) {
         EditNameDialog(
@@ -243,53 +284,41 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 620.dp)
+                .widthIn(max = 600.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Top Profile Bar
+            // Minimal, clean top header with circular Account button tucked neatly in top-right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
-                        modifier = Modifier.size(42.dp),
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Rogue Checkers",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = BrassGoldBright,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.testTag("offline_mode_badge"),
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_gothic_crest_1797982857159),
-                            contentDescription = "Player gothic crest",
-                            contentScale = ContentScale.Crop,
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(EmeraldRelic, CircleShape),
                         )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = profile.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = "Offline Edition",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        IconButton(
-                            onClick = { showEditName = true },
-                            modifier = Modifier.testTag("edit_name_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = "Edit title",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
                     }
                 }
 
@@ -297,30 +326,20 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = EmeraldRelic.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
-                        modifier = Modifier.testTag("offline_mode_badge"),
-                    ) {
-                        Text(
-                            text = "OFFLINE",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = EmeraldRelic,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
                     CoinPill(coins = profile.coins)
+                    AccountAvatarButton(
+                        avatarBitmap = avatarBitmap,
+                        onClick = { showAccountSheet = true },
+                    )
                 }
             }
 
-            // Prominent Resume Banner for the most recently played in-progress game
+            // Slim Resume Bar (only appears when there is an in-progress match)
             if (latestSave != null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = EmeraldRelic.copy(alpha = 0.14f),
-                    border = BorderStroke(1.25.dp, EmeraldRelic.copy(alpha = 0.72f)),
+                    color = EmeraldRelic.copy(alpha = 0.13f),
+                    border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.65f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("resume_latest_card"),
@@ -328,32 +347,20 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = EmeraldRelic.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.6f)),
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.History,
-                                    contentDescription = "Saved game in progress",
-                                    tint = EmeraldRelic,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = "Saved game in progress",
+                            tint = EmeraldRelic,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "CONTINUE ${latestSave.mode.label.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "Continue ${latestSave.mode.label}",
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldRelic,
                                 maxLines = 1,
@@ -365,13 +372,6 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (savedGames.size > 1) {
-                                Text(
-                                    text = "${savedGames.size} games saved across modes",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
                         Button(
                             onClick = { onResumeGame(latestSave.mode) },
@@ -384,7 +384,7 @@ fun HomeScreen(
                                 .height(48.dp)
                                 .testTag("resume_latest_button"),
                         ) {
-                            Text("Resume", fontWeight = FontWeight.Bold)
+                            Text("Resume", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                         }
                         IconButton(
                             onClick = { pendingDiscardMode = latestSave.mode },
@@ -394,18 +394,19 @@ fun HomeScreen(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = "Discard saved game",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                 }
             }
 
-            // Hero Banner Card: Crypt Run (Roguelike Mode)
+            // Hero Centerpiece: Crypt Run
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.5.dp, BrassGold.copy(alpha = 0.65f)),
-                shadowElevation = 12.dp,
+                border = BorderStroke(1.5.dp, BrassGold.copy(alpha = 0.7f)),
+                shadowElevation = 14.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
@@ -421,17 +422,17 @@ fun HomeScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(232.dp),
+                            .height(216.dp),
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(232.dp)
+                            .height(216.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        ObsidianNight.copy(alpha = 0.22f),
-                                        ObsidianNight.copy(alpha = 0.72f),
+                                        ObsidianNight.copy(alpha = 0.16f),
+                                        ObsidianNight.copy(alpha = 0.68f),
                                         ObsidianNight.copy(alpha = 0.96f),
                                     ),
                                 ),
@@ -448,12 +449,12 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = BurnishedCrimson.copy(alpha = 0.35f),
+                                shape = RoundedCornerShape(6.dp),
+                                color = BurnishedCrimson.copy(alpha = 0.36f),
                                 border = BorderStroke(1.dp, BloodRose.copy(alpha = 0.7f)),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -464,7 +465,7 @@ fun HomeScreen(
                                         modifier = Modifier.size(13.dp),
                                     )
                                     Text(
-                                        text = "${RogueModifierCatalog.count()} MODIFIERS",
+                                        text = "${RogueModifierCatalog.count()} RELICS",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = BrassGoldBright,
                                     )
@@ -472,33 +473,38 @@ fun HomeScreen(
                             }
                             if (profile.bestRogueFloor > 0) {
                                 Surface(
-                                    shape = RoundedCornerShape(4.dp),
+                                    shape = RoundedCornerShape(6.dp),
                                     color = EmeraldRelic.copy(alpha = 0.22f),
-                                    border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.5f)),
+                                    border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
                                 ) {
                                     Text(
-                                        text = "FLOOR ${profile.bestRogueFloor}",
+                                        text = "BEST F${profile.bestRogueFloor}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EmeraldRelic,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(44.dp))
+                        Spacer(Modifier.height(32.dp))
 
                         Text(
                             text = "Crypt Run",
-                            style = MaterialTheme.typography.displayLarge,
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Bold,
                             color = BrassGoldBright,
                         )
                         Text(
-                            text = "Bind curses, relics, and wards after every victory.",
+                            text = "Bind curses, relics, and wards after every floor.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+
                         Spacer(Modifier.height(14.dp))
+
                         if (rogueSave != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -506,7 +512,7 @@ fun HomeScreen(
                             ) {
                                 Button(
                                     onClick = { onResumeGame(GameMode.ROGUELIKE) },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = BrassGold,
                                         contentColor = ObsidianNight,
@@ -519,15 +525,14 @@ fun HomeScreen(
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = if (rogueSave.isUpgradeDraft) "Resume Altar (F${rogueSave.floor})" else "Resume Floor ${rogueSave.floor}",
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = if (rogueSave.isUpgradeDraft) "Altar (F${rogueSave.floor})" else "Resume F${rogueSave.floor}",
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                     )
                                 }
                                 OutlinedButton(
                                     onClick = { pendingNewOverwriteMode = GameMode.ROGUELIKE },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
                                     modifier = Modifier
                                         .weight(1f)
@@ -540,7 +545,7 @@ fun HomeScreen(
                         } else {
                             Button(
                                 onClick = { onStartGame(GameMode.ROGUELIKE) },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BrassGold,
                                     contentColor = ObsidianNight,
@@ -552,14 +557,14 @@ fun HomeScreen(
                             ) {
                                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Enter the Crypt", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text("Enter the Crypt", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
             }
 
-            // Stats Strip
+            // Sleek Stat Trio
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -569,244 +574,226 @@ fun HomeScreen(
                 StatTile("TRIALS", profile.totalGames.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
             }
 
-            GothicDivider()
-
-            // Trial vs Automaton Card
+            // Unified Classic Play Card (replaces two bulky stacked cards)
             GothicFrameCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = BurnishedCrimson.copy(alpha = 0.25f),
-                            border = BorderStroke(1.dp, BurnishedCrimson.copy(alpha = 0.6f)),
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.SmartToy,
-                                    contentDescription = "Built-in computer opponent",
-                                    tint = BloodRose,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                        Column {
-                            Text("Trial vs Computer", style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                "Classic checkers against the built-in computer.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    Row(
+                    // Clean Segmented Switcher
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ObsidianNight.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.6f)),
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD).forEach { diff ->
-                            val selected = selectedAiDifficulty == diff
-                            val hasSave = savedGames.containsKey(diff)
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectAiDifficulty(diff) },
-                                label = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        if (hasSave) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .background(EmeraldRelic, RoundedCornerShape(4.dp)),
-                                            )
-                                        }
-                                        Text(
-                                            text = when (diff) {
-                                                GameMode.AI_EASY -> "Novice"
-                                                GameMode.AI_MEDIUM -> "Knight"
-                                                GameMode.AI_HARD -> "Inquisitor"
-                                                else -> ""
-                                            },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = BrassGold.copy(alpha = 0.22f),
-                                    selectedLabelColor = BrassGoldBright,
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    selectedBorderColor = BrassGold,
-                                ),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("diff_${diff.apiKey.lowercase()}"),
-                            )
-                        }
-                    }
-
-                    if (selectedAiSave != null) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = { onResumeGame(selectedAiDifficulty) },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldRelic,
-                                    contentColor = ObsidianNight,
-                                ),
-                                modifier = Modifier
-                                    .weight(1.6f)
-                                    .height(48.dp)
-                                    .testTag("resume_ai_button"),
-                            ) {
-                                Text(
-                                    text = "Resume ${selectedAiDifficulty.label}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { pendingNewOverwriteMode = selectedAiDifficulty },
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.5f)),
-                                modifier = Modifier
-                                    .weight(0.9f)
-                                    .height(48.dp)
-                                    .testTag("start_ai_button"),
-                            ) {
-                                Text("New", maxLines = 1)
-                            }
-                        }
-                    } else {
-                        Button(
-                            onClick = { onStartGame(selectedAiDifficulty) },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("start_ai_button"),
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("Challenge ${selectedAiDifficulty.label}", style = MaterialTheme.typography.labelLarge)
+                            ClassicSegmentButton(
+                                label = "vs Computer",
+                                icon = Icons.Filled.SmartToy,
+                                selected = classicTab == ClassicTab.COMPUTER,
+                                hasSave = selectedAiSave != null,
+                                onClick = { classicTab = ClassicTab.COMPUTER },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tab_vs_computer"),
+                            )
+                            ClassicSegmentButton(
+                                label = "Duel (2P)",
+                                icon = Icons.Filled.Group,
+                                selected = classicTab == ClassicTab.DUEL,
+                                hasSave = pvpSave != null,
+                                onClick = { classicTab = ClassicTab.DUEL },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tab_duel_2p"),
+                            )
                         }
                     }
-                }
-            }
 
-            // Local Duel (2P)
-            GothicFrameCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (pvpSave != null) onResumeGame(GameMode.LOCAL_PVP)
-                        else onStartGame(GameMode.LOCAL_PVP)
-                    }
-                    .testTag("start_pvp_card"),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = EmeraldRelic.copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Group,
-                                        contentDescription = "Local 2-player duel",
-                                        tint = EmeraldRelic,
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                    AnimatedContent(
+                        targetState = classicTab,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "classicModeTab",
+                    ) { tab ->
+                        if (tab == ClassicTab.COMPUTER) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD).forEach { diff ->
+                                        val selected = selectedAiDifficulty == diff
+                                        val hasSave = savedGames.containsKey(diff)
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSelectAiDifficulty(diff) },
+                                            label = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    if (hasSave) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(6.dp)
+                                                                .background(EmeraldRelic, CircleShape),
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = when (diff) {
+                                                            GameMode.AI_EASY -> "Novice"
+                                                            GameMode.AI_MEDIUM -> "Knight"
+                                                            GameMode.AI_HARD -> "Inquisitor"
+                                                            else -> ""
+                                                        },
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = BrassGold.copy(alpha = 0.22f),
+                                                selectedLabelColor = BrassGoldBright,
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                selectedBorderColor = BrassGold,
+                                            ),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("diff_${diff.apiKey.lowercase()}"),
+                                        )
+                                    }
+                                }
+
+                                if (selectedAiSave != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Button(
+                                            onClick = { onResumeGame(selectedAiDifficulty) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = EmeraldRelic,
+                                                contentColor = ObsidianNight,
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1.6f)
+                                                .height(48.dp)
+                                                .testTag("resume_ai_button"),
+                                        ) {
+                                            Text("Resume ${selectedAiDifficulty.label}", fontWeight = FontWeight.Bold, maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { pendingNewOverwriteMode = selectedAiDifficulty },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.5f)),
+                                            modifier = Modifier
+                                                .weight(0.9f)
+                                                .height(48.dp)
+                                                .testTag("start_ai_button"),
+                                        ) {
+                                            Text("New", maxLines = 1)
+                                        }
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { onStartGame(selectedAiDifficulty) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.42f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("start_ai_button"),
+                                    ) {
+                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Play ${selectedAiDifficulty.label}")
+                                    }
                                 }
                             }
-                            Column {
-                                Text("Duel (2P)", style = MaterialTheme.typography.titleLarge)
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = pvpSave?.summaryText() ?: "Pass & play classic checkers on one device.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (pvpSave != null) EmeraldRelic else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            }
-                        }
-                        if (pvpSave == null) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "Start Duel",
-                                tint = BrassGoldBright,
-                            )
-                        }
-                    }
-                    if (pvpSave != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = { onResumeGame(GameMode.LOCAL_PVP) },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldRelic,
-                                    contentColor = ObsidianNight,
-                                ),
-                                modifier = Modifier
-                                    .weight(1.6f)
-                                    .height(48.dp)
-                                    .testTag("resume_pvp_button"),
-                            ) {
-                                Text("Resume Duel", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = { pendingNewOverwriteMode = GameMode.LOCAL_PVP },
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.5f)),
-                                modifier = Modifier
-                                    .weight(0.9f)
-                                    .height(48.dp)
-                                    .testTag("new_pvp_button"),
-                            ) {
-                                Text("New")
+                                if (pvpSave != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Button(
+                                            onClick = { onResumeGame(GameMode.LOCAL_PVP) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = EmeraldRelic,
+                                                contentColor = ObsidianNight,
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1.6f)
+                                                .height(48.dp)
+                                                .testTag("resume_pvp_button"),
+                                        ) {
+                                            Text("Resume Duel", fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { pendingNewOverwriteMode = GameMode.LOCAL_PVP },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.5f)),
+                                            modifier = Modifier
+                                                .weight(0.9f)
+                                                .height(48.dp)
+                                                .testTag("new_pvp_button"),
+                                        ) {
+                                            Text("New")
+                                        }
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { onStartGame(GameMode.LOCAL_PVP) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("start_pvp_card"),
+                                    ) {
+                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Start Local Duel")
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Grimoire & Achievements Shortcuts
+            // Focused Quick Links (Reliquary & Chronicle live in bottom nav bar; settings live in Account button)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
                     onClick = onOpenGrimoire,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -814,12 +801,12 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Filled.MenuBook, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Grimoire (${RogueModifierCatalog.count()})", color = BrassGoldBright, maxLines = 1)
+                    Text("Grimoire", color = BrassGoldBright, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onOpenAchievements,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -831,109 +818,54 @@ fun HomeScreen(
                 }
             }
 
-            // Quick shortcuts to Reliquary & Chronicle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onOpenSkins,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("open_skins_button"),
-                ) {
-                    Icon(Icons.Filled.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Reliquary")
-                }
-                OutlinedButton(
-                    onClick = onOpenLeaderboard,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("open_leaderboard_button"),
-                ) {
-                    Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Chronicle")
-                }
-            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = onToggleMusic,
-                    modifier = Modifier.testTag("home_music_button"),
-                ) {
-                    Icon(
-                        imageVector = if (musicEnabled) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
-                        contentDescription = if (musicEnabled) "Mute background music" else "Unmute background music",
-                        tint = if (musicEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = if (musicEnabled) "Music: On" else "Music: Off",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (musicEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    text = "•",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+@Composable
+private fun ClassicSegmentButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    hasSave: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) BrassGold.copy(alpha = 0.2f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)) else null,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            if (hasSave) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(EmeraldRelic, CircleShape),
                 )
-                TextButton(
-                    onClick = onOpenEula,
-                    modifier = Modifier.testTag("home_eula_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Gavel,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "EULA & Data Policy",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    text = "•",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                )
-                TextButton(
-                    onClick = { showDeleteAccountDialog = true },
-                    enabled = !isResettingProgress,
-                    modifier = Modifier.testTag("home_delete_account_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = null,
-                        tint = BloodRose,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (isResettingProgress) "Resetting…" else "Reset Progress",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BloodRose,
-                    )
-                }
             }
-
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -947,17 +879,18 @@ private fun StatTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.25f)),
+        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.22f)),
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 color = valueColor,
                 maxLines = 1,
             )

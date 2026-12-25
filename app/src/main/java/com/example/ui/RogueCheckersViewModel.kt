@@ -13,6 +13,7 @@ import com.example.audio.RivalVoiceCue
 import com.example.data.ComboSkinState
 import com.example.data.ComboSkinStore
 import com.example.data.LeaderboardEntry
+import com.example.data.LocalGameRepository
 import com.example.data.MatchRecord
 import com.example.data.MusicTrackState
 import com.example.data.MusicTrackStore
@@ -419,12 +420,29 @@ class RogueCheckersViewModel(
         _soundEnabled.value = !_soundEnabled.value
     }
 
+    fun setSoundEnabled(enabled: Boolean) {
+        _soundEnabled.value = enabled
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        _hapticsEnabled.value = enabled
+    }
+
     fun toggleMusic() {
         _musicEnabled.value = !_musicEnabled.value
     }
 
     fun setMusicEnabled(enabled: Boolean) {
         _musicEnabled.value = enabled
+    }
+
+    fun reloadAllLocalStores() {
+        (repository as? LocalGameRepository)?.reloadFromDisk()
+        _savedGames.value = savedGameStore.loadAll()
+        _achievementProgress.value = achievementStore.load()
+        _comboSkinState.value = comboSkinStore.load()
+        _musicTrackState.value = musicTrackStore?.load() ?: MusicTrackState()
+        hasReconciledProfileAchievements = false
     }
 
     fun updateDisplayName(name: String) {

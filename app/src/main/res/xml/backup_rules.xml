@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Preserve player progress, local trophy tracking, and combo meter skins on API 24-30.
-         Only explicitly included files are backed up, so rogue_checkers_prefs.xml is excluded. -->
+    <!-- Preserve all player progress, unlocks, audio settings, rival voice choices, and custom avatar on API 24-30.
+         Only explicitly included files are backed up, so rogue_checkers_prefs.xml (EULA gate) stays excluded. -->
     <include domain="sharedpref" path="rogue_checkers_saves_v1.xml" />
     <include domain="sharedpref" path="rogue_checkers_achievements_v1.xml" />
     <include domain="sharedpref" path="rogue_checkers_combo_skins_v1.xml" />
+    <include domain="sharedpref" path="rogue_checkers_music_tracks_v1.xml" />
     <include domain="sharedpref" path="rogue_checkers_offline_v1.xml" />
+    <include domain="sharedpref" path="rogue_checkers_audio_prefs.xml" />
+    <include domain="sharedpref" path="rogue_checkers_rival_voices_v1.xml" />
+    <include domain="file" path="account_avatar.jpg" />
 </full-backup-content>

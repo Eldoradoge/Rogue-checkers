@@ -1,0 +1,618 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
+import com.example.data.UserProfile
+import com.example.ui.theme.BloodRose
+import com.example.ui.theme.BrassGold
+import com.example.ui.theme.BrassGoldBright
+import com.example.ui.theme.BurnishedCrimson
+import com.example.ui.theme.EmeraldRelic
+import com.example.ui.theme.ObsidianNight
+import com.example.ui.theme.ObsidianOutline
+
+/**
+ * Noticeable yet compact circular account & settings button.
+ * Displays the player's custom uploaded photo when set, or the bundled gothic crest otherwise.
+ */
+@Composable
+fun AccountAvatarButton(
+    avatarBitmap: ImageBitmap?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Open account and settings menu" }
+            .testTag("account_menu_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Subtle brass ring glow around the circular avatar so it reads cleanly against the dark header
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .shadow(elevation = 6.dp, shape = CircleShape, ambientColor = BrassGold, spotColor = BrassGold)
+                .background(
+                    brush = Brush.linearGradient(listOf(BrassGoldBright, BrassGold.copy(alpha = 0.65f))),
+                    shape = CircleShape,
+                )
+                .padding(2.dp)
+                .clip(CircleShape)
+                .background(ObsidianNight),
+            contentAlignment = Alignment.Center,
+        ) {
+            AvatarArtwork(avatarBitmap = avatarBitmap, size = 38.dp)
+        }
+
+        // Small settings badge dot on the lower-right rim
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 2.dp, bottom = 2.dp)
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(BrassGold)
+                .border(1.5.dp, ObsidianNight, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = null,
+                tint = ObsidianNight,
+                modifier = Modifier.size(10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AvatarArtwork(
+    avatarBitmap: ImageBitmap?,
+    size: Dp,
+) {
+    if (avatarBitmap != null) {
+        Image(
+            bitmap = avatarBitmap,
+            contentDescription = "Custom account picture",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape),
+        )
+    } else {
+        Image(
+            painter = painterResource(id = R.drawable.img_gothic_crest_1797982857159),
+            contentDescription = "Default gothic crest avatar",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape),
+        )
+    }
+}
+
+/**
+ * Full Account & App Settings modal sheet consolidating profile customization,
+ * audio/haptics settings, offline save backup/restore, EULA, and progress reset.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountMenuSheet(
+    profile: UserProfile,
+    avatarBitmap: ImageBitmap?,
+    musicEnabled: Boolean,
+    soundEnabled: Boolean,
+    hapticsEnabled: Boolean,
+    isResettingProgress: Boolean,
+    isBusyWithBackup: Boolean,
+    onDismiss: () -> Unit,
+    onPickAvatar: () -> Unit,
+    onResetAvatar: () -> Unit,
+    onEditName: () -> Unit,
+    onToggleMusic: () -> Unit,
+    onToggleSound: () -> Unit,
+    onToggleHaptics: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    onOpenEula: () -> Unit,
+    onRequestResetProgress: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Profile Hero Section
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .clickable(onClick = onPickAvatar)
+                        .semantics { contentDescription = "Change profile picture" }
+                        .testTag("account_avatar_picker"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(86.dp)
+                            .background(
+                                brush = Brush.linearGradient(listOf(BrassGoldBright, BrassGold.copy(alpha = 0.55f))),
+                                shape = CircleShape,
+                            )
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianNight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AvatarArtwork(avatarBitmap = avatarBitmap, size = 80.dp)
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = BrassGold,
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(28.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.PhotoCamera,
+                                contentDescription = null,
+                                tint = ObsidianNight,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Spacer(Modifier.width(40.dp))
+                    Text(
+                        text = profile.displayName,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = BrassGoldBright,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(
+                        onClick = onEditName,
+                        modifier = Modifier.testTag("account_edit_name_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Edit display name",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                // Avatar action buttons
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = onPickAvatar,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("account_upload_photo_button"),
+                    ) {
+                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Change Picture", color = BrassGoldBright)
+                    }
+                    if (avatarBitmap != null) {
+                        TextButton(
+                            onClick = onResetAvatar,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("account_reset_avatar_button"),
+                        ) {
+                            Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Use Crest")
+                        }
+                    }
+                }
+
+                // Compact profile summary chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    AccountMetaPill("OFFLINE", EmeraldRelic)
+                    AccountMetaPill("${profile.totalWins} WINS", MaterialTheme.colorScheme.onSurface)
+                    AccountMetaPill("BEST F${profile.bestRogueFloor}", BrassGoldBright)
+                }
+            }
+
+            GothicDivider()
+
+            // App Settings Card
+            SectionHeader("APP SETTINGS")
+            SettingsCardContainer {
+                SettingToggleRow(
+                    icon = if (musicEnabled) Icons.Filled.MusicNote else Icons.AutoMirrored.Filled.VolumeOff,
+                    title = "Background Music",
+                    subtitle = "16-bit soundtrack across menus & matches",
+                    checked = musicEnabled,
+                    onToggle = onToggleMusic,
+                    testTag = "account_music_toggle",
+                )
+                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                SettingToggleRow(
+                    icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                    title = "Sound Effects & Voices",
+                    subtitle = "Captures, crowns, and character cues",
+                    checked = soundEnabled,
+                    onToggle = onToggleSound,
+                    testTag = "account_sound_toggle",
+                )
+                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                SettingToggleRow(
+                    icon = Icons.Filled.Vibration,
+                    title = "Vibration & Haptics",
+                    subtitle = "Tactile feedback on moves & captures",
+                    checked = hapticsEnabled,
+                    onToggle = onToggleHaptics,
+                    testTag = "account_haptics_toggle",
+                )
+            }
+
+            // Save Backup & Restore Card
+            SectionHeader("PROGRESS BACKUP")
+            SettingsCardContainer {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Keep coins, skins, music, trophies, active games, and your custom picture safe in a local backup file—even if a fresh APK install replaces the app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = onExportBackup,
+                            enabled = !isBusyWithBackup,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrassGold,
+                                contentColor = ObsidianNight,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("account_export_backup_button"),
+                        ) {
+                            Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Export Save",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onImportBackup,
+                            enabled = !isBusyWithBackup,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("account_import_backup_button"),
+                        ) {
+                            Icon(
+                                Icons.Filled.CloudDownload,
+                                contentDescription = null,
+                                tint = EmeraldRelic,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Import Save",
+                                color = EmeraldRelic,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Policy & Reset Card
+            SectionHeader("POLICY & DATA")
+            SettingsCardContainer {
+                SettingActionRow(
+                    icon = Icons.Filled.Gavel,
+                    title = "EULA & Data Policy",
+                    subtitle = "Offline storage & legal notices",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = onOpenEula,
+                    testTag = "account_eula_button",
+                )
+                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                SettingActionRow(
+                    icon = Icons.Filled.DeleteOutline,
+                    title = if (isResettingProgress) "Resetting Progress…" else "Reset Local Progress",
+                    subtitle = "Clears coins, skins, records & saves on this device",
+                    tint = BloodRose,
+                    enabled = !isResettingProgress,
+                    onClick = onRequestResetProgress,
+                    testTag = "account_reset_progress_button",
+                )
+            }
+
+            Text(
+                text = "Rogue Checkers v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Standalone Offline",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountMetaPill(
+    label: String,
+    color: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = BrassGold,
+        modifier = Modifier.padding(start = 4.dp),
+    )
+}
+
+@Composable
+private fun SettingsCardContainer(
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = ObsidianNight.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.6f)),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(
+                    if (checked) BrassGold.copy(alpha = 0.18f)
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle() },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ObsidianNight,
+                checkedTrackColor = BrassGold,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SettingActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    tint: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = tint,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
