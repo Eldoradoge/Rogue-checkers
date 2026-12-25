@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.roguecheckers.kxrqvn"
     minSdk = 24
     targetSdk = 37
-    versionCode = 12
-    versionName = "12.0"
+    versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 12
+    versionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "12.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

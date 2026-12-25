@@ -311,6 +311,7 @@ private fun OfflineGameShell(
                     .onSuccess {
                         vm.reloadAllLocalStores()
                         avatarStore.reloadFromDisk()
+                        rivalVoiceManager.reloadFromPrefs()
                         val m = audioPrefs.getBoolean("music_enabled", true)
                         val s = audioPrefs.getBoolean("sound_enabled", true)
                         val h = audioPrefs.getBoolean("haptics_enabled", true)

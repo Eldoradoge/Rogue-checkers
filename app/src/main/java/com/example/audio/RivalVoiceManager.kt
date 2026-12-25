@@ -244,6 +244,13 @@ class RivalVoiceManager(context: Context) {
         }
     }
 
+    fun reloadFromPrefs() {
+        val engine = tts ?: return
+        if (isReady && !released) {
+            pickTwoDistinctVoices(engine)
+        }
+    }
+
     fun speak(cue: RivalVoiceCue) {
         if (!enabled || released) return
         if (!isReady) {
