@@ -26,6 +26,7 @@ data class RivalVoiceCue(
     val text: String,
     val combo: Int = 0,
     val queueAfterCurrent: Boolean = false,
+    val pieceId: Int? = null,
     val id: Long = System.nanoTime(),
 )
 

@@ -191,10 +191,10 @@ class RogueCheckersViewModel(
     private val _rivalVoiceCue = MutableSharedFlow<RivalVoiceCue>(extraBufferCapacity = 8)
     val rivalVoiceCue: SharedFlow<RivalVoiceCue> = _rivalVoiceCue.asSharedFlow()
 
-    private val _activeSpeechBubble = MutableStateFlow<RivalVoiceCue?>(null)
-    val activeSpeechBubble: StateFlow<RivalVoiceCue?> = _activeSpeechBubble.asStateFlow()
+    private val _activeTalkingCue = MutableStateFlow<RivalVoiceCue?>(null)
+    val activeTalkingCue: StateFlow<RivalVoiceCue?> = _activeTalkingCue.asStateFlow()
 
-    private var speechBubbleJob: Job? = null
+    private var talkingCueJob: Job? = null
     private var hapticTapCount = 0
     private var lastHapticTapMs = 0L
 
@@ -348,12 +348,12 @@ class RogueCheckersViewModel(
 
     private fun emitRivalVoice(cue: RivalVoiceCue) {
         _rivalVoiceCue.tryEmit(cue)
-        _activeSpeechBubble.value = cue
-        speechBubbleJob?.cancel()
-        speechBubbleJob = viewModelScope.launch {
-            delay(2400L)
-            if (_activeSpeechBubble.value?.id == cue.id) {
-                _activeSpeechBubble.value = null
+        _activeTalkingCue.value = cue
+        talkingCueJob?.cancel()
+        talkingCueJob = viewModelScope.launch {
+            delay(2200L)
+            if (_activeTalkingCue.value?.id == cue.id) {
+                _activeTalkingCue.value = null
             }
         }
     }
@@ -1094,6 +1094,7 @@ class RogueCheckersViewModel(
                             speaker = RivalSpeaker.PLAYER,
                             text = RivalVoiceBank.playerCaptureLine(nextCombo),
                             combo = nextCombo,
+                            pieceId = outcome.movedPieceId,
                         ),
                     )
                 }
@@ -1102,14 +1103,28 @@ class RogueCheckersViewModel(
                         RivalVoiceCue(
                             speaker = RivalSpeaker.OPPONENT,
                             text = RivalVoiceBank.opponentCaptureLine(),
+                            pieceId = outcome.movedPieceId,
                         ),
                     )
                 }
                 current.turn == Player.RED && outcome.crowned -> {
-                    emitRivalVoice(RivalVoiceCue(RivalSpeaker.PLAYER, RivalVoiceBank.playerCrownLine(), combo = 2))
+                    emitRivalVoice(
+                        RivalVoiceCue(
+                            speaker = RivalSpeaker.PLAYER,
+                            text = RivalVoiceBank.playerCrownLine(),
+                            combo = 2,
+                            pieceId = outcome.movedPieceId,
+                        ),
+                    )
                 }
                 current.turn == Player.DARK && outcome.crowned -> {
-                    emitRivalVoice(RivalVoiceCue(RivalSpeaker.OPPONENT, RivalVoiceBank.opponentCrownLine()))
+                    emitRivalVoice(
+                        RivalVoiceCue(
+                            speaker = RivalSpeaker.OPPONENT,
+                            text = RivalVoiceBank.opponentCrownLine(),
+                            pieceId = outcome.movedPieceId,
+                        ),
+                    )
                 }
             }
         }
@@ -1282,11 +1297,15 @@ class RogueCheckersViewModel(
 
         _hapticCue.tryEmit(if (playerWon) HapticCue.WIN else HapticCue.LOSE)
         if (isYandereThemeActive() && !isDraw) {
+            val winnerOwner = if (playerWon) Player.RED else Player.DARK
+            val speakerPieceId = state.board.firstOrNull { it.owner == winnerOwner && it.isKing }?.id
+                ?: state.board.firstOrNull { it.owner == winnerOwner }?.id
             emitRivalVoice(
                 RivalVoiceCue(
                     speaker = if (playerWon) RivalSpeaker.PLAYER else RivalSpeaker.OPPONENT,
                     text = if (playerWon) RivalVoiceBank.winLine() else RivalVoiceBank.loseLine(),
                     combo = if (playerWon) 6 else 0,
+                    pieceId = speakerPieceId,
                 ),
             )
         }

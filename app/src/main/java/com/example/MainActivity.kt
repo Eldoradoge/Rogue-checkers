@@ -216,7 +216,7 @@ private fun OfflineGameShell(
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
     val soundEnabled by vm.soundEnabled.collectAsStateWithLifecycle()
     val musicEnabled by vm.musicEnabled.collectAsStateWithLifecycle()
-    val activeSpeechBubble by vm.activeSpeechBubble.collectAsStateWithLifecycle()
+    val activeTalkingCue by vm.activeTalkingCue.collectAsStateWithLifecycle()
     val isDeletingAccount by vm.isDeletingAccount.collectAsStateWithLifecycle()
 
     LaunchedEffect(soundEnabled) {
@@ -304,7 +304,7 @@ private fun OfflineGameShell(
                 onToggleMusic = onToggleMusic,
                 onProceedUpgradeDraft = vm::proceedToUpgradeDraft,
                 onReturnHome = { vm.navigateTo(AppScreen.HOME) },
-                activeSpeechBubble = activeSpeechBubble,
+                activeTalkingCue = activeTalkingCue,
             )
             SnackbarHost(
                 hostState = snackbarHostState,

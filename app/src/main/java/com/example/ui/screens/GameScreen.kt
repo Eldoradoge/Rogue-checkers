@@ -102,7 +102,7 @@ fun GameScreen(
     comboSkin: ComboSkin = ComboSkinCatalog.comboSkins.first(),
     musicEnabled: Boolean = true,
     onToggleMusic: () -> Unit = {},
-    activeSpeechBubble: com.example.audio.RivalVoiceCue? = null,
+    activeTalkingCue: com.example.audio.RivalVoiceCue? = null,
 ) {
     BackHandler { onBack() }
 
@@ -240,8 +240,6 @@ fun GameScreen(
                 subtitle = if (state.mode == GameMode.ROGUELIKE) CheckersEngine.getFloorAffixSummary(state.floor) else null,
             )
 
-            com.example.ui.components.RivalSpeechBubbleRow(cue = activeSpeechBubble)
-
             // Showpiece Animated Checkers Board (anchored — never pushed by notifications)
             CheckersBoardView(
                 board = state.board,
@@ -258,6 +256,7 @@ fun GameScreen(
                 comboPulseKey = state.comboPulseCounter,
                 lastComboBonusScore = state.lastComboBonusScore,
                 lastComboBonusCoins = state.lastComboBonusCoins,
+                talkingCue = activeTalkingCue,
                 onSquareTap = onSquareTap,
                 onPieceDragStart = onPieceDragStart,
                 onPieceDrop = onPieceDrop,

@@ -41,7 +41,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +52,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.audio.RivalSpeaker
+import com.example.audio.RivalVoiceCue
 import com.example.game.BoardEffect
 import com.example.game.BoardSkin
 import com.example.game.CheckerMove
@@ -62,7 +66,10 @@ import com.example.game.PieceSkin
 import com.example.game.Player
 import com.example.game.SquarePos
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.launch
@@ -90,6 +97,7 @@ fun CheckersBoardView(
     comboPulseKey: Int = 0,
     lastComboBonusScore: Int = 0,
     lastComboBonusCoins: Int = 0,
+    talkingCue: RivalVoiceCue? = null,
     onSquareTap: (row: Int, col: Int) -> Unit,
     onPieceDragStart: (pieceId: Int) -> Unit = {},
     onPieceDrop: (pieceId: Int, toRow: Int, toCol: Int) -> Unit = { _, _, _ -> },
@@ -120,6 +128,20 @@ fun CheckersBoardView(
             flashColor = latestBigEffect.color
             flashAlpha.snapTo(0.28f)
             flashAlpha.animateTo(0f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+        }
+    }
+
+    // Rhythmic pulse + live heart fountain timeline whenever a Yandere Heart piece speaks
+    val talkProgress = remember { Animatable(0f) }
+    LaunchedEffect(talkingCue?.id) {
+        if (talkingCue != null) {
+            talkProgress.snapTo(0f)
+            talkProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 2200, easing = LinearEasing),
+            )
+        } else {
+            talkProgress.snapTo(0f)
         }
     }
 
@@ -482,6 +504,30 @@ fun CheckersBoardView(
                     val isSelected = piece.id == selectedPieceId && !isBeingDragged
                     val isForcedCapture = piece.id in captureOrigins
                     val isSelectable = piece.id in selectableIds
+                    val activeCue = talkingCue
+                    val talkP = talkProgress.value
+                    val talkingOwner = activeCue?.let {
+                        if (it.speaker == RivalSpeaker.PLAYER) Player.RED else Player.DARK
+                    }
+                    val isTalkingPiece = activeCue != null &&
+                        talkP < 0.995f &&
+                        !isBeingDragged &&
+                        if (activeCue.pieceId != null) {
+                            piece.id == activeCue.pieceId
+                        } else {
+                            piece.owner == talkingOwner
+                        }
+                    val talkEnvelope = if (isTalkingPiece) {
+                        ((talkP / 0.06f).coerceIn(0f, 1f) * ((1f - talkP) / 0.22f).coerceIn(0f, 1f))
+                    } else {
+                        0f
+                    }
+                    val talkBeat = if (isTalkingPiece) {
+                        abs(sin(talkP * 6.5 * PI)).toFloat().pow(0.7f)
+                    } else {
+                        0f
+                    }
+                    val talkScaleBoost = 0.17f * talkEnvelope * talkBeat
                     val scale by animateFloatAsState(
                         targetValue = if (isSelected) 1.14f else 1.0f,
                         animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f),
@@ -498,8 +544,9 @@ fun CheckersBoardView(
                             }
                             .size(pieceCellDp)
                             .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
+                                val effectiveScale = scale + talkScaleBoost
+                                scaleX = effectiveScale
+                                scaleY = effectiveScale
                                 alpha = if (isBeingDragged) 0.28f else 1f
                             },
                     ) {
@@ -538,6 +585,44 @@ fun CheckersBoardView(
                             )
                         }
 
+                        if (isTalkingPiece && activeCue != null) {
+                            val primary = if (activeCue.speaker == RivalSpeaker.PLAYER) {
+                                Color(0xFFFF2E93)
+                            } else {
+                                Color(0xFFC259FF)
+                            }
+                            val accent = if (activeCue.speaker == RivalSpeaker.PLAYER) {
+                                Color(0xFFFF85C2)
+                            } else {
+                                Color(0xFFFF4DA6)
+                            }
+                            // Pulsing radial aura behind the speaking piece
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        accent.copy(alpha = (0.35f + 0.45f * talkBeat) * talkEnvelope),
+                                        primary.copy(alpha = 0.24f * talkEnvelope),
+                                        Color.Transparent,
+                                    ),
+                                    center = center,
+                                    radius = radius * (1.42f + 0.28f * talkBeat),
+                                ),
+                                radius = radius * (1.42f + 0.28f * talkBeat),
+                                center = center,
+                            )
+                            // Two staggered expanding heartbeat pulse rings
+                            for (ringIdx in 0..1) {
+                                val ringPhase = (talkP * 3.2f + ringIdx * 0.5f) % 1f
+                                val ringAlpha = (1f - ringPhase).pow(1.4f) * talkEnvelope * 0.92f
+                                drawCircle(
+                                    color = (if (ringIdx == 0) primary else accent).copy(alpha = ringAlpha),
+                                    radius = radius * (1.02f + ringPhase * 0.96f),
+                                    center = center,
+                                    style = Stroke(width = size.minDimension * (0.068f * (1f - ringPhase * 0.45f))),
+                                )
+                            }
+                        }
+
                         if (combo > 0) {
                             drawComboPieceReaction(
                                 center = center,
@@ -556,6 +641,28 @@ fun CheckersBoardView(
                             pieceSkin = pieceSkin,
                             animPhase = ambientPhase,
                         )
+
+                        // Crisp flash sheen over the speaking piece on every voice beat
+                        if (isTalkingPiece && activeCue != null) {
+                            val flashTint = if (activeCue.speaker == RivalSpeaker.PLAYER) {
+                                Color(0xFFFFE6F5)
+                            } else {
+                                Color(0xFFF3D4FF)
+                            }
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        flashTint.copy(alpha = 0.52f * talkBeat * talkEnvelope),
+                                        flashTint.copy(alpha = 0.14f * talkBeat * talkEnvelope),
+                                        Color.Transparent,
+                                    ),
+                                    center = center,
+                                    radius = radius * 1.05f,
+                                ),
+                                radius = radius * 1.05f,
+                                center = center,
+                            )
+                        }
                     }
                 }
             }
@@ -659,7 +766,175 @@ fun CheckersBoardView(
                 modifier = Modifier.matchParentSize(),
             )
         }
+
+        // Layer 9: Unclipped live hearts spewing out of the talking Yandere Heart piece
+        val activeTalkCue = talkingCue
+        val activeTalkProgress = talkProgress.value
+        if (activeTalkCue != null && activeTalkProgress < 0.995f) {
+            val targetOwner = if (activeTalkCue.speaker == RivalSpeaker.PLAYER) Player.RED else Player.DARK
+            val heartAnchors = remember(activeTalkCue.id, board) {
+                val exact = activeTalkCue.pieceId?.let { id -> board.firstOrNull { it.id == id } }
+                if (exact != null) {
+                    listOf(exact)
+                } else {
+                    // For unlock/general cues with no single pieceId, highlight up to 3 kings/front pieces
+                    board.filter { it.owner == targetOwner }
+                        .sortedByDescending { (if (it.isKing) 100 else 0) + (if (targetOwner == Player.RED) (7 - it.row) else it.row) }
+                        .take(3)
+                }
+            }
+            if (heartAnchors.isNotEmpty()) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val frameInset = 10.dp.toPx()
+                    val boardSide = (size.width - frameInset * 2f).coerceAtLeast(1f)
+                    val cell = boardSide / CheckersEngine.BOARD_SIZE
+                    val heartCount = if (heartAnchors.size == 1) 20 else 9
+                    for (anchor in heartAnchors) {
+                        val origin = Offset(
+                            x = frameInset + (anchor.col + 0.5f) * cell,
+                            y = frameInset + (anchor.row + 0.5f) * cell,
+                        )
+                        drawTalkingHeartFountain(
+                            origin = origin,
+                            cellPx = cell,
+                            progress = activeTalkProgress,
+                            speaker = activeTalkCue.speaker,
+                            seed = (activeTalkCue.id xor (anchor.id.toLong() * 2654435761L)).toInt(),
+                            heartCount = heartCount,
+                        )
+                    }
+                }
+            }
+        }
     }
+}
+
+private fun DrawScope.drawTalkingHeartFountain(
+    origin: Offset,
+    cellPx: Float,
+    progress: Float,
+    speaker: RivalSpeaker,
+    seed: Int,
+    heartCount: Int,
+) {
+    val palette = if (speaker == RivalSpeaker.PLAYER) {
+        listOf(Color(0xFFFF2E93), Color(0xFFFF85C2), Color(0xFFFFE6F5))
+    } else {
+        listOf(Color(0xFFC259FF), Color(0xFFFF4DA6), Color(0xFFF1CCFF))
+    }
+
+    for (i in 0 until heartCount) {
+        val hash = ((seed * 31 + i * 1103515245 + 12345) ushr 16) and 0x7FFF
+        val randA = (hash % 1000) / 1000f
+        val hashB = ((hash * 7 + i * 97 + 53) and 0x7FFF)
+        val randB = (hashB % 1000) / 1000f
+        val hashC = ((hashB * 13 + i * 41 + 19) and 0x7FFF)
+        val randC = (hashC % 1000) / 1000f
+
+        val birth = (i.toFloat() / heartCount.toFloat()) * 0.56f
+        val lifeDuration = 0.42f + randA * 0.14f
+        val rawLife = (progress - birth) / lifeDuration
+        if (rawLife <= 0f || rawLife >= 1f) continue
+
+        val easeOut = 1f - (1f - rawLife) * (1f - rawLife)
+        // Fan upward/outward centered straight up (-PI/2) so hearts visibly spew out of the piece
+        val spreadAngle = -PI.toFloat() / 2f + (randB - 0.5f) * 2.15f
+        val maxDist = cellPx * (1.25f + randC * 1.55f)
+        val dist = easeOut * maxDist
+        val sway = sin(rawLife * (4.2f + randA * 2.8f) * PI.toFloat() + randB * 6.28f) * cellPx * 0.18f * rawLife
+
+        val pos = Offset(
+            x = origin.x + cos(spreadAngle) * dist + sway,
+            y = origin.y + sin(spreadAngle) * dist - cellPx * 0.25f * rawLife * rawLife,
+        )
+
+        val popIn = when {
+            rawLife < 0.14f -> (rawLife / 0.14f) * 1.18f
+            rawLife < 0.24f -> 1.18f - ((rawLife - 0.14f) / 0.10f) * 0.18f
+            else -> 1f
+        }
+        val fadeOut = ((1f - rawLife) / 0.30f).coerceIn(0f, 1f)
+        val scale = popIn * (0.65f + 0.35f * fadeOut)
+        val heartRadius = cellPx * (0.14f + randA * 0.10f) * scale
+        if (heartRadius < 1f) continue
+
+        val mainColor = palette[i % palette.size]
+        val rimColor = palette[(i + 1) % palette.size]
+        val tiltDeg = (randB - 0.5f) * 32f + sin(rawLife * 6.5f + i) * 14f
+
+        // Soft glowing aura behind each flying heart
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(mainColor.copy(alpha = 0.48f * fadeOut), Color.Transparent),
+                center = pos,
+                radius = heartRadius * 2.2f,
+            ),
+            radius = heartRadius * 2.2f,
+            center = pos,
+        )
+
+        rotate(degrees = tiltDeg, pivot = pos) {
+            drawGlossyHeart(
+                center = pos,
+                radius = heartRadius,
+                fillColor = mainColor.copy(alpha = 0.94f * fadeOut),
+                rimColor = rimColor.copy(alpha = 0.96f * fadeOut),
+                highlightAlpha = 0.85f * fadeOut,
+            )
+        }
+
+        // Occasional fluttering anime sparkle next to every third heart
+        if (i % 3 == 0) {
+            val sparklePos = Offset(
+                x = pos.x + heartRadius * 1.2f * (if (i % 2 == 0) 1f else -1f),
+                y = pos.y - heartRadius * 0.85f,
+            )
+            drawSparkleStar(
+                center = sparklePos,
+                size = heartRadius * 0.46f,
+                color = Color.White.copy(alpha = 0.88f * fadeOut),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawGlossyHeart(
+    center: Offset,
+    radius: Float,
+    fillColor: Color,
+    rimColor: Color,
+    highlightAlpha: Float,
+) {
+    val w = radius * 1.18f
+    val h = radius * 1.12f
+    val path = Path().apply {
+        moveTo(center.x, center.y + h * 0.88f)
+        cubicTo(
+            center.x - w * 1.32f,
+            center.y + h * 0.14f,
+            center.x - w * 1.18f,
+            center.y - h * 0.96f,
+            center.x,
+            center.y - h * 0.28f,
+        )
+        cubicTo(
+            center.x + w * 1.18f,
+            center.y - h * 0.96f,
+            center.x + w * 1.32f,
+            center.y + h * 0.14f,
+            center.x,
+            center.y + h * 0.88f,
+        )
+        close()
+    }
+    drawPath(path, color = fillColor)
+    drawPath(path, color = rimColor, style = Stroke(width = (radius * 0.14f).coerceAtLeast(1f)))
+    // Specular bubble sheen dot on the upper-left lobe
+    drawCircle(
+        color = Color.White.copy(alpha = highlightAlpha),
+        radius = radius * 0.22f,
+        center = Offset(center.x - radius * 0.36f, center.y - radius * 0.22f),
+    )
 }
 
 private fun squareAt(position: Offset, cellPx: Float): SquarePos? {
