@@ -684,7 +684,7 @@ private fun OutcomeDialog(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.testTag("outcome_home_button"),
             ) {
-                Text("Sanctum")
+                Text("Play")
             }
         },
     )

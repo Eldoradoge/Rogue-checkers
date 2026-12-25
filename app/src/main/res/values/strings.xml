@@ -1,9 +1,9 @@
 <resources>
     <string name="app_name">Rogue Checkers</string>
     <string name="tagline">Bind Curses. Claim the Crypt.</string>
-    <string name="nav_play">Sanctum</string>
-    <string name="nav_skins">Reliquary</string>
-    <string name="nav_leaderboard">Chronicle</string>
+    <string name="nav_play">Play</string>
+    <string name="nav_skins">Unlocks</string>
+    <string name="nav_leaderboard">Records</string>
     <string name="mode_roguelike">Crypt Run</string>
     <string name="mode_vs_ai">Trial vs Computer</string>
     <string name="mode_pvp">Duel (2P)</string>

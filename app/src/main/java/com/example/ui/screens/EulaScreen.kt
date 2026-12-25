@@ -261,7 +261,7 @@ fun EulaScreen(
                     accent = BloodRose,
                     title = "5. Data Retention & Reset",
                     items = listOf(
-                        "In-App Reset: Use Sanctum → Reset Progress to permanently clear your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device.",
+                        "In-App Reset: Use Account → Reset Local Progress to permanently clear your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device.",
                         "Device Storage: You may also clear all app data or uninstall the app at any time via Android Settings to erase every local file, including the EULA acceptance record and audio cache.",
                         "Eligibility: Intended for general audiences (PG-13 / 13+ or with parental/guardian consent where required by local law).",
                     ),

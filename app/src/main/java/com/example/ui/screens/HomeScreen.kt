@@ -29,8 +29,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
@@ -146,6 +144,16 @@ fun HomeScreen(
             onToggleHaptics = onToggleHaptics,
             onExportBackup = onExportBackup,
             onImportBackup = onImportBackup,
+            unlockedAchievementsCount = unlockedAchievementsCount,
+            totalAchievementsCount = totalAchievementsCount,
+            onOpenAchievements = {
+                showAccountSheet = false
+                onOpenAchievements()
+            },
+            onOpenGrimoire = {
+                showAccountSheet = false
+                onOpenGrimoire()
+            },
             onOpenEula = {
                 showAccountSheet = false
                 onOpenEula()
@@ -564,16 +572,6 @@ fun HomeScreen(
                 }
             }
 
-            // Sleek Stat Trio
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                StatTile("BEST SCORE", profile.bestRogueScore.toString(), BrassGoldBright, Modifier.weight(1f))
-                StatTile("VICTORIES", profile.totalWins.toString(), EmeraldRelic, Modifier.weight(1f))
-                StatTile("TRIALS", profile.totalGames.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-            }
-
             // Unified Classic Play Card (replaces two bulky stacked cards)
             GothicFrameCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -785,39 +783,6 @@ fun HomeScreen(
                 }
             }
 
-            // Focused Quick Links (Reliquary & Chronicle live in bottom nav bar; settings live in Account button)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onOpenGrimoire,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("open_grimoire_button"),
-                ) {
-                    Icon(Icons.Filled.MenuBook, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Grimoire", color = BrassGoldBright, maxLines = 1)
-                }
-                OutlinedButton(
-                    onClick = onOpenAchievements,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("open_achievements_button"),
-                ) {
-                    Icon(Icons.Filled.MilitaryTech, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Trophies ($unlockedAchievementsCount/$totalAchievementsCount)", color = BrassGoldBright, maxLines = 1)
-                }
-            }
-
             Spacer(Modifier.height(4.dp))
         }
     }
@@ -866,41 +831,6 @@ private fun ClassicSegmentButton(
                         .background(EmeraldRelic, CircleShape),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun StatTile(
-    label: String,
-    value: String,
-    valueColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.22f)),
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = valueColor,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }

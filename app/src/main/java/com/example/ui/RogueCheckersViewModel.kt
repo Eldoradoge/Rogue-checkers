@@ -448,7 +448,7 @@ class RogueCheckersViewModel(
     fun updateDisplayName(name: String) {
         viewModelScope.launch {
             repository.updateDisplayName(name)
-                .onSuccess { _toastMessage.tryEmit("Title sealed in the Chronicle") }
+                .onSuccess { _toastMessage.tryEmit("Name saved to Records") }
                 .onFailure { _toastMessage.tryEmit(it.message ?: "Could not update name") }
         }
     }
@@ -1479,7 +1479,7 @@ class RogueCheckersViewModel(
             _toastMessage.tryEmit("Achievement: ${d.title}!$rewardNote")
         } else if (defs.size > 1) {
             val hasSecret = defs.any { it.isSecretReward }
-            val rewardNote = if (hasSecret) " Check Reliquary for secret animated skin(s)!" else ""
+            val rewardNote = if (hasSecret) " Check Unlocks for secret animated skin(s)!" else ""
             _toastMessage.tryEmit("Unlocked ${defs.size} achievements!$rewardNote")
         }
         return defs

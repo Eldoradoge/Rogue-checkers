@@ -450,9 +450,9 @@ private fun OfflineGameShell(
         val useNavRail = maxWidth >= 600.dp
 
         val navItems = listOf(
-            Triple(AppScreen.HOME, "Sanctum", Icons.Filled.SportsEsports to Icons.Outlined.SportsEsports),
-            Triple(AppScreen.SKINS, "Reliquary", Icons.Filled.Palette to Icons.Outlined.Palette),
-            Triple(AppScreen.LEADERBOARD, "Chronicle", Icons.Filled.EmojiEvents to Icons.Outlined.EmojiEvents),
+            Triple(AppScreen.HOME, "Play", Icons.Filled.SportsEsports to Icons.Outlined.SportsEsports),
+            Triple(AppScreen.SKINS, "Unlocks", Icons.Filled.Palette to Icons.Outlined.Palette),
+            Triple(AppScreen.LEADERBOARD, "Records", Icons.Filled.EmojiEvents to Icons.Outlined.EmojiEvents),
         )
 
         Scaffold(

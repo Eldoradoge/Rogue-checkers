@@ -71,7 +71,7 @@ fun LeaderboardScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text("CHRONICLE", style = MaterialTheme.typography.headlineLarge, color = BrassGoldBright)
+                Text("RECORDS", style = MaterialTheme.typography.headlineLarge, color = BrassGoldBright)
                 Text(
                     "Personal best records saved on this device.",
                     style = MaterialTheme.typography.bodyMedium,

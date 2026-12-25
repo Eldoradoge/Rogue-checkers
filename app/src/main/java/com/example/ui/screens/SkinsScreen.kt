@@ -211,7 +211,7 @@ fun SkinsScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "RELIQUARY",
+                        text = "UNLOCKS",
                         style = MaterialTheme.typography.headlineLarge,
                         color = BrassGoldBright,
                         maxLines = 1,

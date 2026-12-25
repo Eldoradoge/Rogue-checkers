@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -187,6 +189,10 @@ fun AccountMenuSheet(
     onToggleHaptics: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    unlockedAchievementsCount: Int = 0,
+    totalAchievementsCount: Int = 0,
+    onOpenAchievements: () -> Unit = {},
+    onOpenGrimoire: () -> Unit = {},
     onOpenEula: () -> Unit,
     onRequestResetProgress: () -> Unit,
 ) {
@@ -418,6 +424,28 @@ fun AccountMenuSheet(
                         }
                     }
                 }
+            }
+
+            // Guide & Achievements Card (moved off the main menu to keep Play clean)
+            SectionHeader("GUIDE & ACHIEVEMENTS")
+            SettingsCardContainer {
+                SettingActionRow(
+                    icon = Icons.Filled.MilitaryTech,
+                    title = "Achievements ($unlockedAchievementsCount/$totalAchievementsCount)",
+                    subtitle = "Milestones & secret unlocks",
+                    tint = BrassGoldBright,
+                    onClick = onOpenAchievements,
+                    testTag = "account_achievements_button",
+                )
+                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                SettingActionRow(
+                    icon = Icons.Filled.MenuBook,
+                    title = "Relic Guide",
+                    subtitle = "All roguelike perks & curses explained",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = onOpenGrimoire,
+                    testTag = "account_grimoire_button",
+                )
             }
 
             // Policy & Reset Card
