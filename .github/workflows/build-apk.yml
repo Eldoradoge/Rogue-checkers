@@ -87,16 +87,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "${KEYSTORE_B64:-}" ]; then
-            echo "::error::Missing required GitHub Actions Secret 'ANDROID_DEBUG_KEYSTORE_BASE64'."
-            echo "::error::To keep in-place Android updates working forever, add your base64-encoded debug.keystore as a repository secret: Settings -> Secrets and variables -> Actions -> New repository secret."
-            echo "::error::Never let CI silently generate a random keystore — Android rejects updates whenever the signing key changes."
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "Restoring signing keystore from GitHub Actions Secret 'ANDROID_DEBUG_KEYSTORE_BASE64'..."
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > debug.keystore
+          elif [ -s debug.keystore.base64 ]; then
+            echo "Secret 'ANDROID_DEBUG_KEYSTORE_BASE64' not set; restoring committed permanent 'debug.keystore.base64'..."
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          else
+            echo "::error::Neither GitHub Secret 'ANDROID_DEBUG_KEYSTORE_BASE64' nor repo file 'debug.keystore.base64' was found."
+            echo "::error::Refusing to generate a random keystore because Android rejects in-place updates whenever the signing key changes."
             exit 1
           fi
 
-          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > debug.keystore
           if [ ! -s debug.keystore ]; then
-            echo "::error::Decoded debug.keystore is empty. Verify ANDROID_DEBUG_KEYSTORE_BASE64 contains valid base64."
+            echo "::error::Decoded debug.keystore is empty. Verify ANDROID_DEBUG_KEYSTORE_BASE64 or debug.keystore.base64 contains valid base64."
             exit 1
           fi
 
