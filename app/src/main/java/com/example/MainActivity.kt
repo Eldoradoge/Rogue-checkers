@@ -487,6 +487,12 @@ private fun OfflineGameShell(
                                 if (soundEnabled) soundManager.previewCombo(bId, pId)
                             },
                             onPreviewRivalVoices = vm::previewRivalVoices,
+                            availableRivalVoices = { rivalVoiceManager.getInstalledVoiceOptions() },
+                            selectedPlayerVoiceName = { rivalVoiceManager.selectedPlayerVoiceName() },
+                            selectedOpponentVoiceName = { rivalVoiceManager.selectedOpponentVoiceName() },
+                            onSelectPlayerVoice = { rivalVoiceManager.setPlayerVoice(it) },
+                            onSelectOpponentVoice = { rivalVoiceManager.setOpponentVoice(it) },
+                            onOpenTtsSettings = { RivalVoiceManager.openAndroidTtsSettings(context) },
                             onPreviewMusic = { trackId ->
                                 previewingMusicId = trackId
                                 if (trackId != null && !musicEnabled) {

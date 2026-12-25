@@ -75,7 +75,9 @@ import com.example.ui.components.CoinPill
 import com.example.ui.components.ComboEffectShowcaseCard
 import com.example.ui.components.GothicDivider
 import com.example.ui.components.MusicAlbumCoverArtwork
+import com.example.audio.InstalledVoiceOption
 import com.example.ui.components.PiecePairShowcaseCard
+import com.example.ui.components.RivalVoiceSettingsDialog
 import com.example.ui.components.gothicCryptBackdrop
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
@@ -104,13 +106,33 @@ fun SkinsScreen(
     onPreviewSound: (boardSkinId: String, pieceSkinId: String) -> Unit,
     onPreviewMusic: (trackId: String?) -> Unit = {},
     onPreviewRivalVoices: () -> Unit = {},
+    availableRivalVoices: () -> List<InstalledVoiceOption> = { emptyList() },
+    selectedPlayerVoiceName: () -> String? = { null },
+    selectedOpponentVoiceName: () -> String? = { null },
+    onSelectPlayerVoice: (String) -> Unit = {},
+    onSelectOpponentVoice: (String) -> Unit = {},
+    onOpenTtsSettings: () -> Unit = {},
     onOpenAchievements: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedGenre by remember { mutableStateOf(StoreGenre.BOARDS) }
     var selectedTier by remember { mutableStateOf<SkinTier?>(null) }
     var comboPulseKey by remember { mutableIntStateOf(1) }
+    var showVoiceSettingsDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    if (showVoiceSettingsDialog) {
+        RivalVoiceSettingsDialog(
+            voices = availableRivalVoices(),
+            initialPlayerVoice = selectedPlayerVoiceName(),
+            initialOpponentVoice = selectedOpponentVoiceName(),
+            onSelectPlayerVoice = onSelectPlayerVoice,
+            onSelectOpponentVoice = onSelectOpponentVoice,
+            onPreview = onPreviewRivalVoices,
+            onOpenSystemTtsSettings = onOpenTtsSettings,
+            onDismiss = { showVoiceSettingsDialog = false },
+        )
+    }
 
     // Stop live music preview when leaving the store screen
     DisposableEffect(Unit) {
@@ -492,6 +514,7 @@ fun SkinsScreen(
                                 onAction = {
                                     if (masked) onOpenAchievements() else onSelectBoardSkin(skin)
                                 },
+                                onTuneVoices = if (!masked && skin.id == "yandere_heart") ({ showVoiceSettingsDialog = true }) else null,
                             )
                         }
 
@@ -527,6 +550,7 @@ fun SkinsScreen(
                                 onAction = {
                                     if (masked) onOpenAchievements() else onSelectPieceSkin(skin)
                                 },
+                                onTuneVoices = if (!masked && skin.id == "yandere_heart_pieces") ({ showVoiceSettingsDialog = true }) else null,
                             )
                         }
 
@@ -562,6 +586,7 @@ fun SkinsScreen(
                                 onAction = {
                                     if (masked) onOpenAchievements() else onSelectComboSkin(skin)
                                 },
+                                onTuneVoices = if (!masked && skin.id == "combo_yandere_heart") ({ showVoiceSettingsDialog = true }) else null,
                             )
                         }
 
@@ -630,6 +655,7 @@ private fun CarouselDetailCard(
     previewIcon: ImageVector,
     onPreview: () -> Unit,
     onAction: () -> Unit,
+    onTuneVoices: (() -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -784,6 +810,24 @@ private fun CarouselDetailCard(
                             Text("Unlock • $costCoins", fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+            }
+
+            if (onTuneVoices != null) {
+                OutlinedButton(
+                    onClick = onTuneVoices,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFF4DA6).copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("carousel_tune_voices_button"),
+                ) {
+                    Text(
+                        text = "Tune Rival Voices & HD Packs",
+                        color = Color(0xFFFFB5DE),
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }

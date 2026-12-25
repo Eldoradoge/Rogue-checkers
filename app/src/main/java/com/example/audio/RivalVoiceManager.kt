@@ -1,9 +1,19 @@
 package com.example.audio
 
 import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import androidx.core.content.edit
+import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 enum class RivalSpeaker {
@@ -19,50 +29,57 @@ data class RivalVoiceCue(
     val id: Long = System.nanoTime(),
 )
 
+data class InstalledVoiceOption(
+    val name: String,
+    val displayLabel: String,
+    val qualityLabel: String,
+)
+
 /**
- * Curated PG-13 comedy banter where the player's pieces and opponent's pieces
- * playfully argue over who gets the player's attention.
+ * Curated PG-13 anime-comedy rivalry banter where the player's pieces and
+ * opponent's pieces playfully fight over the player's attention.
+ * Written with lively punctuation and short beats for natural TTS intonation.
  */
 object RivalVoiceBank {
 
-    val unlockPlayerLine = "Oh! You found us! You're mine now!"
-    val unlockOpponentLine = "Hey! Excuse me, they belong with me!"
+    val unlockPlayerLine = "Oh! You found us! ... You're mine now!"
+    val unlockOpponentLine = "Wait a second! Excuse me, they belong with me!"
 
     private val playerCaptureLines = listOf(
-        "Take that!",
-        "They're mine!",
-        "Hands off my player!",
+        "Hey! Take that!",
+        "Mine! Back off!",
+        "Hands off... my player!",
         "Stay away from them!",
-        "My turn, back off!",
-        "I'm not sharing!",
+        "Gotcha! My turn now!",
+        "Nuh-uh, I'm not sharing!",
     )
 
     private val playerComboLines = listOf(
-        "Look at me, only me!",
-        "Take that! And that!",
-        "Nobody else gets you!",
+        "Look at me! Only me!",
+        "Take that... and that!",
+        "Nobody else gets a turn!",
         "Stop trying to steal them!",
     )
 
     private val playerHighComboLines = listOf(
-        "Mine! All mine! Forever!",
+        "All mine! Every single move!",
         "See how hard I'm fighting for you?",
-        "Just you and me, nobody else!",
+        "Just you and me... nobody else!",
     )
 
     private val opponentCaptureLines = listOf(
-        "Nice try! Mine now!",
-        "Back off, they're with me!",
-        "You can't have them!",
-        "Hmph, too slow!",
+        "Hmph! Nice try... mine now!",
+        "Back off! They're with me!",
+        "Oh please, you can't have them!",
+        "Too slow! Gotcha!",
         "Stop hogging their attention!",
-        "Oops, I took that!",
+        "Oops... I took that one!",
     )
 
     private val opponentRetortLines = listOf(
         "Hey! That wasn't fair!",
         "Don't celebrate yet!",
-        "They were looking at me!",
+        "They were totally looking at me!",
     )
 
     fun playerCaptureLine(combo: Int): String = when {
@@ -75,47 +92,146 @@ object RivalVoiceBank {
 
     fun opponentRetort(): String = opponentRetortLines.random(Random)
 
-    fun playerCrownLine(): String = "Crown me! They picked me!"
+    fun playerCrownLine(): String = "Crown me! ... They picked me!"
 
-    fun opponentCrownLine(): String = "Watch out, I'm winning them over!"
+    fun opponentCrownLine(): String = "Watch out... I'm winning them over!"
 
-    fun winLine(): String = "We win! They chose me!"
+    fun winLine(): String = "Yay, we win! ... They chose me!"
 
     fun loseLine(): String = "Ha! Told you they liked me better!"
 
     fun storePreviewLines(): Pair<RivalVoiceCue, RivalVoiceCue> =
         RivalVoiceCue(RivalSpeaker.PLAYER, "They're mine! Stop staring!", queueAfterCurrent = false) to
-            RivalVoiceCue(RivalSpeaker.OPPONENT, "In your dreams! Take that!", queueAfterCurrent = true)
+            RivalVoiceCue(RivalSpeaker.OPPONENT, "In your dreams! ... Take that!", queueAfterCurrent = true)
 }
 
 /**
- * Offline on-device TextToSpeech manager supplying two distinct female rivalry voices
- * (Player pieces vs Opponent pieces) with zero network access or API keys.
+ * Offline on-device TextToSpeech manager supplying two expressive, distinct
+ * female rivalry voices (Player pieces vs Opponent pieces) with:
+ *  - Highest-quality local voice ranking (prefers Google Neural/High voices)
+ *  - Distinct accent/timbre pairing inside natural human pitch sweet spots
+ *  - Warm studio DSP polish + booth reflection + anime sparkle/pluck chimes
+ *  - On-disk polished WAV cache for snappy zero-latency replays
  */
 class RivalVoiceManager(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val cacheDir = File(appContext.cacheDir, "rival_voices_v2").apply { mkdirs() }
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private var tts: TextToSpeech? = null
     private var isReady = false
     private var released = false
     private var enabled = true
+    private var usingDistinctVoices = false
 
     private var playerVoice: Voice? = null
     private var opponentVoice: Voice? = null
+    private var rankedVoices: List<Voice> = emptyList()
+
     private val pendingCues = mutableListOf<RivalVoiceCue>()
+    private val activePlaybackQueue = ArrayDeque<File>()
+    private val pendingSynthCues = ConcurrentHashMap<String, SynthRequest>()
+    private var currentPlayer: MediaPlayer? = null
+    private val generation = AtomicLong(0L)
+
+    private data class SynthRequest(
+        val cue: RivalVoiceCue,
+        val rawFile: File,
+        val polishedFile: File,
+        val gen: Long,
+        val fallbackOnError: Boolean,
+    )
 
     init {
+        initEngine(preferGoogle = true)
+    }
+
+    private fun initEngine(preferGoogle: Boolean) {
         runCatching {
-            tts = TextToSpeech(context.applicationContext) { status ->
-                if (released) return@TextToSpeech
+            val listener = TextToSpeech.OnInitListener { status ->
+                if (released) return@OnInitListener
                 if (status == TextToSpeech.SUCCESS) {
-                    val engine = tts ?: return@TextToSpeech
-                    runCatching {
-                        engine.language = Locale.US
-                        pickTwoDistinctVoices(engine)
-                    }
+                    val engine = tts ?: return@OnInitListener
+                    configureEngine(engine)
                     isReady = true
                     flushPending()
+                } else if (preferGoogle) {
+                    // Retry cleanly with the device default TTS engine if Google TTS isn't installed
+                    runCatching { tts?.shutdown() }
+                    tts = null
+                    initEngine(preferGoogle = false)
                 }
+            }
+            tts = if (preferGoogle) {
+                TextToSpeech(appContext, listener, GOOGLE_TTS_PACKAGE)
+            } else {
+                TextToSpeech(appContext, listener)
+            }
+        }
+    }
+
+    private fun configureEngine(engine: TextToSpeech) {
+        runCatching {
+            engine.language = Locale.US
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+
+                override fun onDone(utteranceId: String?) {
+                    val id = utteranceId ?: return
+                    val req = pendingSynthCues.remove(id) ?: return
+                    if (released || !enabled || req.gen != generation.get()) {
+                        req.rawFile.delete()
+                        return
+                    }
+                    // Polish raw TTS WAV off the main thread so gameplay stays silky 60fps
+                    Thread {
+                        val polishedOk = VocalPolishProcessor.polishWavInPlace(
+                            rawFile = req.rawFile,
+                            outFile = req.polishedFile,
+                            speaker = req.cue.speaker,
+                            combo = req.cue.combo,
+                            includeSting = true,
+                        )
+                        req.rawFile.delete()
+                        mainHandler.post {
+                            if (released || !enabled || req.gen != generation.get()) return@post
+                            if (polishedOk && req.polishedFile.exists()) {
+                                enqueueAndPlayFile(req.polishedFile, req.cue.queueAfterCurrent)
+                            } else if (req.fallbackOnError) {
+                                speakDirectFallback(req.cue)
+                            }
+                        }
+                    }.start()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    handleSynthError(utteranceId)
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    handleSynthError(utteranceId)
+                }
+            })
+            pickTwoDistinctVoices(engine)
+        }
+    }
+
+    private fun handleSynthError(utteranceId: String?) {
+        val id = utteranceId ?: return
+        val req = pendingSynthCues.remove(id) ?: return
+        req.rawFile.delete()
+        mainHandler.post {
+            if (!released && enabled && req.gen == generation.get() && req.fallbackOnError) {
+                speakDirectFallback(req.cue)
             }
         }
     }
@@ -123,8 +239,7 @@ class RivalVoiceManager(context: Context) {
     fun setEnabled(enabled: Boolean) {
         this.enabled = enabled
         if (!enabled) {
-            runCatching { tts?.stop() }
-            pendingCues.clear()
+            stopAll()
         }
     }
 
@@ -135,65 +250,297 @@ class RivalVoiceManager(context: Context) {
             if (pendingCues.size < 4) pendingCues += cue
             return
         }
-        speakInternal(cue)
+        dispatchCue(cue)
+    }
+
+    fun getInstalledVoiceOptions(): List<InstalledVoiceOption> = rankedVoices.map { v ->
+        val localeTag = listOfNotNull(
+            v.locale.displayCountry.takeIf { it.isNotBlank() },
+        ).firstOrNull() ?: v.locale.language.uppercase(Locale.ROOT)
+        val prettyQuality = when {
+            v.quality >= Voice.QUALITY_VERY_HIGH -> "HD Neural"
+            v.quality >= Voice.QUALITY_HIGH -> "High"
+            v.quality >= Voice.QUALITY_NORMAL -> "Standard"
+            else -> "Basic"
+        }
+        val shortName = v.name
+            .substringAfterLast('-')
+            .replace('_', ' ')
+            .uppercase(Locale.ROOT)
+            .take(8)
+        InstalledVoiceOption(
+            name = v.name,
+            displayLabel = "$localeTag • $shortName",
+            qualityLabel = prettyQuality,
+        )
+    }
+
+    fun selectedPlayerVoiceName(): String? = playerVoice?.name
+    fun selectedOpponentVoiceName(): String? = opponentVoice?.name
+
+    fun setPlayerVoice(name: String) {
+        val match = rankedVoices.firstOrNull { it.name == name } ?: return
+        playerVoice = match
+        usingDistinctVoices = playerVoice?.name != opponentVoice?.name
+        prefs.edit { putString(KEY_PLAYER_VOICE, name) }
+        clearCachedWavs()
+    }
+
+    fun setOpponentVoice(name: String) {
+        val match = rankedVoices.firstOrNull { it.name == name } ?: return
+        opponentVoice = match
+        usingDistinctVoices = playerVoice?.name != opponentVoice?.name
+        prefs.edit { putString(KEY_OPPONENT_VOICE, name) }
+        clearCachedWavs()
+    }
+
+    private fun clearCachedWavs() {
+        runCatching {
+            cacheDir.listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    private fun stopAll() {
+        generation.incrementAndGet()
+        pendingCues.clear()
+        pendingSynthCues.clear()
+        activePlaybackQueue.clear()
+        runCatching { tts?.stop() }
+        releaseMediaPlayer()
     }
 
     private fun flushPending() {
         val copy = pendingCues.toList()
         pendingCues.clear()
         if (!enabled) return
-        copy.forEach(::speakInternal)
+        copy.forEach(::dispatchCue)
     }
 
-    private fun speakInternal(cue: RivalVoiceCue) {
+    private fun dispatchCue(cue: RivalVoiceCue) {
+        val engine = tts ?: return
+        val activeGen = if (cue.queueAfterCurrent) {
+            generation.get()
+        } else {
+            val nextGen = generation.incrementAndGet()
+            activePlaybackQueue.clear()
+            pendingSynthCues.clear()
+            runCatching { engine.stop() }
+            releaseMediaPlayer()
+            nextGen
+        }
+
+        val voice = if (cue.speaker == RivalSpeaker.PLAYER) playerVoice else opponentVoice
+        val comboBucket = when {
+            cue.combo >= 5 -> 2
+            cue.combo >= 2 -> 1
+            else -> 0
+        }
+        val cacheKey = "${cue.speaker.name}_${voice?.name ?: "def"}_c${comboBucket}_${cue.text.hashCode()}"
+        val polishedFile = File(cacheDir, "$cacheKey.wav")
+
+        if (polishedFile.exists() && polishedFile.length() > 128L) {
+            enqueueAndPlayFile(polishedFile, cue.queueAfterCurrent)
+            return
+        }
+
+        val rawFile = File(cacheDir, "${cacheKey}_raw_${cue.id}.wav")
+        val utteranceId = "synth_${cue.id}"
+
+        runCatching {
+            applyNaturalProsody(engine, cue.speaker, cue.combo, voice)
+            val request = SynthRequest(
+                cue = cue,
+                rawFile = rawFile,
+                polishedFile = polishedFile,
+                gen = activeGen,
+                fallbackOnError = true,
+            )
+            pendingSynthCues[utteranceId] = request
+            val cleanText = cue.text.replace("...", ",")
+            val res = engine.synthesizeToFile(cleanText, null, rawFile, utteranceId)
+            if (res != TextToSpeech.SUCCESS) {
+                pendingSynthCues.remove(utteranceId)
+                rawFile.delete()
+                speakDirectFallback(cue)
+            }
+        }.onFailure {
+            pendingSynthCues.remove(utteranceId)
+            rawFile.delete()
+            speakDirectFallback(cue)
+        }
+    }
+
+    private fun applyNaturalProsody(
+        engine: TextToSpeech,
+        speaker: RivalSpeaker,
+        combo: Int,
+        voice: Voice?,
+    ) {
+        if (voice != null) {
+            engine.voice = voice
+        }
+        val comboLift = (combo.coerceIn(0, 8) * 0.008f)
+        when (speaker) {
+            RivalSpeaker.PLAYER -> {
+                // Keep shifts subtle so Google Neural / system voices stay warm & human, never chipmunk-robotic
+                val basePitch = if (usingDistinctVoices) 1.07f else 1.13f
+                engine.setPitch(basePitch + comboLift)
+                engine.setSpeechRate(1.04f + comboLift * 0.6f)
+            }
+            RivalSpeaker.OPPONENT -> {
+                val basePitch = if (usingDistinctVoices) 0.96f else 0.93f
+                engine.setPitch(basePitch)
+                engine.setSpeechRate(0.98f)
+            }
+        }
+    }
+
+    private fun speakDirectFallback(cue: RivalVoiceCue) {
         val engine = tts ?: return
         runCatching {
-            when (cue.speaker) {
-                RivalSpeaker.PLAYER -> {
-                    playerVoice?.let { engine.voice = it }
-                    val comboBoost = (cue.combo.coerceIn(0, 8) * 0.02f)
-                    engine.setPitch(1.28f + comboBoost)
-                    engine.setSpeechRate(1.08f + comboBoost * 0.5f)
-                }
-                RivalSpeaker.OPPONENT -> {
-                    opponentVoice?.let { engine.voice = it }
-                    engine.setPitch(0.84f)
-                    engine.setSpeechRate(1.00f)
+            val voice = if (cue.speaker == RivalSpeaker.PLAYER) playerVoice else opponentVoice
+            applyNaturalProsody(engine, cue.speaker, cue.combo, voice)
+            val parts = cue.text.split("...").map { it.trim() }.filter { it.isNotEmpty() }
+            parts.forEachIndexed { idx, part ->
+                val mode = if (idx == 0 && !cue.queueAfterCurrent) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                engine.speak(part, mode, null, "rival_fb_${cue.id}_$idx")
+                if (idx < parts.lastIndex) {
+                    engine.playSilentUtterance(135L, TextToSpeech.QUEUE_ADD, "rival_pause_${cue.id}_$idx")
                 }
             }
-            val queueMode = if (cue.queueAfterCurrent) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-            engine.speak(cue.text, queueMode, null, "rival_${cue.id}")
         }
+    }
+
+    private fun enqueueAndPlayFile(file: File, queueAfterCurrent: Boolean) {
+        if (!enabled || released) return
+        if (!queueAfterCurrent) {
+            activePlaybackQueue.clear()
+            releaseMediaPlayer()
+        }
+        activePlaybackQueue.addLast(file)
+        if (currentPlayer == null) {
+            playNextFromQueue()
+        }
+    }
+
+    private fun playNextFromQueue() {
+        val next = activePlaybackQueue.removeFirstOrNull() ?: return
+        if (!enabled || released || !next.exists()) {
+            releaseMediaPlayer()
+            return
+        }
+        runCatching {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                setDataSource(next.absolutePath)
+                setOnCompletionListener {
+                    releaseMediaPlayer()
+                    playNextFromQueue()
+                }
+                setOnErrorListener { _, _, _ ->
+                    releaseMediaPlayer()
+                    playNextFromQueue()
+                    true
+                }
+                prepare()
+                start()
+            }
+            currentPlayer = mp
+        }.onFailure {
+            releaseMediaPlayer()
+            playNextFromQueue()
+        }
+    }
+
+    private fun releaseMediaPlayer() {
+        runCatching {
+            currentPlayer?.stop()
+        }
+        runCatching {
+            currentPlayer?.release()
+        }
+        currentPlayer = null
     }
 
     private fun pickTwoDistinctVoices(engine: TextToSpeech) {
-        val allVoices = engine.voices.orEmpty()
+        val allEnglish = engine.voices.orEmpty()
             .filter { !it.isNetworkConnectionRequired && it.locale.language == Locale.ENGLISH.language }
-        if (allVoices.isEmpty()) return
+        if (allEnglish.isEmpty()) return
 
-        // Prefer offline voices whose identifiers suggest female voices when available
-        val femaleHints = listOf("female", "sfg", "tpf", "iom", "iog", "f00", "f01", "f02", "samantha", "karen", "moira", "tessa", "emma", "amy", "joanna", "kendra")
-        val maleHints = listOf("male", "_m", "tom", "daniel", "alex", "matthew", "brian", "tpd", "iol", "ion")
+        val femaleHints = listOf(
+            "female", "sfg", "tpf", "iog", "f00", "f01", "f02",
+            "samantha", "aria", "jenny", "emma", "amy", "karen",
+            "moira", "tessa", "joanna", "kendra", "olivia", "ava", "zoe",
+            "lisa", "sarah", "victoria", "rachel", "kate", "serena",
+        )
+        val maleHints = listOf(
+            "male", "_m", "-m", "tom", "daniel", "alex", "matthew",
+            "brian", "tpd", "iol", "ion", "guy", "david", "james", "ryan",
+        )
+        val roboticHints = listOf("espeak", "pico", "mbrola", "classic", "compact", "basic")
 
-        val ranked = allVoices.sortedByDescending { v ->
+        rankedVoices = allEnglish.sortedByDescending { v ->
             val lower = v.name.lowercase(Locale.ROOT)
+            val qualityScore = when {
+                v.quality >= Voice.QUALITY_VERY_HIGH -> 500
+                v.quality >= Voice.QUALITY_HIGH -> 400
+                v.quality >= Voice.QUALITY_NORMAL -> 200
+                else -> 0
+            }
             val isFemale = femaleHints.any { lower.contains(it) } && !lower.contains("male")
             val isMale = maleHints.any { lower.contains(it) } && !isFemale
-            val isUs = v.locale.country.equals("US", ignoreCase = true)
-            (if (isFemale) 4 else if (isMale) -2 else 1) + (if (isUs) 2 else 0)
+            val isRobotic = roboticHints.any { lower.contains(it) }
+            val localeBonus = when (v.locale.country.uppercase(Locale.ROOT)) {
+                "US" -> 24
+                "GB" -> 20
+                "AU" -> 16
+                else -> 8
+            }
+            val genderBonus = when {
+                isFemale -> 60
+                isMale -> -45
+                else -> 0
+            }
+            qualityScore + genderBonus + localeBonus + (if (isRobotic) -180 else 0) +
+                (if (v.latency <= Voice.LATENCY_NORMAL) 10 else 0)
         }
 
-        playerVoice = ranked.firstOrNull()
-        opponentVoice = ranked.firstOrNull { it.name != playerVoice?.name } ?: playerVoice
+        val savedPlayer = prefs.getString(KEY_PLAYER_VOICE, null)
+        val savedOpponent = prefs.getString(KEY_OPPONENT_VOICE, null)
+
+        playerVoice = rankedVoices.firstOrNull { it.name == savedPlayer } ?: rankedVoices.firstOrNull()
+        opponentVoice = rankedVoices.firstOrNull { it.name == savedOpponent }
+            ?: rankedVoices.firstOrNull { it.name != playerVoice?.name && it.locale.country != playerVoice?.locale?.country }
+            ?: rankedVoices.firstOrNull { it.name != playerVoice?.name }
+            ?: playerVoice
+        usingDistinctVoices = playerVoice != null && opponentVoice != null && playerVoice?.name != opponentVoice?.name
     }
 
     fun release() {
         released = true
-        pendingCues.clear()
-        runCatching {
-            tts?.stop()
-            tts?.shutdown()
-        }
+        stopAll()
+        runCatching { tts?.shutdown() }
         tts = null
+    }
+
+    companion object {
+        private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
+        private const val PREFS_NAME = "rogue_checkers_rival_voices_v1"
+        private const val KEY_PLAYER_VOICE = "player_voice_name"
+        private const val KEY_OPPONENT_VOICE = "opponent_voice_name"
+
+        fun openAndroidTtsSettings(context: Context) {
+            runCatching {
+                val intent = Intent("com.android.settings.TTS_SETTINGS").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        }
     }
 }
