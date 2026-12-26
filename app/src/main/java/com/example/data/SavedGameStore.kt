@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.core.content.edit
 import com.example.game.CheckerPiece
+import com.example.game.CheckersEngine
 import com.example.game.GameMode
 import com.example.game.Player
 import com.example.game.SquarePos
@@ -38,6 +39,7 @@ data class SavedGameSnapshot(
     val matchComboCoins: Int = 0,
     val undoStack: List<BoardSnapshot>,
     val savedAtMillis: Long,
+    val boardSize: Int = CheckersEngine.BOARD_SIZE,
 ) {
     val redCount: Int get() = board.count { it.owner == Player.RED }
     val darkCount: Int get() = board.count { it.owner == Player.DARK }
@@ -48,7 +50,8 @@ data class SavedGameSnapshot(
             "Floor $floor cleared • Pick next relic • $modifierCount bound"
         mode == GameMode.ROGUELIKE -> {
             val turnLabel = if (turn == Player.RED) "Your turn" else "Enemy turn"
-            "Floor $floor • $turnLabel • $redCount vs $darkCount"
+            val sizeTag = if (boardSize > CheckersEngine.BOARD_SIZE) " • ${boardSize}×${boardSize}" else ""
+            "Floor $floor$sizeTag • $turnLabel • $redCount vs $darkCount"
         }
         mode == GameMode.LOCAL_PVP -> {
             val turnLabel = if (turn == Player.RED) "Crimson's turn" else "Dark's turn"
@@ -153,6 +156,7 @@ class SavedGameStore(
             },
         )
         put("savedAtMillis", snap.savedAtMillis)
+        put("boardSize", snap.boardSize)
     }
 
     private fun decodeSnapshot(obj: JSONObject): SavedGameSnapshot? {
@@ -231,6 +235,8 @@ class SavedGameStore(
             matchComboCoins = obj.optInt("matchComboCoins", 0),
             undoStack = undoList,
             savedAtMillis = obj.optLong("savedAtMillis", 0L),
+            boardSize = obj.optInt("boardSize", CheckersEngine.BOARD_SIZE)
+                .coerceIn(CheckersEngine.BOARD_SIZE, CheckersEngine.MAX_BOARD_SIZE),
         )
     }
 

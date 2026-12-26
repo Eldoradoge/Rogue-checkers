@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +66,8 @@ import com.example.data.SavedGameSnapshot
 import com.example.data.UserProfile
 import com.example.game.GameMode
 import com.example.game.RogueModifierCatalog
+import com.example.ui.GraphicsQuality
+import com.example.ui.LocalGraphicsQuality
 import com.example.ui.components.AccountAvatarButton
 import com.example.ui.components.AccountMenuSheet
 import com.example.ui.components.CoinPill
@@ -110,6 +113,8 @@ fun HomeScreen(
     onToggleMusic: () -> Unit = {},
     onToggleSound: () -> Unit = {},
     onToggleHaptics: () -> Unit = {},
+    graphicsQuality: GraphicsQuality = LocalGraphicsQuality.current,
+    onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -162,6 +167,8 @@ fun HomeScreen(
                 showAccountSheet = false
                 showDeleteAccountDialog = true
             },
+            graphicsQuality = graphicsQuality,
+            onSetGraphicsQuality = onSetGraphicsQuality,
         )
     }
 
@@ -283,16 +290,17 @@ fun HomeScreen(
         )
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .gothicCryptBackdrop(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val isWideHome = maxWidth >= 720.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
+                .widthIn(max = if (isWideHome) 1040.dp else 600.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -409,14 +417,15 @@ fun HomeScreen(
                 }
             }
 
+            // Adaptive main content grid: 2 columns on unfolded Fold/tablet/PC, single column on phones/flip
+            val cryptRunHero: @Composable (Modifier) -> Unit = { heroMod ->
             // Hero Centerpiece: Crypt Run
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.5.dp, BrassGold.copy(alpha = 0.7f)),
-                shadowElevation = 14.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
+                shadowElevation = if (graphicsQuality.enable25DDepth) 18.dp else 14.dp,
+                modifier = heroMod
                     .clickable {
                         if (rogueSave != null) onResumeGame(GameMode.ROGUELIKE)
                         else onStartGame(GameMode.ROGUELIKE)
@@ -571,9 +580,11 @@ fun HomeScreen(
                     }
                 }
             }
+            }
 
+            val classicPlayCard: @Composable (Modifier) -> Unit = { cardMod ->
             // Unified Classic Play Card (replaces two bulky stacked cards)
-            GothicFrameCard(modifier = Modifier.fillMaxWidth()) {
+            GothicFrameCard(modifier = cardMod) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Clean Segmented Switcher
                     Surface(
@@ -781,6 +792,21 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+            }
+
+            if (isWideHome) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    cryptRunHero(Modifier.weight(1.25f))
+                    classicPlayCard(Modifier.weight(1f))
+                }
+            } else {
+                cryptRunHero(Modifier.fillMaxWidth())
+                classicPlayCard(Modifier.fillMaxWidth())
             }
 
             Spacer(Modifier.height(4.dp))

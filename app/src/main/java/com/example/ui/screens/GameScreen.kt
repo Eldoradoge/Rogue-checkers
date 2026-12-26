@@ -9,10 +9,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -121,28 +124,26 @@ fun GameScreen(
         )
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .gothicCryptBackdrop()
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 620.dp)
-                .verticalScroll(rememberScrollState(), enabled = !isDraggingPiece)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            // Top Controls Bar
+        val isWideTwoPane = maxWidth >= 720.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
+        val isCompactHeight = maxHeight < 560.dp
+
+        val topControlsBar: @Composable () -> Unit = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier.testTag("game_back_button"),
@@ -156,13 +157,20 @@ fun GameScreen(
                     Column {
                         Text(
                             text = if (state.mode == GameMode.ROGUELIKE) "CRYPT ${state.floor}" else state.mode.label.uppercase(),
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                             color = BrassGoldBright,
+                            maxLines = 1,
                         )
                         Text(
-                            text = if (state.mode == GameMode.ROGUELIKE) CheckersEngine.getFloorTitle(state.floor) else "Score ${state.matchScore}",
+                            text = if (state.mode == GameMode.ROGUELIKE) {
+                                val sizeTag = if (state.boardSize > CheckersEngine.BOARD_SIZE) " • ${state.boardSize}×${state.boardSize}" else ""
+                                "${CheckersEngine.getFloorTitle(state.floor)}$sizeTag"
+                            } else {
+                                "Score ${state.matchScore}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -223,8 +231,9 @@ fun GameScreen(
                     }
                 }
             }
+        }
 
-            // Opponent Bar
+        val opponentBar: @Composable () -> Unit = {
             SideStatusBar(
                 name = when {
                     state.mode == GameMode.ROGUELIKE -> CheckersEngine.getFloorTitle(state.floor)
@@ -239,39 +248,34 @@ fun GameScreen(
                 isThinking = state.isAiThinking,
                 subtitle = if (state.mode == GameMode.ROGUELIKE) CheckersEngine.getFloorAffixSummary(state.floor) else null,
             )
+        }
 
-            // Showpiece Animated Checkers Board (anchored — never pushed by notifications)
-            CheckersBoardView(
-                board = state.board,
-                selectedPieceId = state.selectedPieceId,
-                legalMoves = state.legalMoves,
-                lastMoveFrom = state.lastMoveFrom,
-                lastMoveTo = state.lastMoveTo,
-                activeEffects = state.activeEffects,
-                shakeCounter = state.shakeCounter,
-                boardSkin = boardSkin,
-                pieceSkin = pieceSkin,
-                combo = state.captureCombo,
-                comboSkin = comboSkin,
-                comboPulseKey = state.comboPulseCounter,
-                lastComboBonusScore = state.lastComboBonusScore,
-                lastComboBonusCoins = state.lastComboBonusCoins,
-                talkingCue = activeTalkingCue,
-                onSquareTap = onSquareTap,
-                onPieceDragStart = onPieceDragStart,
-                onPieceDrop = onPieceDrop,
-                onDragActiveChange = { isDraggingPiece = it },
+        val playerBar: @Composable () -> Unit = {
+            SideStatusBar(
+                name = if (state.mode == GameMode.LOCAL_PVP) "Player 1 (Crimson)" else "You (Crimson)",
+                pieceColor = pieceSkin.redPrimary,
+                rimColor = pieceSkin.redRim,
+                pieceCount = redPieces.size,
+                kingCount = redKings,
+                isTurn = state.turn == Player.RED,
+                isThinking = false,
+                subtitle = if (state.mode == GameMode.ROGUELIKE) "Run Score: ${state.runScore + state.matchScore}  •  Slain: ${state.capturesThisMatch}" else "Captures: ${state.capturesThisMatch}",
+                revivesRemaining = if (state.mode == GameMode.ROGUELIKE) state.revivesRemaining else 0,
+                activeCombo = state.captureCombo,
+                comboAccentColor = comboSkin.accentColor,
+                comboPrimaryColor = comboSkin.primaryColor,
             )
+        }
 
-            // Fixed-height notification slot below the board so layout never jumps
+        val notificationSlot: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .height(if (isCompactHeight) 32.dp else 38.dp)
                     .testTag("game_notification_slot"),
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.animation.AnimatedVisibility(
+                AnimatedVisibility(
                     visible = state.statusBanner != null,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -288,29 +292,14 @@ fun GameScreen(
                             color = BrassGoldBright,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }
             }
+        }
 
-            // Player Bar (includes compact active combo crest badge instead of a bar meter)
-            SideStatusBar(
-                name = if (state.mode == GameMode.LOCAL_PVP) "Player 1 (Crimson)" else "You (Crimson)",
-                pieceColor = pieceSkin.redPrimary,
-                rimColor = pieceSkin.redRim,
-                pieceCount = redPieces.size,
-                kingCount = redKings,
-                isTurn = state.turn == Player.RED,
-                isThinking = false,
-                subtitle = if (state.mode == GameMode.ROGUELIKE) "Run Score: ${state.runScore + state.matchScore}  •  Slain: ${state.capturesThisMatch}" else "Captures: ${state.capturesThisMatch}",
-                revivesRemaining = if (state.mode == GameMode.ROGUELIKE) state.revivesRemaining else 0,
-                activeCombo = state.captureCombo,
-                comboAccentColor = comboSkin.accentColor,
-                comboPrimaryColor = comboSkin.primaryColor,
-            )
-
-            // Active Roguelike Modifiers Strip
+        val modifiersStrip: @Composable () -> Unit = {
             if (state.mode == GameMode.ROGUELIKE) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -336,6 +325,16 @@ fun GameScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val boardBonusPct = state.activeBoardBonusPct()
+                                if (boardBonusPct > 0) {
+                                    Text(
+                                        text = "${state.boardSize}×${state.boardSize} +${boardBonusPct}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.testTag("game_board_bonus_badge"),
+                                    )
+                                }
                                 val curseStacks = state.activeCurseStacks()
                                 if (curseStacks > 0) {
                                     Text(
@@ -399,8 +398,89 @@ fun GameScreen(
                     }
                 }
             }
+        }
 
-            Spacer(Modifier.height(8.dp))
+        val boardWidget: @Composable (Modifier) -> Unit = { boardModifier ->
+            CheckersBoardView(
+                board = state.board,
+                selectedPieceId = state.selectedPieceId,
+                legalMoves = state.legalMoves,
+                lastMoveFrom = state.lastMoveFrom,
+                lastMoveTo = state.lastMoveTo,
+                activeEffects = state.activeEffects,
+                shakeCounter = state.shakeCounter,
+                boardSkin = boardSkin,
+                pieceSkin = pieceSkin,
+                combo = state.captureCombo,
+                comboSkin = comboSkin,
+                comboPulseKey = state.comboPulseCounter,
+                lastComboBonusScore = state.lastComboBonusScore,
+                lastComboBonusCoins = state.lastComboBonusCoins,
+                talkingCue = activeTalkingCue,
+                boardSize = state.boardSize,
+                onSquareTap = onSquareTap,
+                onPieceDragStart = onPieceDragStart,
+                onPieceDrop = onPieceDrop,
+                onDragActiveChange = { isDraggingPiece = it },
+                modifier = boardModifier,
+            )
+        }
+
+        if (isWideTwoPane) {
+            // Canonical side-by-side layout for unfolded Fold phones, tablets & Google Play Games on PC
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1280.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    boardWidget(
+                        Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1f, matchHeightConstraintsFirst = true),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 360.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState(), enabled = !isDraggingPiece),
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                ) {
+                    topControlsBar()
+                    opponentBar()
+                    notificationSlot()
+                    playerBar()
+                    modifiersStrip()
+                }
+            }
+        } else {
+            // Vertical layout for portrait phones, folded Fold cover screens & Flip phones
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 620.dp)
+                    .verticalScroll(rememberScrollState(), enabled = !isDraggingPiece)
+                    .padding(horizontal = if (isCompactHeight) 10.dp else 14.dp, vertical = if (isCompactHeight) 4.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 10.dp),
+            ) {
+                topControlsBar()
+                opponentBar()
+                boardWidget(Modifier.fillMaxWidth())
+                notificationSlot()
+                playerBar()
+                modifiersStrip()
+                Spacer(Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+            }
         }
     }
 }
@@ -615,7 +695,8 @@ private fun OutcomeDialog(
                     outcome.comboBonusCoins > 0 ||
                     outcome.streakBonusScore > 0 ||
                     outcome.streakBonusCoins > 0 ||
-                    outcome.curseStacks > 0
+                    outcome.curseStacks > 0 ||
+                    outcome.boardBonusPct > 0
                 if (hasBonusBreakdown) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -643,10 +724,17 @@ private fun OutcomeDialog(
                                     accent = BrassGoldBright,
                                 )
                             }
+                            if (outcome.boardBonusPct > 0) {
+                                BreakdownRow(
+                                    label = "Grand Board (${outcome.boardSize}×${outcome.boardSize})",
+                                    value = "+${outcome.boardBonusPct}% Score & Coins",
+                                    accent = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             if (outcome.curseStacks > 0) {
                                 BreakdownRow(
                                     label = "${outcome.curseStacks} Curse${if (outcome.curseStacks == 1) "" else "s"}",
-                                    value = "×${"%.2f".format(outcome.curseMultiplier)} Winnings",
+                                    value = "×${"%.2f".format(outcome.totalMultiplier)} Total Mult",
                                     accent = BloodRose,
                                 )
                             }

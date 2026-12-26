@@ -54,6 +54,8 @@ import com.example.game.CheckerPiece
 import com.example.game.PieceSkin
 import com.example.game.Player
 import com.example.game.RogueModifier
+import com.example.ui.GraphicsQuality
+import com.example.ui.LocalGraphicsQuality
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
 import com.example.ui.theme.BurnishedCrimson
@@ -63,26 +65,77 @@ import com.example.ui.theme.ObsidianOutline
 /**
  * Subtle ambient candlelight and oxblood radial glow layered over the crypt void.
  */
-fun Modifier.gothicCryptBackdrop(): Modifier = this.drawBehind {
-    drawRect(ObsidianNight)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(BurnishedCrimson.copy(alpha = 0.14f), Color.Transparent),
+@Composable
+fun Modifier.gothicCryptBackdrop(): Modifier {
+    val quality = LocalGraphicsQuality.current
+    return this.drawBehind {
+        drawRect(ObsidianNight)
+        if (quality == GraphicsQuality.LOW) return@drawBehind
+
+        val glowScale = when (quality) {
+            GraphicsQuality.LOW -> 0f
+            GraphicsQuality.MEDIUM -> 0.7f
+            GraphicsQuality.HIGH -> 1.0f
+            GraphicsQuality.ULTRA -> 1.32f
+        }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(BurnishedCrimson.copy(alpha = 0.14f * glowScale), Color.Transparent),
+                center = Offset(size.width * 0.15f, size.height * 0.10f),
+                radius = size.width * 0.9f,
+            ),
             center = Offset(size.width * 0.15f, size.height * 0.10f),
             radius = size.width * 0.9f,
-        ),
-        center = Offset(size.width * 0.15f, size.height * 0.10f),
-        radius = size.width * 0.9f,
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(BrassGold.copy(alpha = 0.10f), Color.Transparent),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(BrassGold.copy(alpha = 0.10f * glowScale), Color.Transparent),
+                center = Offset(size.width * 0.88f, size.height * 0.22f),
+                radius = size.width * 0.8f,
+            ),
             center = Offset(size.width * 0.88f, size.height * 0.22f),
             radius = size.width * 0.8f,
-        ),
-        center = Offset(size.width * 0.88f, size.height * 0.22f),
-        radius = size.width * 0.8f,
-    )
+        )
+        if (quality.enableSpecularBloom) {
+            // Subtle volumetric cathedral diagonal light shaft + cool bottom rim
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        BrassGoldBright.copy(alpha = 0.08f),
+                        Color.Transparent,
+                        Color(0xFF3E4E7A).copy(alpha = 0.08f),
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height),
+                ),
+            )
+            val shaft = Path().apply {
+                moveTo(size.width * 0.08f, 0f)
+                lineTo(size.width * 0.36f, 0f)
+                lineTo(size.width * 0.78f, size.height)
+                lineTo(size.width * 0.44f, size.height)
+                close()
+            }
+            drawPath(
+                path = shaft,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        BrassGoldBright.copy(alpha = 0.055f),
+                        BrassGold.copy(alpha = 0.015f),
+                        Color.Transparent,
+                    ),
+                ),
+            )
+            // Soft cinematic depth vignette around screen edges
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f)),
+                    center = Offset(size.width / 2f, size.height * 0.44f),
+                    radius = size.maxDimension * 0.68f,
+                ),
+            )
+        }
+    }
 }
 
 /**
@@ -140,21 +193,53 @@ fun GothicFrameCard(
     innerLineColor: Color = BrassGold.copy(alpha = 0.22f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val quality = LocalGraphicsQuality.current
+    val elevation = when (quality) {
+        GraphicsQuality.LOW -> 0.dp
+        GraphicsQuality.MEDIUM -> 4.dp
+        GraphicsQuality.HIGH -> 8.dp
+        GraphicsQuality.ULTRA -> 14.dp
+    }
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 8.dp,
+        border = BorderStroke(
+            width = if (quality.enable25DDepth) 1.25.dp else 1.dp,
+            color = if (quality.enable25DDepth) borderColor.copy(alpha = 0.92f) else borderColor,
+        ),
+        shadowElevation = elevation,
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(3.dp)
-                .border(0.75.dp, innerLineColor, RoundedCornerShape(7.dp))
-                .padding(14.dp),
-            content = content,
-        )
+                .then(
+                    if (quality.enable25DDepth) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.055f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.18f),
+                                ),
+                            ),
+                        )
+                    } else Modifier,
+                ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(3.dp)
+                    .then(
+                        if (quality >= GraphicsQuality.MEDIUM) {
+                            Modifier.border(0.75.dp, innerLineColor, RoundedCornerShape(7.dp))
+                        } else Modifier,
+                    )
+                    .padding(14.dp),
+                content = content,
+            )
+        }
     }
 }
 
@@ -232,8 +317,10 @@ fun MiniBoardPreview(
     boardSkin: BoardSkin,
     pieceSkin: PieceSkin,
     modifier: Modifier = Modifier,
+    qualityOverride: GraphicsQuality? = null,
 ) {
-    val shouldAnimate = boardSkin.isAnimated || pieceSkin.isAnimated
+    val quality = qualityOverride ?: LocalGraphicsQuality.current
+    val shouldAnimate = (boardSkin.isAnimated || pieceSkin.isAnimated) && quality.enableAmbientAnimations
     val ambientPhase: Float
     val livingPhase: Float
     if (shouldAnimate) {
@@ -263,12 +350,22 @@ fun MiniBoardPreview(
         livingPhase = 0.2f
     }
 
+    val plinthDepth = if (quality.enable25DDepth) 5.dp else 0.dp
     Box(
         modifier = modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (quality.enable25DDepth) Color(0xFF0A080D) else boardSkin.frameColor,
+            )
+            .padding(bottom = plinthDepth)
+            .clip(RoundedCornerShape(8.dp))
             .background(boardSkin.frameColor)
-            .border(1.5.dp, boardSkin.frameAccent.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
+            .border(
+                width = if (quality.enable25DDepth) 1.5.dp else 1.2.dp,
+                color = boardSkin.frameAccent.copy(alpha = if (quality == GraphicsQuality.LOW) 0.45f else 0.85f),
+                shape = RoundedCornerShape(8.dp),
+            )
             .padding(5.dp),
     ) {
         Canvas(
@@ -287,8 +384,28 @@ fun MiniBoardPreview(
                         topLeft = topLeft,
                         size = Size(cell, cell),
                     )
-                    drawOrnateSquareTexture(boardSkin.style, topLeft, cell, boardSkin.frameAccent, isDark, r, c)
+                    drawOrnateSquareTexture(
+                        style = boardSkin.style,
+                        topLeft = topLeft,
+                        cell = cell,
+                        accent = boardSkin.frameAccent,
+                        isDark = isDark,
+                        row = r,
+                        col = c,
+                        quality = quality,
+                    )
                 }
+            }
+            if (quality.enable25DDepth) {
+                // Warm upper-left key light wash across the mini 2.5D board
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.08f), Color.Transparent, Color.Black.copy(alpha = 0.22f)),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height),
+                    ),
+                    size = size,
+                )
             }
             val demoPieces = listOf(
                 CheckerPiece(1, 0, 1, Player.DARK, isKing = true),
@@ -298,16 +415,24 @@ fun MiniBoardPreview(
             )
             for (p in demoPieces) {
                 val center = Offset(p.col * cell + cell / 2f, p.row * cell + cell / 2f)
-                drawStyledCheckerPiece(center, cell * 0.36f, p, pieceSkin, animPhase = ambientPhase)
+                drawStyledCheckerPiece(
+                    center = center,
+                    radius = cell * 0.36f,
+                    piece = p,
+                    pieceSkin = pieceSkin,
+                    animPhase = ambientPhase,
+                    quality = quality,
+                )
             }
         }
-        if (boardSkin.isAnimated) {
+        if (boardSkin.isAnimated && quality.enableLivingOverlays) {
             AnimatedBoardThemeOverlay(
                 style = boardSkin.style,
                 livingPhase = livingPhase,
                 ambientPhase = ambientPhase,
                 modifier = Modifier.fillMaxSize(),
                 isMiniPreview = true,
+                quality = quality,
             )
         }
     }

@@ -13,12 +13,13 @@ object CheckersAi {
         mode: GameMode,
         floor: Int = 1,
         forcedPieceId: Int? = null,
+        boardSize: Int = CheckersEngine.BOARD_SIZE,
     ): CheckerMove? {
-        val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId)
+        val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) return null
         if (legal.size == 1) return legal.first()
 
-        val (depth, jitterChance) = when (mode) {
+        val (rawDepth, jitterChance) = when (mode) {
             GameMode.AI_EASY -> 2 to 0.35
             GameMode.AI_MEDIUM -> 3 to 0.08
             GameMode.AI_HARD -> 4 to 0.0
@@ -31,6 +32,11 @@ object CheckersAi {
             }
             GameMode.LOCAL_PVP -> 2 to 0.2
         }
+        val depth = when {
+            boardSize >= 12 -> rawDepth.coerceAtMost(2)
+            boardSize >= 10 -> rawDepth.coerceAtMost(3)
+            else -> rawDepth
+        }
 
         if (jitterChance > 0 && Random.nextDouble() < jitterChance) {
             val captureMoves = legal.filter { it.isCapture }
@@ -38,14 +44,14 @@ object CheckersAi {
             return pool.random()
         }
 
-        val ordered = orderMoves(board, legal)
+        val ordered = orderMoves(board, legal, boardSize)
         var bestScore = -INF
         val bestMoves = mutableListOf<CheckerMove>()
         var alpha = -INF
         val beta = INF
 
         for (move in ordered) {
-            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false)
+            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
             val nextTurn = if (outcome.multiJumpAvailable) aiPlayer else aiPlayer.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
             val score = minimax(
@@ -56,6 +62,7 @@ object CheckersAi {
                 turn = nextTurn,
                 aiPlayer = aiPlayer,
                 forcedPieceId = nextForced,
+                boardSize = boardSize,
             )
             if (score > bestScore) {
                 bestScore = score
@@ -80,12 +87,13 @@ object CheckersAi {
         move: CheckerMove,
         player: Player,
         forcedPieceId: Int? = null,
+        boardSize: Int = CheckersEngine.BOARD_SIZE,
     ): Boolean {
-        val legal = CheckersEngine.getLegalMoves(board, player, forcedPieceId)
+        val legal = CheckersEngine.getLegalMoves(board, player, forcedPieceId, boardSize = boardSize)
         if (legal.size <= 1) return true
 
-        val searchDepth = 2
-        val chosenOutcome = CheckersEngine.applyMove(board, move, emitEffects = false)
+        val searchDepth = if (boardSize >= 11) 1 else 2
+        val chosenOutcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
         if (chosenOutcome.crowned || chosenOutcome.enemyCapturedCount > 0) return true
 
         val chosenNextTurn = if (chosenOutcome.multiJumpAvailable) player else player.opponent()
@@ -98,12 +106,13 @@ object CheckersAi {
             turn = chosenNextTurn,
             aiPlayer = player,
             forcedPieceId = chosenNextForced,
+            boardSize = boardSize,
         )
 
         var bestScore = chosenScore
-        for (candidate in orderMoves(board, legal)) {
+        for (candidate in orderMoves(board, legal, boardSize)) {
             if (candidate == move) continue
-            val outcome = CheckersEngine.applyMove(board, candidate, emitEffects = false)
+            val outcome = CheckersEngine.applyMove(board, candidate, emitEffects = false, boardSize = boardSize)
             val nextTurn = if (outcome.multiJumpAvailable) player else player.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
             val score = minimax(
@@ -114,6 +123,7 @@ object CheckersAi {
                 turn = nextTurn,
                 aiPlayer = player,
                 forcedPieceId = nextForced,
+                boardSize = boardSize,
             )
             if (score > bestScore) {
                 bestScore = score
@@ -135,27 +145,28 @@ object CheckersAi {
         turn: Player,
         aiPlayer: Player,
         forcedPieceId: Int?,
+        boardSize: Int,
     ): Int {
-        val legal = CheckersEngine.getLegalMoves(board, turn, forcedPieceId)
+        val legal = CheckersEngine.getLegalMoves(board, turn, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) {
             return if (turn == aiPlayer) -50_000 - depth * 10 else 50_000 + depth * 10
         }
         if (depth <= 0) {
-            return evaluate(board, aiPlayer)
+            return evaluate(board, aiPlayer, boardSize)
         }
 
         val maximizing = turn == aiPlayer
         var alpha = alphaIn
         var beta = betaIn
         var best = if (maximizing) -INF else INF
-        val ordered = orderMoves(board, legal)
+        val ordered = orderMoves(board, legal, boardSize)
 
         for (move in ordered) {
-            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false)
+            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
             val nextTurn = if (outcome.multiJumpAvailable) turn else turn.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
             val nextDepth = if (outcome.multiJumpAvailable) depth else depth - 1
-            val value = minimax(outcome.board, nextDepth, alpha, beta, nextTurn, aiPlayer, nextForced)
+            val value = minimax(outcome.board, nextDepth, alpha, beta, nextTurn, aiPlayer, nextForced, boardSize)
             if (maximizing) {
                 if (value > best) best = value
                 if (best > alpha) alpha = best
@@ -168,23 +179,35 @@ object CheckersAi {
         return best
     }
 
-    private fun orderMoves(board: List<CheckerPiece>, moves: List<CheckerMove>): List<CheckerMove> {
+    private fun orderMoves(
+        board: List<CheckerPiece>,
+        moves: List<CheckerMove>,
+        boardSize: Int,
+    ): List<CheckerMove> {
         if (moves.size <= 1) return moves
+        val maxIdx = boardSize - 1
+        val center = maxIdx / 2.0
         val pieceById = board.associateBy { it.id }
         return moves.sortedByDescending { move ->
             val p = pieceById[move.pieceId]
             var priority = 0
             if (move.isCapture) priority += 100
-            if (p != null && !p.isKing && ((p.owner == Player.RED && move.toRow == 0) || (p.owner == Player.DARK && move.toRow == 7))) {
+            if (p != null && !p.isKing && ((p.owner == Player.RED && move.toRow == 0) || (p.owner == Player.DARK && move.toRow == maxIdx))) {
                 priority += 60
             }
             // Prefer center columns slightly
-            priority += (4 - abs(move.toCol - 3.5)).toInt()
+            priority += (center + 0.5 - abs(move.toCol - center)).toInt()
             priority
         }
     }
 
-    private fun evaluate(board: List<CheckerPiece>, aiPlayer: Player): Int {
+    private fun evaluate(
+        board: List<CheckerPiece>,
+        aiPlayer: Player,
+        boardSize: Int,
+    ): Int {
+        val maxIdx = boardSize - 1
+        val center = maxIdx / 2.0
         var score = 0
         for (p in board) {
             var value = if (p.isKing) 185 else 100
@@ -196,19 +219,19 @@ object CheckersAi {
 
             // Advancement bonus for pawns
             if (!p.isKing) {
-                val advance = if (p.owner == Player.DARK) p.row else (7 - p.row)
+                val advance = if (p.owner == Player.DARK) p.row else (maxIdx - p.row)
                 value += advance * 6
             } else {
                 // Kings favor center control
-                val centerDist = abs(p.row - 3.5) + abs(p.col - 3.5)
-                value += ((7.0 - centerDist) * 3).toInt()
+                val centerDist = abs(p.row - center) + abs(p.col - center)
+                value += ((maxIdx - centerDist) * 3).toInt()
             }
 
             // Slight edge-column safety bonus
-            if (p.col == 0 || p.col == 7) value += 6
+            if (p.col == 0 || p.col == maxIdx) value += 6
 
             // Back rank protection bonus
-            if ((p.owner == Player.DARK && p.row == 0) || (p.owner == Player.RED && p.row == 7)) {
+            if ((p.owner == Player.DARK && p.row == 0) || (p.owner == Player.RED && p.row == maxIdx)) {
                 value += 14
             }
 

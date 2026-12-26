@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +78,9 @@ import com.example.data.SavedGameStore
 import com.example.data.UserProfile
 import com.example.legal.EulaPreferences
 import com.example.ui.AppScreen
+import com.example.ui.GraphicsQuality
 import com.example.ui.HapticCue
+import com.example.ui.LocalGraphicsQuality
 import com.example.ui.RogueCheckersViewModel
 import com.example.ui.UiState
 import com.example.ui.screens.AchievementsScreen
@@ -178,6 +181,9 @@ private fun OfflineGameShell(
     val initialMusicEnabled = remember(audioPrefs) { audioPrefs.getBoolean("music_enabled", true) }
     val initialSoundEnabled = remember(audioPrefs) { audioPrefs.getBoolean("sound_enabled", true) }
     val initialHapticsEnabled = remember(audioPrefs) { audioPrefs.getBoolean("haptics_enabled", true) }
+    var graphicsQuality by remember(audioPrefs) {
+        mutableStateOf(GraphicsQuality.fromPref(audioPrefs.getString(GraphicsQuality.PREF_KEY, null)))
+    }
     val musicManager = remember(initialMusicEnabled) {
         BackgroundMusicManager().apply { setEnabled(initialMusicEnabled) }
     }
@@ -271,6 +277,11 @@ private fun OfflineGameShell(
         audioPrefs.edit().putBoolean("haptics_enabled", next).apply()
     }
 
+    val onSetGraphicsQuality: (GraphicsQuality) -> Unit = { next ->
+        graphicsQuality = next
+        audioPrefs.edit().putString(GraphicsQuality.PREF_KEY, next.name).apply()
+    }
+
     val pickAvatarLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -315,6 +326,7 @@ private fun OfflineGameShell(
                         val m = audioPrefs.getBoolean("music_enabled", true)
                         val s = audioPrefs.getBoolean("sound_enabled", true)
                         val h = audioPrefs.getBoolean("haptics_enabled", true)
+                        graphicsQuality = GraphicsQuality.fromPref(audioPrefs.getString(GraphicsQuality.PREF_KEY, null))
                         vm.setMusicEnabled(m)
                         musicManager.setEnabled(m)
                         vm.setSoundEnabled(s)
@@ -365,6 +377,7 @@ private fun OfflineGameShell(
         }
     }
 
+    CompositionLocalProvider(LocalGraphicsQuality provides graphicsQuality) {
     if (screen == AppScreen.GAME) {
         Box(modifier = Modifier.fillMaxSize()) {
             GameScreen(
@@ -396,7 +409,7 @@ private fun OfflineGameShell(
                     .padding(16.dp),
             )
         }
-        return
+        return@CompositionLocalProvider
     }
 
     if (screen == AppScreen.UPGRADE_DRAFT) {
@@ -408,7 +421,7 @@ private fun OfflineGameShell(
             onPaidReroll = vm::paidRerollUpgradeDraft,
             onBackHome = { vm.navigateTo(AppScreen.HOME) },
         )
-        return
+        return@CompositionLocalProvider
     }
 
     if (screen == AppScreen.ACHIEVEMENTS) {
@@ -426,12 +439,12 @@ private fun OfflineGameShell(
                     .padding(16.dp),
             )
         }
-        return
+        return@CompositionLocalProvider
     }
 
     if (screen == AppScreen.GRIMOIRE) {
         GrimoireScreen(onBack = { vm.navigateBack() })
-        return
+        return@CompositionLocalProvider
     }
 
     if (screen == AppScreen.EULA) {
@@ -440,7 +453,7 @@ private fun OfflineGameShell(
             acceptedAtMillis = EulaPreferences.acceptedTimestampMillis(context),
             onBack = { vm.navigateBack() },
         )
-        return
+        return@CompositionLocalProvider
     }
 
     if (screen == AppScreen.SKINS || screen == AppScreen.LEADERBOARD) {
@@ -448,7 +461,7 @@ private fun OfflineGameShell(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavRail = maxWidth >= 600.dp
+        val useNavRail = maxWidth >= 600.dp || (maxWidth > maxHeight && maxWidth >= 520.dp)
 
         val navItems = listOf(
             Triple(AppScreen.HOME, "Play", Icons.Filled.SportsEsports to Icons.Outlined.SportsEsports),
@@ -574,6 +587,8 @@ private fun OfflineGameShell(
                             onToggleMusic = onToggleMusic,
                             onToggleSound = onToggleSound,
                             onToggleHaptics = onToggleHaptics,
+                            graphicsQuality = graphicsQuality,
+                            onSetGraphicsQuality = onSetGraphicsQuality,
                         )
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,
@@ -621,5 +636,6 @@ private fun OfflineGameShell(
                 }
             }
         }
+    }
     }
 }

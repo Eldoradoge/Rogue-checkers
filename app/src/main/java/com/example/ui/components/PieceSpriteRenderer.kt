@@ -15,6 +15,7 @@ import com.example.game.CheckerPiece
 import com.example.game.PieceSkin
 import com.example.game.PieceSkinStyle
 import com.example.game.Player
+import com.example.ui.GraphicsQuality
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -30,32 +31,95 @@ fun DrawScope.drawOrnateSquareTexture(
     isDark: Boolean,
     row: Int,
     col: Int,
+    quality: GraphicsQuality = GraphicsQuality.DEFAULT,
 ) {
+    // LOW: crisp flat board squares with zero bevels or procedural textures
+    if (!quality.enableTileTextures) return
+
     val seed = ((row * 31 + col * 17) and 0xFF) / 255f
-    // Subtle recessed bevel on every tile
+    val isUltra = quality.enable25DDepth
+
+    // Recessed bevel on every tile (stronger sculpted 2.5D chamfer on ULTRA)
     drawLine(
-        color = Color.White.copy(alpha = if (isDark) 0.06f else 0.10f),
+        color = Color.White.copy(alpha = if (isDark) (if (isUltra) 0.11f else 0.06f) else (if (isUltra) 0.18f else 0.10f)),
         start = Offset(topLeft.x, topLeft.y + 1f),
         end = Offset(topLeft.x + cell, topLeft.y + 1f),
-        strokeWidth = 1.2f,
+        strokeWidth = if (isUltra) 1.6f else 1.2f,
     )
     drawLine(
-        color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.14f),
+        color = Color.Black.copy(alpha = if (isDark) (if (isUltra) 0.42f else 0.28f) else (if (isUltra) 0.22f else 0.14f)),
         start = Offset(topLeft.x, topLeft.y + cell - 1f),
         end = Offset(topLeft.x + cell, topLeft.y + cell - 1f),
-        strokeWidth = 1.4f,
+        strokeWidth = if (isUltra) 1.9f else 1.4f,
     )
 
+    if (isUltra) {
+        // Side bevel lighting (left edge catches warm key light; right edge drops into cool shadow)
+        drawLine(
+            color = Color.White.copy(alpha = if (isDark) 0.065f else 0.11f),
+            start = Offset(topLeft.x + 1f, topLeft.y),
+            end = Offset(topLeft.x + 1f, topLeft.y + cell),
+            strokeWidth = 1.2f,
+        )
+        drawLine(
+            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.16f),
+            start = Offset(topLeft.x + cell - 1f, topLeft.y),
+            end = Offset(topLeft.x + cell - 1f, topLeft.y + cell),
+            strokeWidth = 1.4f,
+        )
+        // Subtle 2.5D recessed inner shadow well on dark tiles, lifted cushion highlight on light tiles
+        if (isDark) {
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent, Color.White.copy(alpha = 0.04f)),
+                    start = topLeft,
+                    end = Offset(topLeft.x + cell, topLeft.y + cell),
+                ),
+                topLeft = topLeft,
+                size = Size(cell, cell),
+            )
+            drawRect(
+                color = Color.Black.copy(alpha = 0.22f),
+                topLeft = Offset(topLeft.x + 1.5f, topLeft.y + 1.5f),
+                size = Size(cell - 3f, cell - 3f),
+                style = Stroke(width = 1.0f),
+            )
+        } else {
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.17f), Color.Transparent, Color.Black.copy(alpha = 0.10f)),
+                    start = topLeft,
+                    end = Offset(topLeft.x + cell, topLeft.y + cell),
+                ),
+                topLeft = topLeft,
+                size = Size(cell, cell),
+            )
+        }
+    }
+
     if (!isDark) {
-        // Soft sunlit inner sheen on light tiles
+        if (!isUltra) {
+            // Soft sunlit inner sheen on light tiles
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.08f), Color.Transparent),
+                    start = topLeft,
+                    end = Offset(topLeft.x + cell, topLeft.y + cell),
+                ),
+                topLeft = topLeft,
+                size = Size(cell, cell),
+            )
+        }
+        return
+    }
+
+    // MEDIUM draws the clean bevel frame above without dense procedural inner textures
+    if (!quality.enableRichTileDetail) {
         drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(Color.White.copy(alpha = 0.08f), Color.Transparent),
-                start = topLeft,
-                end = Offset(topLeft.x + cell, topLeft.y + cell),
-            ),
-            topLeft = topLeft,
-            size = Size(cell, cell),
+            color = accent.copy(alpha = 0.08f),
+            topLeft = Offset(topLeft.x + cell * 0.08f, topLeft.y + cell * 0.08f),
+            size = Size(cell * 0.84f, cell * 0.84f),
+            style = Stroke(width = 1.0f),
         )
         return
     }
@@ -398,77 +462,257 @@ fun DrawScope.drawStyledCheckerPiece(
     piece: CheckerPiece,
     pieceSkin: PieceSkin,
     animPhase: Float = 0f, // 0f..1f looping ambient phase
+    quality: GraphicsQuality = GraphicsQuality.DEFAULT,
+    liftFactor: Float = 0f, // 0f resting on tile, 1f lifted while dragging
 ) {
     val bodyColor = if (piece.owner == Player.RED) pieceSkin.redPrimary else pieceSkin.darkPrimary
     val rimColor = if (piece.owner == Player.RED) pieceSkin.redRim else pieceSkin.darkRim
-    val brightBody = liftColor(bodyColor, 0.24f)
-    val deepBody = darkenColor(bodyColor, 0.36f)
-    val brightRim = liftColor(rimColor, 0.28f)
-    val pulseSin = (sin(animPhase * 2f * PI).toFloat() + 1f) * 0.5f
+    val brightBody = liftColor(bodyColor, if (quality.enable25DDepth) 0.30f else 0.24f)
+    val deepBody = darkenColor(bodyColor, if (quality.enable25DDepth) 0.42f else 0.36f)
+    val brightRim = liftColor(rimColor, if (quality.enable25DDepth) 0.34f else 0.28f)
+    val deepRim = darkenColor(rimColor, if (quality.enable25DDepth) 0.42f else 0.34f)
+    val pulseSin = if (quality.enableAmbientAnimations) (sin(animPhase * 2f * PI).toFloat() + 1f) * 0.5f else 0.5f
 
-    // 1. Contact drop shadow + colored ambient aura for enchanted pieces
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent),
-            center = Offset(center.x, center.y + radius * 0.16f),
-            radius = radius * 1.24f,
-        ),
-        radius = radius * 1.24f,
-        center = Offset(center.x, center.y + radius * 0.16f),
-    )
+    // LOW tier: crisp flat token for maximum battery life and speed
+    if (quality == GraphicsQuality.LOW) {
+        drawCircle(color = Color.Black.copy(alpha = 0.32f), radius = radius * 1.02f, center = Offset(center.x, center.y + radius * 0.05f))
+        drawCircle(color = rimColor, radius = radius, center = center)
+        drawCircle(color = bodyColor, radius = radius * 0.84f, center = center)
+        drawCircle(color = rimColor.copy(alpha = 0.65f), radius = radius * 0.62f, center = center, style = Stroke(width = radius * 0.07f))
+        if (piece.isKing) {
+            val w = radius * 0.50f
+            val h = radius * 0.38f
+            val crownPath = Path().apply {
+                moveTo(center.x - w, center.y + h * 0.65f)
+                lineTo(center.x - w, center.y - h * 0.50f)
+                lineTo(center.x - w * 0.35f, center.y + h * 0.05f)
+                lineTo(center.x, center.y - h * 0.78f)
+                lineTo(center.x + w * 0.35f, center.y + h * 0.05f)
+                lineTo(center.x + w, center.y - h * 0.50f)
+                lineTo(center.x + w, center.y + h * 0.65f)
+                close()
+            }
+            drawPath(crownPath, color = pieceSkin.crownColor)
+        }
+        if (piece.hasThornMail) {
+            drawCircle(Color(0xFFFF4A4A), radius * 1.08f, center, style = Stroke(width = radius * 0.09f))
+        }
+        if (piece.shieldCharges > 0) {
+            drawCircle(Color(0xFF7DD3FC), radius * 1.12f, center, style = Stroke(width = radius * 0.08f))
+        }
+        if (piece.frozenTurns > 0) {
+            drawCircle(Color(0xFF38BDF8).copy(alpha = 0.38f), radius * 1.02f, center)
+            drawCircle(Color(0xFFE0F2FE), radius * 1.04f, center, style = Stroke(width = radius * 0.08f))
+        }
+        return
+    }
 
-    if (piece.hasEmberCapture && piece.isKing) {
+    val isUltra = quality.enable25DDepth
+    // On ULTRA, Kings visibly sit taller as a double-stacked 2.5D sculpture
+    val topCenter = if (isUltra) {
+        val stackLift = if (piece.isKing) radius * 0.14f else radius * 0.05f
+        Offset(center.x, center.y - stackLift - liftFactor * radius * 0.10f)
+    } else {
+        center
+    }
+
+    // 1. Directional cast shadow + ambient occlusion crevice + enchanted piece glow
+    if (isUltra) {
+        val shadowOffX = radius * (0.14f + liftFactor * 0.22f)
+        val shadowOffY = radius * (0.26f + (if (piece.isKing) 0.08f else 0f) + liftFactor * 0.28f)
+        val shadowCenter = Offset(center.x + shadowOffX, center.y + shadowOffY)
+        // Soft wide outer penumbra cast down-right from upper-left key light
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.Black.copy(alpha = 0.56f - liftFactor * 0.16f),
+                    Color.Black.copy(alpha = 0.22f - liftFactor * 0.08f),
+                    Color.Transparent,
+                ),
+                center = shadowCenter,
+                radius = radius * (1.28f + liftFactor * 0.22f),
+            ),
+            topLeft = Offset(shadowCenter.x - radius * (1.24f + liftFactor * 0.18f), shadowCenter.y - radius * (1.02f + liftFactor * 0.14f)),
+            size = Size(radius * (2.48f + liftFactor * 0.36f), radius * (2.04f + liftFactor * 0.28f)),
+        )
+        // Tight contact ambient-occlusion ring directly beneath resting piece base
+        if (liftFactor < 0.5f) {
+            drawOval(
+                color = Color.Black.copy(alpha = 0.62f * (1f - liftFactor)),
+                topLeft = Offset(center.x - radius * 1.03f, center.y - radius * 0.80f + radius * 0.16f),
+                size = Size(radius * 2.06f, radius * 1.88f),
+            )
+        }
+    } else {
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFFF7A2E).copy(alpha = 0.34f + pulseSin * 0.18f), Color.Transparent),
-                center = center,
-                radius = radius * 1.38f,
+                colors = listOf(Color.Black.copy(alpha = if (quality.enableRichShadows) 0.62f else 0.44f), Color.Transparent),
+                center = Offset(center.x, center.y + radius * 0.16f),
+                radius = radius * (if (quality.enableRichShadows) 1.24f else 1.12f),
             ),
-            radius = radius * 1.38f,
-            center = center,
+            radius = radius * (if (quality.enableRichShadows) 1.24f else 1.12f),
+            center = Offset(center.x, center.y + radius * 0.16f),
         )
     }
 
-    // 2. Forged 3D cylinder rim / thickness edge
-    drawCircle(
-        brush = Brush.verticalGradient(
-            colors = listOf(deepBody, Color.Black.copy(alpha = 0.85f)),
-            startY = center.y - radius * 0.4f,
-            endY = center.y + radius * 1.18f,
-        ),
-        radius = radius * 1.02f,
-        center = Offset(center.x, center.y + radius * 0.11f),
-    )
+    if (piece.hasEmberCapture && piece.isKing && quality.enableRichShadows) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFFF7A2E).copy(alpha = 0.34f + pulseSin * 0.18f), Color.Transparent),
+                center = topCenter,
+                radius = radius * (if (isUltra) 1.50f else 1.38f),
+            ),
+            radius = radius * (if (isUltra) 1.50f else 1.38f),
+            center = topCenter,
+        )
+    }
 
-    // 3. Outer sculpted bezel ring
+    // 2. Forged 2.5D extruded cylinder rim / double-height sculpted stack
+    if (isUltra) {
+        val wallHeight = if (piece.isKing) radius * 0.30f else radius * 0.20f
+        val layers = if (piece.isKing) 5 else 3
+        for (layer in layers downTo 1) {
+            val frac = layer.toFloat() / layers.toFloat()
+            val layerY = topCenter.y + wallHeight * frac
+            val layerR = radius * (1.0f + frac * 0.025f)
+            val wallBrush = Brush.horizontalGradient(
+                colors = listOf(
+                    darkenColor(rimColor, 0.46f),
+                    darkenColor(bodyColor, 0.14f),
+                    brightRim.copy(alpha = 0.90f),
+                    deepBody,
+                    darkenColor(rimColor, 0.56f),
+                ),
+                startX = topCenter.x - layerR,
+                endX = topCenter.x + layerR,
+            )
+            drawCircle(brush = wallBrush, radius = layerR, center = Offset(topCenter.x, layerY))
+        }
+        // Dark dividing groove between stacked King discs so the double-tier height reads instantly
+        if (piece.isKing) {
+            drawArc(
+                color = Color.Black.copy(alpha = 0.55f),
+                startAngle = 12f,
+                sweepAngle = 156f,
+                useCenter = false,
+                topLeft = Offset(topCenter.x - radius * 1.01f, topCenter.y - radius * 0.86f + wallHeight * 0.52f),
+                size = Size(radius * 2.02f, radius * 1.98f),
+                style = Stroke(width = radius * 0.055f),
+            )
+            // Subtle brass gleam rim on lower King tier
+            drawArc(
+                color = liftColor(pieceSkin.crownColor, 0.22f).copy(alpha = 0.55f),
+                startAngle = 25f,
+                sweepAngle = 130f,
+                useCenter = false,
+                topLeft = Offset(topCenter.x - radius * 1.01f, topCenter.y - radius * 0.86f + wallHeight * 0.60f),
+                size = Size(radius * 2.02f, radius * 1.98f),
+                style = Stroke(width = radius * 0.032f),
+            )
+        }
+        // Side fluting notches catching light along the front curve
+        drawArc(
+            color = Color.White.copy(alpha = 0.22f),
+            startAngle = 18f,
+            sweepAngle = 72f,
+            useCenter = false,
+            topLeft = Offset(topCenter.x - radius * 1.00f, topCenter.y - radius * 0.86f + wallHeight * 0.28f),
+            size = Size(radius * 2.00f, radius * 1.96f),
+            style = Stroke(width = radius * 0.035f, cap = StrokeCap.Round),
+        )
+    } else {
+        drawCircle(
+            brush = Brush.verticalGradient(
+                colors = listOf(deepBody, Color.Black.copy(alpha = 0.85f)),
+                startY = topCenter.y - radius * 0.4f,
+                endY = topCenter.y + radius * 1.18f,
+            ),
+            radius = radius * 1.02f,
+            center = Offset(topCenter.x, topCenter.y + radius * 0.11f),
+        )
+    }
+
+    // 3. Outer sculpted bezel ring with warm key light and cool opposite bounce rim
     drawCircle(
         brush = Brush.linearGradient(
-            colors = listOf(brightRim, rimColor, darkenColor(rimColor, 0.34f)),
-            start = Offset(center.x - radius, center.y - radius),
-            end = Offset(center.x + radius, center.y + radius),
+            colors = if (isUltra) listOf(liftColor(brightRim, 0.18f), rimColor, deepRim, liftColor(rimColor, 0.14f))
+            else listOf(brightRim, rimColor, deepRim),
+            start = Offset(topCenter.x - radius, topCenter.y - radius),
+            end = Offset(topCenter.x + radius, topCenter.y + radius),
         ),
         radius = radius,
-        center = center,
+        center = topCenter,
     )
+
+    if (isUltra) {
+        // Fine chamfered outer highlight edge (upper-left)
+        drawArc(
+            color = Color.White.copy(alpha = 0.48f),
+            startAngle = 195f,
+            sweepAngle = 125f,
+            useCenter = false,
+            topLeft = Offset(topCenter.x - radius * 0.96f, topCenter.y - radius * 0.96f),
+            size = Size(radius * 1.92f, radius * 1.92f),
+            style = Stroke(width = radius * 0.036f, cap = StrokeCap.Round),
+        )
+        // Subtle warm bounce rim light on lower-right edge
+        drawArc(
+            color = brightRim.copy(alpha = 0.42f),
+            startAngle = 22f,
+            sweepAngle = 82f,
+            useCenter = false,
+            topLeft = Offset(topCenter.x - radius * 0.96f, topCenter.y - radius * 0.96f),
+            size = Size(radius * 1.92f, radius * 1.92f),
+            style = Stroke(width = radius * 0.032f, cap = StrokeCap.Round),
+        )
+    }
 
     // 4. Recessed medallion face with radial top-left illumination
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(brightBody, bodyColor, deepBody),
-            center = Offset(center.x - radius * 0.30f, center.y - radius * 0.32f),
-            radius = radius * 1.35f,
+            colors = if (isUltra) listOf(liftColor(brightBody, 0.14f), brightBody, bodyColor, deepBody)
+            else listOf(brightBody, bodyColor, deepBody),
+            center = Offset(topCenter.x - radius * 0.30f, topCenter.y - radius * 0.34f),
+            radius = radius * (if (isUltra) 1.28f else 1.35f),
         ),
         radius = radius * 0.86f,
-        center = center,
+        center = topCenter,
     )
+
+    // Recessed inner dish AO rim on ULTRA so the medallion looks deeply carved
+    if (isUltra) {
+        drawArc(
+            color = Color.Black.copy(alpha = 0.45f),
+            startAngle = 192f,
+            sweepAngle = 148f,
+            useCenter = false,
+            topLeft = Offset(topCenter.x - radius * 0.84f, topCenter.y - radius * 0.84f),
+            size = Size(radius * 1.68f, radius * 1.68f),
+            style = Stroke(width = radius * 0.055f),
+        )
+        drawArc(
+            color = Color.White.copy(alpha = 0.24f),
+            startAngle = 20f,
+            sweepAngle = 135f,
+            useCenter = false,
+            topLeft = Offset(topCenter.x - radius * 0.84f, topCenter.y - radius * 0.84f),
+            size = Size(radius * 1.68f, radius * 1.68f),
+            style = Stroke(width = radius * 0.042f),
+        )
+    }
 
     // Fine metallic inner collar
     drawCircle(
-        color = brightRim.copy(alpha = if (pieceSkin.style == PieceSkinStyle.NEON) 0.95f else 0.65f),
+        color = brightRim.copy(alpha = if (pieceSkin.style == PieceSkinStyle.NEON) 0.95f else if (isUltra) 0.78f else 0.65f),
         radius = radius * 0.85f,
-        center = center,
+        center = topCenter,
         style = Stroke(width = radius * 0.055f),
     )
+
+    // Shift subsequent emblems, gloss, and crowns onto the elevated 2.5D top disc
+    val drawCenter = topCenter
+    @Suppress("NAME_SHADOWING")
+    val center = drawCenter
 
     // 5. Skin-specific handcrafted centerpiece emblem
     when (pieceSkin.style) {
@@ -960,20 +1204,53 @@ fun DrawScope.drawStyledCheckerPiece(
         }
     }
 
-    // 6. Glossy curved lacquer/glass top specular highlight
-    drawArc(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent),
-            startY = center.y - radius * 0.85f,
-            endY = center.y - radius * 0.10f,
-        ),
-        startAngle = 200f,
-        sweepAngle = 140f,
-        useCenter = false,
-        topLeft = Offset(center.x - radius * 0.76f, center.y - radius * 0.76f),
-        size = Size(radius * 1.52f, radius * 1.15f),
-        style = Stroke(width = radius * 0.12f, cap = StrokeCap.Round),
-    )
+    // 6. Glossy curved lacquer/glass top specular highlight (richer multi-pass dome on ULTRA)
+    if (isUltra) {
+        // Broad soft dome sheen across upper-left face
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f), Color.Transparent),
+                center = Offset(center.x - radius * 0.26f, center.y - radius * 0.38f),
+                radius = radius * 0.68f,
+            ),
+            topLeft = Offset(center.x - radius * 0.72f, center.y - radius * 0.78f),
+            size = Size(radius * 1.24f, radius * 0.78f),
+        )
+        // Crisp curved glass specular arc
+        drawArc(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.56f), Color.Transparent),
+                startY = center.y - radius * 0.84f,
+                endY = center.y - radius * 0.08f,
+            ),
+            startAngle = 202f,
+            sweepAngle = 136f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius * 0.76f, center.y - radius * 0.76f),
+            size = Size(radius * 1.52f, radius * 1.12f),
+            style = Stroke(width = radius * 0.14f, cap = StrokeCap.Round),
+        )
+        // Pinpoint specular glint dot
+        drawCircle(
+            color = Color.White.copy(alpha = 0.72f),
+            radius = radius * 0.055f,
+            center = Offset(center.x - radius * 0.42f, center.y - radius * 0.48f),
+        )
+    } else {
+        drawArc(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent),
+                startY = center.y - radius * 0.85f,
+                endY = center.y - radius * 0.10f,
+            ),
+            startAngle = 200f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius * 0.76f, center.y - radius * 0.76f),
+            size = Size(radius * 1.52f, radius * 1.15f),
+            style = Stroke(width = radius * 0.12f, cap = StrokeCap.Round),
+        )
+    }
 
     // 7. Thorn Mail — sculpted triangular iron-crimson spikes
     if (piece.hasThornMail) {
@@ -1043,7 +1320,19 @@ fun DrawScope.drawStyledCheckerPiece(
             lineTo(center.x + w, center.y + h * 0.82f)
             close()
         }
-        drawPath(crownShadow, color = Color.Black.copy(alpha = 0.5f))
+        if (isUltra) {
+            // Soft golden radial aura halo behind sculpted ULTRA crown
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(pieceSkin.crownColor.copy(alpha = 0.34f), Color.Transparent),
+                    center = Offset(center.x, center.y - h * 0.10f),
+                    radius = radius * 0.88f,
+                ),
+                radius = radius * 0.88f,
+                center = Offset(center.x, center.y - h * 0.10f),
+            )
+        }
+        drawPath(crownShadow, color = Color.Black.copy(alpha = if (isUltra) 0.62f else 0.5f))
 
         val crownPath = Path().apply {
             moveTo(center.x - w, center.y + h * 0.70f)
@@ -1058,12 +1347,13 @@ fun DrawScope.drawStyledCheckerPiece(
         drawPath(
             path = crownPath,
             brush = Brush.verticalGradient(
-                colors = listOf(liftColor(pieceSkin.crownColor, 0.32f), pieceSkin.crownColor, darkenColor(pieceSkin.crownColor, 0.30f)),
+                colors = if (isUltra) listOf(liftColor(pieceSkin.crownColor, 0.44f), liftColor(pieceSkin.crownColor, 0.14f), pieceSkin.crownColor, darkenColor(pieceSkin.crownColor, 0.38f))
+                else listOf(liftColor(pieceSkin.crownColor, 0.32f), pieceSkin.crownColor, darkenColor(pieceSkin.crownColor, 0.30f)),
                 startY = center.y - h,
                 endY = center.y + h * 0.75f,
             ),
         )
-        drawPath(crownPath, color = Color.Black.copy(alpha = 0.45f), style = Stroke(width = radius * 0.055f, join = StrokeJoin.Round))
+        drawPath(crownPath, color = Color.Black.copy(alpha = if (isUltra) 0.55f else 0.45f), style = Stroke(width = radius * 0.055f, join = StrokeJoin.Round))
 
         // Spire orb finials
         val finialOffsets = listOf(

@@ -48,6 +48,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -55,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +78,9 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.UserProfile
+import com.example.game.SkinCatalog
+import com.example.ui.GraphicsQuality
+import com.example.ui.LocalGraphicsQuality
 import com.example.ui.theme.BloodRose
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
@@ -195,6 +201,8 @@ fun AccountMenuSheet(
     onOpenGrimoire: () -> Unit = {},
     onOpenEula: () -> Unit,
     onRequestResetProgress: () -> Unit,
+    graphicsQuality: GraphicsQuality = LocalGraphicsQuality.current,
+    onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -360,6 +368,117 @@ fun AccountMenuSheet(
                     onToggle = onToggleHaptics,
                     testTag = "account_haptics_toggle",
                 )
+            }
+
+            // Graphics Quality Slider (Low -> Ultra 2.5D) with live 2.5D board preview
+            SectionHeader("GRAPHICS & DISPLAY")
+            SettingsCardContainer {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val previewBoardSkin = SkinCatalog.boardSkins.firstOrNull { it.id == profile.equippedBoardSkin }
+                        ?: SkinCatalog.boardSkins.first()
+                    val previewPieceSkin = SkinCatalog.pieceSkins.firstOrNull { it.id == profile.equippedPieceSkin }
+                        ?: SkinCatalog.pieceSkins.first()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        MiniBoardPreview(
+                            boardSkin = previewBoardSkin,
+                            pieceSkin = previewPieceSkin,
+                            qualityOverride = graphicsQuality,
+                            modifier = Modifier
+                                .size(76.dp)
+                                .testTag("graphics_quality_preview"),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Graphics Quality",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (graphicsQuality == GraphicsQuality.ULTRA) BrassGold.copy(alpha = 0.24f) else EmeraldRelic.copy(alpha = 0.16f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (graphicsQuality == GraphicsQuality.ULTRA) BrassGold else EmeraldRelic.copy(alpha = 0.55f),
+                                    ),
+                                ) {
+                                    Text(
+                                        text = graphicsQuality.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (graphicsQuality == GraphicsQuality.ULTRA) BrassGoldBright else EmeraldRelic,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = graphicsQuality.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Slider(
+                        value = graphicsQuality.level.toFloat(),
+                        onValueChange = { raw ->
+                            val next = GraphicsQuality.fromLevel(raw.roundToInt().coerceIn(0, 3))
+                            if (next != graphicsQuality) onSetGraphicsQuality(next)
+                        },
+                        valueRange = 0f..3f,
+                        steps = 2,
+                        colors = SliderDefaults.colors(
+                            thumbColor = BrassGoldBright,
+                            activeTrackColor = BrassGold,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            activeTickColor = ObsidianNight,
+                            inactiveTickColor = ObsidianOutline,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("graphics_quality_slider"),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        GraphicsQuality.entries.forEach { tier ->
+                            val selected = tier == graphicsQuality
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 64.dp, height = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSetGraphicsQuality(tier) }
+                                    .testTag("graphics_tier_${tier.name.lowercase()}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = tier.shortLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (selected) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Save Backup & Restore Card

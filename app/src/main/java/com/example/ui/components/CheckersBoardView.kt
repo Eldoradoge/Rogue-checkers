@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -52,6 +53,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.ui.GraphicsQuality
+import com.example.ui.LocalGraphicsQuality
 import com.example.audio.RivalSpeaker
 import com.example.audio.RivalVoiceCue
 import com.example.game.BoardEffect
@@ -98,14 +101,16 @@ fun CheckersBoardView(
     lastComboBonusScore: Int = 0,
     lastComboBonusCoins: Int = 0,
     talkingCue: RivalVoiceCue? = null,
+    boardSize: Int = CheckersEngine.BOARD_SIZE,
     onSquareTap: (row: Int, col: Int) -> Unit,
     onPieceDragStart: (pieceId: Int) -> Unit = {},
     onPieceDrop: (pieceId: Int, toRow: Int, toCol: Int) -> Unit = { _, _, _ -> },
     onDragActiveChange: (Boolean) -> Unit = {},
 ) {
+    val quality = LocalGraphicsQuality.current
     val shakeOffset = remember { Animatable(0f) }
     LaunchedEffect(shakeCounter) {
-        if (shakeCounter > 0) {
+        if (shakeCounter > 0 && quality != GraphicsQuality.LOW) {
             for (delta in listOf(10f, -9f, 7f, -5f, 2.5f, 0f)) {
                 shakeOffset.animateTo(delta, tween(34))
             }
@@ -124,9 +129,9 @@ fun CheckersBoardView(
             it.type == EffectType.REVIVE
     }
     LaunchedEffect(latestBigEffect?.id) {
-        if (latestBigEffect != null) {
+        if (latestBigEffect != null && quality != GraphicsQuality.LOW) {
             flashColor = latestBigEffect.color
-            flashAlpha.snapTo(0.28f)
+            flashAlpha.snapTo(if (quality.enableSpecularBloom) 0.34f else 0.28f)
             flashAlpha.animateTo(0f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
         }
     }
@@ -145,39 +150,52 @@ fun CheckersBoardView(
         }
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "boardPulse")
-    val pulse by pulseTransition.animateFloat(
-        initialValue = 0.65f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(750, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulseVal",
-    )
-    // Continuous ambient phase (0..1) driving shimmering shields, orbiting pyre embers, sparkles & candlelight
-    val ambientPhase by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ambientPhase",
-    )
-    // Longer 11-second living cycle driving periodic forest beetles, lightning strikes & ember-moths
-    val livingPhase by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 11000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "livingPhase",
-    )
+    val pulse: Float
+    val ambientPhase: Float
+    val livingPhase: Float
+    if (quality.enableAmbientAnimations) {
+        val pulseTransition = rememberInfiniteTransition(label = "boardPulse")
+        val p by pulseTransition.animateFloat(
+            initialValue = 0.65f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(750, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pulseVal",
+        )
+        // Continuous ambient phase (0..1) driving shimmering shields, orbiting pyre embers, sparkles & candlelight
+        val amb by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "ambientPhase",
+        )
+        // Longer 11-second living cycle driving periodic forest beetles, lightning strikes & ember-moths
+        val liv by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 11000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "livingPhase",
+        )
+        pulse = p
+        ambientPhase = amb
+        livingPhase = liv
+    } else {
+        pulse = 0.90f
+        ambientPhase = 0.08f
+        livingPhase = 0.25f
+    }
 
     var dragState by remember { mutableStateOf<ActiveDragState?>(null) }
     var snapPieceTarget by remember { mutableStateOf<Pair<Int, SquarePos>?>(null) }
+    var mouseHoverSquare by remember { mutableStateOf<SquarePos?>(null) }
 
     val activeHighlightPieceId = dragState?.piece?.id ?: selectedPieceId
     val validDestinations = remember(legalMoves, activeHighlightPieceId) {
@@ -203,61 +221,127 @@ fun CheckersBoardView(
 
     val framePaddingDp = 6.dp
 
+    val boardElevation = when (quality) {
+        GraphicsQuality.LOW -> 0.dp
+        GraphicsQuality.MEDIUM -> 10.dp
+        GraphicsQuality.HIGH -> 24.dp
+        GraphicsQuality.ULTRA -> 34.dp
+    }
+    val plinthSkirtDp = if (quality.enable25DDepth) 9.dp else 0.dp
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { translationX = shakeOffset.value }
             .padding(framePaddingDp),
     ) {
+        // 2.5D extruded board slab plinth skirt (visible thick front bevel lip on ULTRA)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(24.dp, RoundedCornerShape(12.dp))
+                .shadow(boardElevation, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (quality.enable25DDepth) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                boardSkin.frameColor.copy(alpha = 0.92f),
+                                Color(0xFF0A070C),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(listOf(boardSkin.frameColor, boardSkin.frameColor))
+                    },
+                )
+                .padding(bottom = plinthSkirtDp),
+        ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(boardSkin.frameColor)
-                .border(1.5.dp, boardSkin.frameAccent.copy(alpha = 0.78f), RoundedCornerShape(12.dp))
+                .background(
+                    if (quality.enable25DDepth) {
+                        Brush.linearGradient(
+                            colors = listOf(
+                                boardSkin.frameColor.copy(alpha = 0.98f),
+                                Color(
+                                    red = (boardSkin.frameColor.red * 1.12f).coerceIn(0f, 1f),
+                                    green = (boardSkin.frameColor.green * 1.10f).coerceIn(0f, 1f),
+                                    blue = (boardSkin.frameColor.blue * 1.08f).coerceIn(0f, 1f),
+                                    alpha = 1f,
+                                ),
+                                Color(
+                                    red = (boardSkin.frameColor.red * 0.72f).coerceIn(0f, 1f),
+                                    green = (boardSkin.frameColor.green * 0.72f).coerceIn(0f, 1f),
+                                    blue = (boardSkin.frameColor.blue * 0.74f).coerceIn(0f, 1f),
+                                    alpha = 1f,
+                                ),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(listOf(boardSkin.frameColor, boardSkin.frameColor))
+                    },
+                )
+                .border(
+                    width = if (quality.enable25DDepth) 1.75.dp else 1.5.dp,
+                    color = boardSkin.frameAccent.copy(alpha = if (quality == GraphicsQuality.LOW) 0.5f else 0.84f),
+                    shape = RoundedCornerShape(12.dp),
+                )
                 .padding(10.dp)
                 .testTag("checkers_board"),
         ) {
-        // Gothic corner diamond finials + warm flickering candlelight glow
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val stud = 5.dp.toPx()
-            val inset = 2.dp.toPx()
-            val flicker = 0.55f + 0.25f * sin(ambientPhase * 4f * PI).toFloat()
-            val corners = listOf(
-                Offset(inset, inset),
-                Offset(size.width - inset, inset),
-                Offset(inset, size.height - inset),
-                Offset(size.width - inset, size.height - inset),
-            )
-            for (pt in corners) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(boardSkin.frameAccent.copy(alpha = 0.28f * flicker), Color.Transparent),
-                        center = pt,
-                        radius = 22.dp.toPx(),
-                    ),
-                    radius = 22.dp.toPx(),
-                    center = pt,
+        // Gothic corner diamond finials + warm flickering candlelight glow + 2.5D bevel rim
+        if (quality != GraphicsQuality.LOW) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val stud = 5.dp.toPx()
+                val inset = 2.dp.toPx()
+                val flicker = if (quality.enableAmbientAnimations) 0.55f + 0.25f * sin(ambientPhase * 4f * PI).toFloat() else 0.72f
+                val corners = listOf(
+                    Offset(inset, inset),
+                    Offset(size.width - inset, inset),
+                    Offset(inset, size.height - inset),
+                    Offset(size.width - inset, size.height - inset),
                 )
-                val diamond = Path().apply {
-                    moveTo(pt.x, pt.y - stud)
-                    lineTo(pt.x + stud, pt.y)
-                    lineTo(pt.x, pt.y + stud)
-                    lineTo(pt.x - stud, pt.y)
-                    close()
+                for (pt in corners) {
+                    if (quality.enableRichShadows) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(boardSkin.frameAccent.copy(alpha = (if (quality.enable25DDepth) 0.36f else 0.28f) * flicker), Color.Transparent),
+                                center = pt,
+                                radius = (if (quality.enable25DDepth) 28.dp else 22.dp).toPx(),
+                            ),
+                            radius = (if (quality.enable25DDepth) 28.dp else 22.dp).toPx(),
+                            center = pt,
+                        )
+                    }
+                    val diamond = Path().apply {
+                        moveTo(pt.x, pt.y - stud)
+                        lineTo(pt.x + stud, pt.y)
+                        lineTo(pt.x, pt.y + stud)
+                        lineTo(pt.x - stud, pt.y)
+                        close()
+                    }
+                    drawPath(diamond, color = boardSkin.frameAccent.copy(alpha = 0.94f))
+                    drawCircle(Color.White.copy(alpha = if (quality.enable25DDepth) 0.80f else 0.55f), 1.4.dp.toPx(), pt)
                 }
-                drawPath(diamond, color = boardSkin.frameAccent.copy(alpha = 0.92f))
-                drawCircle(Color.White.copy(alpha = 0.55f), 1.3.dp.toPx(), pt)
+                // Inner gilt filigree frame hairline
+                drawRoundRect(
+                    color = boardSkin.frameAccent.copy(alpha = if (quality.enable25DDepth) 0.46f else 0.34f),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                    style = Stroke(width = if (quality.enable25DDepth) 1.25.dp.toPx() else 1.dp.toPx()),
+                )
+                if (quality.enable25DDepth) {
+                    // Crisp upper specular chamfer edge along the top frame lip
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.22f),
+                        start = Offset(10.dp.toPx(), 1.dp.toPx()),
+                        end = Offset(size.width - 10.dp.toPx(), 1.dp.toPx()),
+                        strokeWidth = 1.4.dp.toPx(),
+                    )
+                }
             }
-            // Inner gilt filigree frame hairline
-            drawRoundRect(
-                color = boardSkin.frameAccent.copy(alpha = 0.34f),
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                style = Stroke(width = 1.dp.toPx()),
-            )
         }
 
         BoxWithConstraints(
@@ -269,18 +353,36 @@ fun CheckersBoardView(
                 .semantics {
                     contentDescription = "Checkers board. Tap and drag a piece onto a highlighted square to move."
                 }
-                .pointerInput(Unit) {
+                // Non-consuming pointer hover listener for Google Play Games on PC / desktop mouse cursors
+                .pointerInput(boardSize) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            when (event.type) {
+                                PointerEventType.Move, PointerEventType.Enter -> {
+                                    val pos = event.changes.firstOrNull()?.position
+                                    val boardW = size.width.toFloat().coerceAtLeast(1f)
+                                    val cell = boardW / boardSize
+                                    mouseHoverSquare = pos?.let { squareAt(it, cell, boardSize) }
+                                }
+                                PointerEventType.Exit -> mouseHoverSquare = null
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+                .pointerInput(boardSize) {
                     val holdTimeoutMs = 105L
                     val slopPx = viewConfiguration.touchSlop
                     val dragStartThreshold = (slopPx * 0.25f).coerceAtLeast(4f)
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val boardW = size.width.toFloat().coerceAtLeast(1f)
-                        val cell = boardW / CheckersEngine.BOARD_SIZE
+                        val cell = boardW / boardSize
                         val liftOffset = cell * 0.14f
                         val startRow = (down.position.y / cell).toInt()
                         val startCol = (down.position.x / cell).toInt()
-                        if (!CheckersEngine.inBounds(startRow, startCol)) return@awaitEachGesture
+                        if (!CheckersEngine.inBounds(startRow, startCol, boardSize)) return@awaitEachGesture
 
                         val draggable = latestBoard.firstOrNull {
                             it.row == startRow && it.col == startCol && it.id in latestSelectableIds
@@ -344,7 +446,7 @@ fun CheckersBoardView(
                                 x = latestPos.x.coerceIn(0f, boardW),
                                 y = latestPos.y.coerceIn(0f, boardW),
                             )
-                            val hover = resolveDropTarget(clamped, liftOffset, cell, pieceLegalMoves)
+                            val hover = resolveDropTarget(clamped, liftOffset, cell, pieceLegalMoves, boardSize)
                             dragState = ActiveDragState(draggable, clamped, hover)
                         }
 
@@ -361,7 +463,7 @@ fun CheckersBoardView(
                                     y = latestPos.y.coerceIn(0f, boardW),
                                 )
                                 val activeMoves = latestLegalMoves.filter { it.pieceId == draggable.id }
-                                val hover = resolveDropTarget(clamped, liftOffset, cell, activeMoves)
+                                val hover = resolveDropTarget(clamped, liftOffset, cell, activeMoves, boardSize)
                                 dragState = ActiveDragState(draggable, clamped, hover)
                                 if (!change.pressed) {
                                     if (hover != null && activeMoves.any { it.toRow == hover.row && it.toCol == hover.col }) {
@@ -380,19 +482,19 @@ fun CheckersBoardView(
         ) {
             val density = LocalDensity.current
             val boardPx = with(density) { maxWidth.toPx() }
-            val cellPx = boardPx / CheckersEngine.BOARD_SIZE
+            val cellPx = boardPx / boardSize
             val hoverSquare = dragState?.hoverSquare
 
             // Layer 1: Ornate Board tiles & move highlights
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val cell = size.width / CheckersEngine.BOARD_SIZE
-                for (r in 0 until CheckersEngine.BOARD_SIZE) {
-                    for (c in 0 until CheckersEngine.BOARD_SIZE) {
+                val cell = size.width / boardSize
+                for (r in 0 until boardSize) {
+                    for (c in 0 until boardSize) {
                         val isDark = CheckersEngine.isDarkSquare(r, c)
                         val baseColor = if (isDark) boardSkin.darkSquare else boardSkin.lightSquare
                         val topLeft = Offset(c * cell, r * cell)
                         drawRect(color = baseColor, topLeft = topLeft, size = Size(cell, cell))
-                        drawOrnateSquareTexture(boardSkin.style, topLeft, cell, boardSkin.frameAccent, isDark, r, c)
+                        drawOrnateSquareTexture(boardSkin.style, topLeft, cell, boardSkin.frameAccent, isDark, r, c, quality = quality)
 
                         val pos = SquarePos(r, c)
                         if (pos == lastMoveFrom || pos == lastMoveTo) {
@@ -400,6 +502,21 @@ fun CheckersBoardView(
                                 color = boardSkin.validMoveColor.copy(alpha = if (pos == lastMoveTo) 0.25f else 0.13f),
                                 topLeft = topLeft,
                                 size = Size(cell, cell),
+                            )
+                        }
+
+                        // Subtle desktop mouse hover highlight (Play Games on PC)
+                        if (dragState == null && pos == mouseHoverSquare && (pos in validDestinations || board.any { it.row == r && it.col == c && it.id in selectableIds })) {
+                            drawRect(
+                                color = boardSkin.validMoveColor.copy(alpha = 0.16f),
+                                topLeft = topLeft,
+                                size = Size(cell, cell),
+                            )
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.35f),
+                                topLeft = Offset(topLeft.x + 1.5f, topLeft.y + 1.5f),
+                                size = Size(cell - 3f, cell - 3f),
+                                style = Stroke(width = 1.5.dp.toPx()),
                             )
                         }
 
@@ -426,15 +543,17 @@ fun CheckersBoardView(
                                 it.pieceId == activeHighlightPieceId && it.toRow == r && it.toCol == c && it.isCapture
                             }
                             if (isJumpDest) {
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        listOf(boardSkin.validMoveColor.copy(alpha = if (isHoveredValidDest) 0.55f else 0.34f * pulse), Color.Transparent),
-                                        center = center,
+                                if (quality != GraphicsQuality.LOW) {
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            listOf(boardSkin.validMoveColor.copy(alpha = if (isHoveredValidDest) 0.55f else 0.34f * pulse), Color.Transparent),
+                                            center = center,
+                                            radius = cell * 0.44f,
+                                        ),
                                         radius = cell * 0.44f,
-                                    ),
-                                    radius = cell * 0.44f,
-                                    center = center,
-                                )
+                                        center = center,
+                                    )
+                                }
                                 drawCircle(
                                     color = boardSkin.validMoveColor,
                                     radius = cell * 0.23f,
@@ -457,21 +576,37 @@ fun CheckersBoardView(
                     }
                 }
 
-                // Subtle vignette depth across the board surface
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.26f)),
-                        center = Offset(size.width / 2f, size.height / 2f),
-                        radius = size.width * 0.76f,
-                    ),
-                    size = size,
-                )
+                // 2.5D directional key-light & vignette depth across the board surface
+                if (quality.enable25DDepth) {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFFFFF2D4).copy(alpha = 0.08f),
+                                Color.Transparent,
+                                Color(0xFF0A0D1A).copy(alpha = 0.20f),
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        ),
+                        size = size,
+                    )
+                }
+                if (quality != GraphicsQuality.LOW) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = if (quality.enable25DDepth) 0.30f else 0.26f)),
+                            center = Offset(size.width / 2f, size.height / 2f),
+                            radius = size.width * 0.76f,
+                        ),
+                        size = size,
+                    )
+                }
             }
 
             // Layer 2: Accessibility semantics nodes for dark squares
-            val cellDp = maxWidth / CheckersEngine.BOARD_SIZE
-            for (r in 0 until CheckersEngine.BOARD_SIZE) {
-                for (c in 0 until CheckersEngine.BOARD_SIZE) {
+            val cellDp = maxWidth / boardSize
+            for (r in 0 until boardSize) {
+                for (c in 0 until boardSize) {
                     if (!CheckersEngine.isDarkSquare(r, c)) continue
                     Box(
                         modifier = Modifier
@@ -483,7 +618,7 @@ fun CheckersBoardView(
             }
 
             // Layer 3: Animated eye-candy piece sprites
-            val pieceCellDp = maxWidth / CheckersEngine.BOARD_SIZE
+            val pieceCellDp = maxWidth / boardSize
             val draggedId = dragState?.piece?.id
             for (piece in board) {
                 key(piece.id) {
@@ -631,6 +766,7 @@ fun CheckersBoardView(
                                 skin = comboSkin,
                                 animPhase = ambientPhase,
                                 isPlayerPiece = piece.owner == Player.RED,
+                                quality = quality,
                             )
                         }
 
@@ -640,6 +776,7 @@ fun CheckersBoardView(
                             piece = piece,
                             pieceSkin = pieceSkin,
                             animPhase = ambientPhase,
+                            quality = quality,
                         )
 
                         // Crisp flash sheen over the speaking piece on every voice beat
@@ -716,6 +853,8 @@ fun CheckersBoardView(
                         piece = active.piece,
                         pieceSkin = pieceSkin,
                         animPhase = ambientPhase,
+                        quality = quality,
+                        liftFactor = 1f,
                     )
                 }
             }
@@ -745,14 +884,16 @@ fun CheckersBoardView(
         }
 
         // Layer 7: Living frame + board overlay (growing vines, forest insects, lightning & embers)
-        if (boardSkin.isAnimated) {
+        if (boardSkin.isAnimated && quality.enableLivingOverlays) {
             AnimatedBoardThemeOverlay(
                 style = boardSkin.style,
                 livingPhase = livingPhase,
                 ambientPhase = ambientPhase,
                 modifier = Modifier.matchParentSize(),
                 isMiniPreview = false,
+                quality = quality,
             )
+        }
         }
         }
 
@@ -779,7 +920,7 @@ fun CheckersBoardView(
                 } else {
                     // For unlock/general cues with no single pieceId, highlight up to 3 kings/front pieces
                     board.filter { it.owner == targetOwner }
-                        .sortedByDescending { (if (it.isKing) 100 else 0) + (if (targetOwner == Player.RED) (7 - it.row) else it.row) }
+                        .sortedByDescending { (if (it.isKing) 100 else 0) + (if (targetOwner == Player.RED) ((boardSize - 1) - it.row) else it.row) }
                         .take(3)
                 }
             }
@@ -787,8 +928,9 @@ fun CheckersBoardView(
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val frameInset = 10.dp.toPx()
                     val boardSide = (size.width - frameInset * 2f).coerceAtLeast(1f)
-                    val cell = boardSide / CheckersEngine.BOARD_SIZE
-                    val heartCount = if (heartAnchors.size == 1) 20 else 9
+                    val cell = boardSide / boardSize
+                    val baseHeartCount = if (heartAnchors.size == 1) 20 else 9
+                    val heartCount = (baseHeartCount * quality.particleScale).roundToInt().coerceAtLeast(6)
                     for (anchor in heartAnchors) {
                         val origin = Offset(
                             x = frameInset + (anchor.col + 0.5f) * cell,
@@ -937,10 +1079,10 @@ private fun DrawScope.drawGlossyHeart(
     )
 }
 
-private fun squareAt(position: Offset, cellPx: Float): SquarePos? {
+private fun squareAt(position: Offset, cellPx: Float, boardSize: Int): SquarePos? {
     val row = (position.y / cellPx).toInt()
     val col = (position.x / cellPx).toInt()
-    return if (CheckersEngine.inBounds(row, col)) SquarePos(row, col) else null
+    return if (CheckersEngine.inBounds(row, col, boardSize)) SquarePos(row, col) else null
 }
 
 /**
@@ -954,13 +1096,14 @@ private fun resolveDropTarget(
     liftOffsetPx: Float,
     cellPx: Float,
     pieceLegalMoves: List<CheckerMove>,
+    boardSize: Int,
 ): SquarePos? {
     val visualCenter = Offset(pointerPx.x, (pointerPx.y - liftOffsetPx).coerceAtLeast(0f))
-    val visualSquare = squareAt(visualCenter, cellPx)
+    val visualSquare = squareAt(visualCenter, cellPx, boardSize)
     if (visualSquare != null && pieceLegalMoves.any { it.toRow == visualSquare.row && it.toCol == visualSquare.col }) {
         return visualSquare
     }
-    val pointerSquare = squareAt(pointerPx, cellPx)
+    val pointerSquare = squareAt(pointerPx, cellPx, boardSize)
     if (pointerSquare != null && pieceLegalMoves.any { it.toRow == pointerSquare.row && it.toCol == pointerSquare.col }) {
         return pointerSquare
     }

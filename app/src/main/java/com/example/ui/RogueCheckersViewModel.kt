@@ -131,6 +131,7 @@ data class GameUiState(
     val outcome: GameOutcomeInfo? = null,
     val undoAvailable: Boolean = false,
     val statusBanner: String? = null,
+    val boardSize: Int = CheckersEngine.BOARD_SIZE,
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -146,6 +147,12 @@ data class GameUiState(
     fun activeCurseStacks(): Int = RogueModifierCatalog.countCurseStacks(activeModifiers)
 
     fun activeCurseMultiplier(): Double = RogueModifierCatalog.curseMultiplier(activeModifiers)
+
+    fun activeBoardBonusStacks(): Int = AggregatedModifiers.from(activeModifiers).extraBoardColumns
+
+    fun activeBoardBonusPct(): Int = AggregatedModifiers.from(activeModifiers).rewardBonusPct
+
+    fun activeRewardMultiplier(): Double = RogueModifierCatalog.totalRewardMultiplier(activeModifiers)
 
     companion object {
         const val BASE_PAID_REROLL_COST = 25
@@ -654,8 +661,13 @@ class RogueCheckersViewModel(
         aiJob?.cancel()
         undoStack.clear()
         clearSavedMode(mode)
-        val board = CheckersEngine.createInitialBoard(mode = mode, floor = 1, mods = AggregatedModifiers())
-        val legal = CheckersEngine.getLegalMoves(board, Player.RED)
+        val board = CheckersEngine.createInitialBoard(
+            mode = mode,
+            floor = 1,
+            mods = AggregatedModifiers(),
+            boardSize = CheckersEngine.BOARD_SIZE,
+        )
+        val legal = CheckersEngine.getLegalMoves(board, Player.RED, boardSize = CheckersEngine.BOARD_SIZE)
         _game.value = GameUiState(
             mode = mode,
             board = board,
@@ -663,6 +675,7 @@ class RogueCheckersViewModel(
             legalMoves = legal,
             floor = if (mode == GameMode.ROGUELIKE) 1 else 0,
             statusBanner = if (mode == GameMode.ROGUELIKE) "Floor 1 • ${CheckersEngine.getFloorTitle(1)}" else null,
+            boardSize = CheckersEngine.BOARD_SIZE,
         )
         _currentScreen.value = AppScreen.GAME
     }
@@ -675,6 +688,13 @@ class RogueCheckersViewModel(
         aiJob?.cancel()
         undoStack.clear()
         snap.undoStack.forEach { undoStack.addLast(it) }
+
+        val restoredBoardSize = if (mode == GameMode.ROGUELIKE) {
+            maxOf(snap.boardSize, RogueModifierCatalog.boardSizeFor(snap.activeModifiers))
+                .coerceIn(CheckersEngine.BOARD_SIZE, CheckersEngine.MAX_BOARD_SIZE)
+        } else {
+            CheckersEngine.BOARD_SIZE
+        }
 
         if (snap.isUpgradeDraft && mode == GameMode.ROGUELIKE) {
             val choiceCount = (3 + AggregatedModifiers.from(snap.activeModifiers).altarExtraChoices).coerceIn(3, 5)
@@ -707,12 +727,13 @@ class RogueCheckersViewModel(
                 revivesRemaining = snap.revivesRemaining,
                 totalPlayerCapturesForHeal = snap.totalPlayerCapturesForHeal,
                 undoAvailable = false,
+                boardSize = restoredBoardSize,
             )
             _currentScreen.value = AppScreen.UPGRADE_DRAFT
             return
         }
 
-        val legal = CheckersEngine.getLegalMoves(snap.board, snap.turn, snap.forcedPieceId)
+        val legal = CheckersEngine.getLegalMoves(snap.board, snap.turn, snap.forcedPieceId, boardSize = restoredBoardSize)
         _game.value = GameUiState(
             mode = snap.mode,
             board = snap.board,
@@ -743,6 +764,7 @@ class RogueCheckersViewModel(
             bestCaptureCombo = snap.bestCaptureCombo,
             undoAvailable = undoStack.isNotEmpty() && snap.mode != GameMode.ROGUELIKE,
             statusBanner = if (snap.forcedPieceId != null) "Resumed • Chain jump available!" else "Game resumed",
+            boardSize = restoredBoardSize,
         )
         _currentScreen.value = AppScreen.GAME
 
@@ -852,15 +874,23 @@ class RogueCheckersViewModel(
         }
         val aggregated = AggregatedModifiers.from(updatedMods)
         val nextFloor = current.floor + 1
+        val nextBoardSize = RogueModifierCatalog.boardSizeFor(updatedMods)
         val nextBoard = CheckersEngine.createInitialBoard(
             mode = GameMode.ROGUELIKE,
             floor = nextFloor,
             mods = aggregated,
+            boardSize = nextBoardSize,
         )
-        val legal = CheckersEngine.getLegalMoves(nextBoard, Player.RED)
-        val curseTag = if (modifier.category == com.example.game.ModifierCategory.CURSE) {
-            " • ×${"%.2f".format(RogueModifierCatalog.curseMultiplier(updatedMods))} Winnings"
-        } else ""
+        val legal = CheckersEngine.getLegalMoves(nextBoard, Player.RED, boardSize = nextBoardSize)
+        val totalMult = RogueModifierCatalog.totalRewardMultiplier(updatedMods)
+        val bonusTag = when {
+            modifier.effect.extraBoardColumns > 0 ->
+                " • ${nextBoardSize}×${nextBoardSize} • ×${"%.2f".format(totalMult)} Winnings"
+            modifier.category == com.example.game.ModifierCategory.CURSE ->
+                " • ×${"%.2f".format(totalMult)} Winnings"
+            else -> ""
+        }
+        val floorSizeTag = if (nextBoardSize > CheckersEngine.BOARD_SIZE) " • ${nextBoardSize}×${nextBoardSize}" else ""
         _game.value = GameUiState(
             mode = GameMode.ROGUELIKE,
             board = nextBoard,
@@ -875,11 +905,12 @@ class RogueCheckersViewModel(
             paidRerollsThisFloor = 0,
             revivesRemaining = aggregated.reviveCount,
             bestCaptureCombo = current.bestCaptureCombo,
-            statusBanner = "Floor $nextFloor • ${CheckersEngine.getFloorTitle(nextFloor)}",
+            statusBanner = "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)}",
+            boardSize = nextBoardSize,
         )
         persistCurrentState(isUpgradeDraft = false)
         _currentScreen.value = AppScreen.GAME
-        _toastMessage.tryEmit("Bound ${modifier.title}!$curseTag")
+        _toastMessage.tryEmit("Bound ${modifier.title}!$bonusTag")
     }
 
     fun undoLastMove() {
@@ -892,7 +923,7 @@ class RogueCheckersViewModel(
                 turn = prev.turn,
                 forcedPieceId = prev.forcedPieceId,
                 selectedPieceId = prev.forcedPieceId,
-                legalMoves = CheckersEngine.getLegalMoves(prev.board, prev.turn, prev.forcedPieceId),
+                legalMoves = CheckersEngine.getLegalMoves(prev.board, prev.turn, prev.forcedPieceId, boardSize = it.boardSize),
                 matchScore = prev.matchScore,
                 capturesThisMatch = prev.captures,
                 noProgressPlies = prev.noProgressPlies,
@@ -997,6 +1028,7 @@ class RogueCheckersViewModel(
             revivesRemaining = current.revivesRemaining,
             isMultiJumpContinuation = isMultiJumpContinuation,
             emitEffects = true,
+            boardSize = current.boardSize,
         )
 
         val nextNoProgress = if (outcome.wasCapture || outcome.crowned) 0 else current.noProgressPlies + 1
@@ -1044,6 +1076,7 @@ class RogueCheckersViewModel(
                     move = move,
                     player = Player.RED,
                     forcedPieceId = current.forcedPieceId,
+                    boardSize = current.boardSize,
                 )
                 if (isGood) {
                     nextCombo = current.captureCombo
@@ -1081,8 +1114,8 @@ class RogueCheckersViewModel(
         }
         val nextRevives = (current.revivesRemaining - outcome.revivedCount).coerceAtLeast(0)
 
-        var (isOver, winner) = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress)
-        var nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced)
+        var (isOver, winner) = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
+        var nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced, boardSize = current.boardSize)
 
         // If the next player has NO legal moves purely because all remaining pieces are frozen, thaw them and grant the turn back!
         if (!isOver && nextLegal.isEmpty() && nextForced == null && resolvedBoard.any { it.owner == nextTurn && it.frozenTurns > 0 }) {
@@ -1090,10 +1123,10 @@ class RogueCheckersViewModel(
             nextTurn = current.turn
             nextForced = null
             skippedFrozenTurn = true
-            val recheck = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress)
+            val recheck = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
             isOver = recheck.first
             winner = recheck.second
-            nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, null)
+            nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, null, boardSize = current.boardSize)
         }
 
         val cue = when {
@@ -1244,6 +1277,7 @@ class RogueCheckersViewModel(
                     mode = snapshot.mode,
                     floor = snapshot.floor,
                     forcedPieceId = snapshot.forcedPieceId,
+                    boardSize = snapshot.boardSize,
                 )
             }
             _game.update { it.copy(isAiThinking = false) }
@@ -1287,9 +1321,12 @@ class RogueCheckersViewModel(
         val comboBonusScore = state.matchComboScore
         val comboBonusCoins = state.matchComboCoins
 
-        // Curse multiplier (multiplies ALL winnings in Crypt Run based on active Curse stacks!)
+        // Curse + Grand Board multiplier (multiplies ALL winnings in Crypt Run!)
         val curseStacks = if (state.mode == GameMode.ROGUELIKE) state.activeCurseStacks() else 0
         val curseMultiplier = if (state.mode == GameMode.ROGUELIKE) state.activeCurseMultiplier() else 1.0
+        val boardBonusStacks = if (state.mode == GameMode.ROGUELIKE) state.activeBoardBonusStacks() else 0
+        val boardBonusPct = if (state.mode == GameMode.ROGUELIKE) state.activeBoardBonusPct() else 0
+        val totalMultiplier = if (state.mode == GameMode.ROGUELIKE) state.activeRewardMultiplier() else 1.0
 
         val baseWinScore = when {
             playerWon -> (500 * modeMult).toInt()
@@ -1297,7 +1334,7 @@ class RogueCheckersViewModel(
             else -> 0
         }
         val rawMatchScore = state.matchScore + baseWinScore + streakBonusScore
-        val finalMatchScore = (rawMatchScore * curseMultiplier).toInt()
+        val finalMatchScore = (rawMatchScore * totalMultiplier).toInt()
 
         val baseCoins = when {
             playerWon -> (55 + state.capturesThisMatch * 10 + state.floor * 25) *
@@ -1306,7 +1343,7 @@ class RogueCheckersViewModel(
             else -> 15.0 + state.capturesThisMatch * 4
         }
         val rawCoins = baseCoins + comboBonusCoins + streakBonusCoins
-        val finalCoins = (rawCoins * curseMultiplier).toInt().coerceAtLeast(10)
+        val finalCoins = (rawCoins * totalMultiplier).toInt().coerceAtLeast(10)
 
         val newRunScore = if (state.mode == GameMode.ROGUELIKE) state.runScore + finalMatchScore else finalMatchScore
         val newRunCaptures = if (state.mode == GameMode.ROGUELIKE) state.runTotalCaptures + state.capturesThisMatch else state.capturesThisMatch
@@ -1344,6 +1381,10 @@ class RogueCheckersViewModel(
             streakBonusCoins = streakBonusCoins,
             curseStacks = curseStacks,
             curseMultiplier = curseMultiplier,
+            boardBonusStacks = boardBonusStacks,
+            boardBonusPct = boardBonusPct,
+            boardSize = state.boardSize,
+            totalMultiplier = totalMultiplier,
         )
 
         val preRolledDraft = if (state.mode == GameMode.ROGUELIKE && playerWon) {
@@ -1544,6 +1585,7 @@ class RogueCheckersViewModel(
             bestCaptureCombo = st.bestCaptureCombo,
             undoStack = undoStack.toList(),
             savedAtMillis = System.currentTimeMillis(),
+            boardSize = st.boardSize,
         )
         savedGameStore.save(snapshot)
         _savedGames.update { it + (st.mode to snapshot) }

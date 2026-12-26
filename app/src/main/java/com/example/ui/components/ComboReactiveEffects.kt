@@ -145,6 +145,7 @@ fun ComboOuterFrameOverlay(
     frameInsetPx: Float,
     modifier: Modifier = Modifier,
 ) {
+    val quality = com.example.ui.LocalGraphicsQuality.current
     val intensity = comboIntensity(combo)
     if (intensity <= 0f) return
 
@@ -158,6 +159,18 @@ fun ComboOuterFrameOverlay(
         val boxW = (right - left).coerceAtLeast(1f)
         val boxH = (bottom - top).coerceAtLeast(1f)
         val t = ambientPhase * 2f * PI.toFloat()
+
+        // LOW tier: crisp lightweight combo border without heavy layered elemental geometry
+        if (quality == com.example.ui.GraphicsQuality.LOW) {
+            drawRoundRect(
+                color = skin.primaryColor.copy(alpha = 0.55f + 0.35f * intensity),
+                topLeft = Offset(left - 2.dp.toPx(), top - 2.dp.toPx()),
+                size = Size(boxW + 4.dp.toPx(), boxH + 4.dp.toPx()),
+                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                style = Stroke(width = 2.5.dp.toPx() + 2.dp.toPx() * intensity),
+            )
+            return@Canvas
+        }
 
         // Layered outer heat/energy halo radiating outward past the board edges
         val pulseWave = 0.85f + 0.15f * sin(t * (2.5f + intensity * 2.5f))
@@ -188,6 +201,16 @@ fun ComboOuterFrameOverlay(
             )
         }
 
+        if (quality.enableSpecularBloom) {
+            // Extra outer bloom aura on ULTRA 2.5D
+            drawRoundRect(
+                color = skin.accentColor.copy(alpha = 0.16f + 0.22f * intensity),
+                topLeft = Offset(left - 8.dp.toPx(), top - 8.dp.toPx()),
+                size = Size(boxW + 16.dp.toPx(), boxH + 16.dp.toPx()),
+                cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                style = Stroke(width = 14.dp.toPx() + 10.dp.toPx() * intensity),
+            )
+        }
         when (family) {
             ComboElementFamily.FIRE -> drawFrameFire(left, top, right, bottom, boxW, boxH, t, intensity, combo, skin)
             ComboElementFamily.STORM -> drawFrameStorm(left, top, right, bottom, boxW, boxH, t, intensity, combo, skin)
@@ -707,6 +730,7 @@ fun DrawScope.drawComboPieceReaction(
     skin: ComboSkin,
     animPhase: Float,
     isPlayerPiece: Boolean,
+    quality: com.example.ui.GraphicsQuality = com.example.ui.GraphicsQuality.DEFAULT,
 ) {
     val rawIntensity = comboIntensity(combo)
     if (rawIntensity <= 0f) return
@@ -716,22 +740,33 @@ fun DrawScope.drawComboPieceReaction(
         rawIntensity * 0.34f
     }
 
+    if (quality == com.example.ui.GraphicsQuality.LOW) {
+        drawCircle(
+            color = skin.primaryColor.copy(alpha = 0.48f + 0.35f * intensity),
+            radius = radius * 1.12f,
+            center = center,
+            style = Stroke(width = radius * 0.08f),
+        )
+        return
+    }
+
     val family = skin.style.elementFamily()
     val t = animPhase * 2f * PI.toFloat()
-    val pulse = 0.82f + 0.18f * sin(t * (3f + intensity * 2.5f) + center.x * 0.05f)
+    val pulse = if (quality.enableAmbientAnimations) 0.82f + 0.18f * sin(t * (3f + intensity * 2.5f) + center.x * 0.05f) else 0.92f
+    val glowBoost = if (quality.enableSpecularBloom) 1.24f else 1.0f
 
     // Base glowing corona behind every ignited/charged piece
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                skin.accentColor.copy(alpha = (0.28f + 0.42f * intensity) * pulse),
-                skin.primaryColor.copy(alpha = (0.20f + 0.34f * intensity) * pulse),
+                skin.accentColor.copy(alpha = ((0.28f + 0.42f * intensity) * pulse * glowBoost).coerceAtMost(0.95f)),
+                skin.primaryColor.copy(alpha = ((0.20f + 0.34f * intensity) * pulse * glowBoost).coerceAtMost(0.88f)),
                 Color.Transparent,
             ),
             center = center,
-            radius = radius * (1.28f + 0.48f * intensity),
+            radius = radius * (1.28f + 0.48f * intensity) * (if (quality.enableSpecularBloom) 1.12f else 1.0f),
         ),
-        radius = radius * (1.28f + 0.48f * intensity),
+        radius = radius * (1.28f + 0.48f * intensity) * (if (quality.enableSpecularBloom) 1.12f else 1.0f),
         center = center,
     )
 
@@ -884,6 +919,7 @@ fun ComboCenterBurstOverlay(
     val p = progress.value
     if (p >= 1f) return
 
+    val quality = com.example.ui.LocalGraphicsQuality.current
     val intensity = comboIntensity(combo)
     val family = skin.style.elementFamily()
     val fadeAlpha = when {
@@ -897,11 +933,17 @@ fun ComboCenterBurstOverlay(
         else -> sin((p - 0.16f) * 6f * PI.toFloat()) * 2.5f * (1f - p)
     }
     val title = comboCalloutTitle(combo, family)
-    val rayCount = when {
+    val baseRayCount = when {
         combo >= 8 -> 16
         combo >= 5 -> 12
         combo >= 3 -> 10
         else -> 8
+    }
+    val rayCount = when (quality) {
+        com.example.ui.GraphicsQuality.LOW -> 0
+        com.example.ui.GraphicsQuality.MEDIUM -> (baseRayCount / 2).coerceAtLeast(4)
+        com.example.ui.GraphicsQuality.HIGH -> baseRayCount
+        com.example.ui.GraphicsQuality.ULTRA -> (baseRayCount + 4).coerceAtMost(20)
     }
 
     Box(
@@ -919,8 +961,8 @@ fun ComboCenterBurstOverlay(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        skin.accentColor.copy(alpha = 0.36f * fadeAlpha * (0.7f + 0.3f * intensity)),
-                        skin.primaryColor.copy(alpha = 0.26f * fadeAlpha),
+                        skin.accentColor.copy(alpha = (if (quality.enableSpecularBloom) 0.46f else 0.36f) * fadeAlpha * (0.7f + 0.3f * intensity)),
+                        skin.primaryColor.copy(alpha = (if (quality.enableSpecularBloom) 0.34f else 0.26f) * fadeAlpha),
                         Color.Transparent,
                     ),
                     center = center,

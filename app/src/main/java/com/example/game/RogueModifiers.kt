@@ -95,8 +95,9 @@ object RogueModifierCatalog {
         RogueModifier("shdw_ghost_return", "Ghostly Return", "GHOST", "Resurrect 1 fallen piece and gain +1 free Altar reroll.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 2, ModifierEffect(reviveCount = 1, draftRerolls = 1)),
 
         // ============================================================
-        // ARCANA — Altar Mastery, Fate & Summoning (14)
+        // ARCANA — Altar Mastery, Fate & Summoning (15)
         // ============================================================
+        RogueModifier("arc_colossus_board", "Grand Board", "SIZE+", "Expand the board by +1 column & row per stack (up to 13×13). Each stack grants +25% Score & Coins!", ModifierCategory.ARCANA, UpgradeRarity.RARE, 5, ModifierEffect(extraBoardColumns = 1, rewardBonusPct = 25)),
         RogueModifier("arc_ravens_path", "Ravens' Path", "RAVEN", "Gain +2 free Rerolls in every future Altar draft.", ModifierCategory.ARCANA, UpgradeRarity.COMMON, 2, ModifierEffect(draftRerolls = 2)),
         RogueModifier("arc_question_card", "Expanded Altar", "ALTAR", "Reveal +1 extra modifier choice in every future Altar draft!", ModifierCategory.ARCANA, UpgradeRarity.RARE, 2, ModifierEffect(altarExtraChoices = 1)),
         RogueModifier("arc_merchant_seal", "Merchant's Seal", "MSEAL", "Paid Altar refreshes cost 15 fewer Sovereigns (min 5).", ModifierCategory.ARCANA, UpgradeRarity.COMMON, 3, ModifierEffect(rerollCostDiscount = 15)),
@@ -146,6 +147,16 @@ object RogueModifierCatalog {
 
     fun curseMultiplier(activeModifiers: Map<String, Int>): Double =
         1.0 + countCurseStacks(activeModifiers) * CURSE_MULTIPLIER_PER_STACK
+
+    fun boardSizeFor(activeModifiers: Map<String, Int>): Int =
+        (CheckersEngine.BOARD_SIZE + AggregatedModifiers.from(activeModifiers).extraBoardColumns)
+            .coerceIn(CheckersEngine.BOARD_SIZE, CheckersEngine.MAX_BOARD_SIZE)
+
+    fun totalRewardMultiplier(activeModifiers: Map<String, Int>): Double {
+        val curseBonus = countCurseStacks(activeModifiers) * CURSE_MULTIPLIER_PER_STACK
+        val boardBonus = AggregatedModifiers.from(activeModifiers).rewardBonusPct / 100.0
+        return 1.0 + curseBonus + boardBonus
+    }
 
     fun draftChoices(
         activeModifiers: Map<String, Int>,

@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.BoardEffect
 import com.example.game.EffectType
+import com.example.ui.GraphicsQuality
+import com.example.ui.LocalGraphicsQuality
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -46,8 +48,11 @@ fun AbilityEffectOverlay(
     cellPx: Float,
     cellDp: Dp,
 ) {
-    val duration = when (effect.type) {
-        EffectType.CROWNED, EffectType.CROWN_SMITE, EffectType.REVIVE, EffectType.EMBER_BLAST -> 860
+    val quality = LocalGraphicsQuality.current
+    val duration = when {
+        quality == GraphicsQuality.LOW -> 460
+        effect.type == EffectType.CROWNED || effect.type == EffectType.CROWN_SMITE ||
+            effect.type == EffectType.REVIVE || effect.type == EffectType.EMBER_BLAST -> 860
         else -> 680
     }
     val progress = remember(effect.id) { Animatable(0f) }
@@ -74,16 +79,40 @@ fun AbilityEffectOverlay(
             val center = Offset(size.width / 2f, size.height / 2f)
             val maxR = size.minDimension * 1.18f
 
-            when (effect.type) {
-                EffectType.CAPTURE -> drawCaptureSlash(center, maxR, t, fade, effect.color)
-                EffectType.SHIELD_BREAK -> drawShieldShatter(center, maxR, t, fade, effect.color)
-                EffectType.SHIELD_GAIN -> drawShieldGain(center, maxR, t, fade, effect.color)
-                EffectType.EMBER_BLAST -> drawEmberExplosion(center, maxR, t, fade)
-                EffectType.THORN_STRIKE -> drawThornStrike(center, maxR, t, fade)
-                EffectType.CROWNED -> drawCoronationBeam(center, maxR, t, fade)
-                EffectType.CROWN_SMITE -> drawCrownSmite(center, maxR, t, fade)
-                EffectType.REVIVE -> drawSoulRevive(center, maxR, t, fade)
-                EffectType.MULTI_JUMP -> drawMultiJumpBurst(center, maxR, t, fade, effect.color)
+            if (quality == GraphicsQuality.LOW) {
+                drawCircle(
+                    color = effect.color.copy(alpha = fade * 0.8f),
+                    radius = maxR * (0.28f + t * 0.50f),
+                    center = center,
+                    style = Stroke(width = (1f - t) * maxR * 0.10f),
+                )
+            } else {
+                if (quality.enableSpecularBloom) {
+                    // Extra volumetric impact bloom unique to ULTRA 2.5D
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                effect.color.copy(alpha = fade * 0.44f),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = maxR * (0.65f + t * 0.68f),
+                        ),
+                        radius = maxR * (0.65f + t * 0.68f),
+                        center = center,
+                    )
+                }
+                when (effect.type) {
+                    EffectType.CAPTURE -> drawCaptureSlash(center, maxR, t, fade, effect.color)
+                    EffectType.SHIELD_BREAK -> drawShieldShatter(center, maxR, t, fade, effect.color)
+                    EffectType.SHIELD_GAIN -> drawShieldGain(center, maxR, t, fade, effect.color)
+                    EffectType.EMBER_BLAST -> drawEmberExplosion(center, maxR, t, fade)
+                    EffectType.THORN_STRIKE -> drawThornStrike(center, maxR, t, fade)
+                    EffectType.CROWNED -> drawCoronationBeam(center, maxR, t, fade)
+                    EffectType.CROWN_SMITE -> drawCrownSmite(center, maxR, t, fade)
+                    EffectType.REVIVE -> drawSoulRevive(center, maxR, t, fade)
+                    EffectType.MULTI_JUMP -> drawMultiJumpBurst(center, maxR, t, fade, effect.color)
+                }
             }
         }
 

@@ -477,6 +477,8 @@ fun modifierStatTags(
     if (effect.draftRerolls > 0) tags.add("+${effect.draftRerolls} Free Reroll" to false)
     if (effect.altarExtraChoices > 0) tags.add("+${effect.altarExtraChoices} Altar Slot" to false)
     if (effect.rerollCostDiscount > 0) tags.add("-${effect.rerollCostDiscount}¢ Refresh" to false)
+    if (effect.extraBoardColumns > 0) tags.add("+${effect.extraBoardColumns} Col/Row" to false)
+    if (effect.rewardBonusPct > 0) tags.add("+${effect.rewardBonusPct}% Score & Coins" to false)
     // Curse / tradeoff tags shown in crimson
     if (effect.playerPawnSacrifice > 0) tags.add("-${effect.playerPawnSacrifice} Own Pawn" to true)
     if (effect.enemyExtraShield > 0) tags.add("+${effect.enemyExtraShield} Foe Ward" to true)
@@ -814,6 +816,20 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             label = "-${e.rerollCostDiscount} Sovereigns Refresh Cost",
             explanation = "Lowers the Sovereign coin cost to refresh the Altar of Relics after free rerolls are spent (minimum 5 Sovereigns).",
             accent = arcanaCyan,
+        )
+    }
+    if (e.extraBoardColumns > 0) {
+        items += MechanicEntry(
+            label = "+${e.extraBoardColumns} Board Column & Row",
+            explanation = "Expands the battlefield by +${e.extraBoardColumns} column and row per stack, growing from 8×8 up to 13×13 at Rank 5 with more starting pieces for both sides.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.rewardBonusPct > 0) {
+        items += MechanicEntry(
+            label = "+${e.rewardBonusPct}% Score & Coins Bonus",
+            explanation = "Each stack permanently adds +${e.rewardBonusPct}% to your Score and Sovereign payouts at the end of every battle (stacking up to +125% at Rank 5, and combining additively with Curse multipliers).",
+            accent = royalGold,
         )
     }
     // Tradeoffs / Curses

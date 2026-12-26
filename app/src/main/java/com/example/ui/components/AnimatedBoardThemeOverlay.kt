@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import com.example.game.BoardSkinStyle
+import com.example.ui.GraphicsQuality
+import com.example.ui.LocalGraphicsQuality
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -36,15 +38,35 @@ fun AnimatedBoardThemeOverlay(
     ambientPhase: Float,
     modifier: Modifier = Modifier,
     isMiniPreview: Boolean = false,
+    quality: GraphicsQuality = LocalGraphicsQuality.current,
 ) {
-    if (!style.isAnimatedBoardStyle()) return
+    if (!style.isAnimatedBoardStyle() || !quality.enableLivingOverlays) return
     Canvas(modifier = modifier.fillMaxSize()) {
         drawAnimatedBoardFrameOverlay(
             style = style,
             livingPhase = livingPhase,
             ambientPhase = ambientPhase,
-            isMiniPreview = isMiniPreview,
+            isMiniPreview = isMiniPreview || quality == GraphicsQuality.MEDIUM,
         )
+        if (quality.enableSpecularBloom) {
+            // Soft outer atmospheric bloom accent unique to ULTRA 2.5D
+            val auraColor = when (style) {
+                BoardSkinStyle.VERDANT_FOREST -> Color(0xFF6EF582)
+                BoardSkinStyle.ABYSSAL_TEMPEST -> Color(0xFF56D2FF)
+                BoardSkinStyle.EMBER_SANCTUARY -> Color(0xFFFF7A26)
+                BoardSkinStyle.YANDERE_HEART -> Color(0xFFFF4DA6)
+                else -> Color.Transparent
+            }
+            val pulse = 0.72f + 0.28f * sin(ambientPhase * 2f * PI.toFloat())
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, auraColor.copy(alpha = 0.14f * pulse)),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = size.maxDimension * 0.72f,
+                ),
+                size = size,
+            )
+        }
     }
 }
 

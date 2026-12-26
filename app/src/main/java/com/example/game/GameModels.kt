@@ -94,6 +94,8 @@ data class ModifierEffect(
     val draftRerolls: Int = 0,
     val altarExtraChoices: Int = 0,
     val rerollCostDiscount: Int = 0,
+    val extraBoardColumns: Int = 0,
+    val rewardBonusPct: Int = 0,
 )
 
 data class RogueModifier(
@@ -160,6 +162,8 @@ data class AggregatedModifiers(
     val draftRerolls: Int = 0,
     val altarExtraChoices: Int = 0,
     val rerollCostDiscount: Int = 0,
+    val extraBoardColumns: Int = 0,
+    val rewardBonusPct: Int = 0,
 ) {
     companion object {
         fun from(active: Map<String, Int>): AggregatedModifiers {
@@ -215,6 +219,8 @@ data class AggregatedModifiers(
             var draftRerolls = 0
             var altarExtraChoices = 0
             var rerollCostDiscount = 0
+            var extraBoardColumns = 0
+            var rewardBonusPct = 0
 
             for ((id, stacks) in active) {
                 if (stacks <= 0) continue
@@ -278,6 +284,8 @@ data class AggregatedModifiers(
                 draftRerolls += e.draftRerolls * stacks
                 altarExtraChoices += e.altarExtraChoices * stacks
                 rerollCostDiscount += e.rerollCostDiscount * stacks
+                extraBoardColumns += e.extraBoardColumns * stacks
+                rewardBonusPct += e.rewardBonusPct * stacks
             }
 
             return AggregatedModifiers(
@@ -333,6 +341,8 @@ data class AggregatedModifiers(
                 draftRerolls = draftRerolls,
                 altarExtraChoices = altarExtraChoices.coerceAtMost(2),
                 rerollCostDiscount = rerollCostDiscount,
+                extraBoardColumns = extraBoardColumns.coerceIn(0, 5),
+                rewardBonusPct = rewardBonusPct.coerceAtLeast(0),
             )
         }
     }
@@ -508,4 +518,8 @@ data class GameOutcomeInfo(
     val streakBonusCoins: Int = 0,
     val curseStacks: Int = 0,
     val curseMultiplier: Double = 1.0,
+    val boardBonusStacks: Int = 0,
+    val boardBonusPct: Int = 0,
+    val boardSize: Int = CheckersEngine.BOARD_SIZE,
+    val totalMultiplier: Double = 1.0,
 )

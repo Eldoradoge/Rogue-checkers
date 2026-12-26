@@ -5,6 +5,7 @@ import kotlin.math.abs
 
 object CheckersEngine {
     const val BOARD_SIZE = 8
+    const val MAX_BOARD_SIZE = 13
     const val MAX_NO_PROGRESS_PLIES = 48
 
     private var nextEffectId = 1L
@@ -14,28 +15,36 @@ object CheckersEngine {
 
     fun isDarkSquare(row: Int, col: Int): Boolean = (row + col) % 2 == 1
 
-    fun inBounds(row: Int, col: Int): Boolean = row in 0 until BOARD_SIZE && col in 0 until BOARD_SIZE
+    fun inBounds(row: Int, col: Int, boardSize: Int = BOARD_SIZE): Boolean =
+        row in 0 until boardSize && col in 0 until boardSize
 
     fun createInitialBoard(
         mode: GameMode,
         floor: Int = 1,
         mods: AggregatedModifiers = AggregatedModifiers(),
+        boardSize: Int = BOARD_SIZE,
     ): List<CheckerPiece> {
+        val size = if (mode == GameMode.ROGUELIKE) {
+            boardSize.coerceIn(BOARD_SIZE, MAX_BOARD_SIZE)
+        } else {
+            BOARD_SIZE
+        }
+        val centerCol = (size - 1) / 2.0
         val pieces = mutableListOf<CheckerPiece>()
         var idCounter = 1
 
         // DARK pieces (rows 0..2)
         for (row in 0..2) {
-            for (col in 0 until BOARD_SIZE) {
+            for (col in 0 until size) {
                 if (isDarkSquare(row, col)) {
                     pieces += CheckerPiece(id = idCounter++, row = row, col = col, owner = Player.DARK)
                 }
             }
         }
 
-        // RED pieces (rows 5..7)
-        for (row in 5..7) {
-            for (col in 0 until BOARD_SIZE) {
+        // RED pieces (bottom 3 rows)
+        for (row in (size - 3) until size) {
+            for (col in 0 until size) {
                 if (isDarkSquare(row, col)) {
                     pieces += CheckerPiece(id = idCounter++, row = row, col = col, owner = Player.RED)
                 }
@@ -44,8 +53,12 @@ object CheckersEngine {
 
         if (mode != GameMode.ROGUELIKE) return pieces
 
-        // Apply extra pawns for player
-        val extraSpawnCoords = listOf(SquarePos(4, 3), SquarePos(4, 5), SquarePos(4, 1), SquarePos(4, 7))
+        // Apply extra pawns for player (row immediately ahead of RED's frontline, center outward)
+        val redExtraRow = size - 4
+        val extraSpawnCoords = (0 until size)
+            .filter { isDarkSquare(redExtraRow, it) }
+            .sortedWith(compareBy<Int> { abs(it - centerCol) }.thenBy { it })
+            .map { SquarePos(redExtraRow, it) }
         var spawned = 0
         for (pos in extraSpawnCoords) {
             if (spawned >= mods.extraPawns) break
@@ -55,8 +68,12 @@ object CheckersEngine {
             }
         }
 
-        // Apply extra pawns for enemy (Curse pact)
-        val enemyExtraCoords = listOf(SquarePos(3, 4), SquarePos(3, 2), SquarePos(3, 6), SquarePos(3, 0))
+        // Apply extra pawns for enemy (Curse pact, row immediately ahead of DARK's frontline, center outward)
+        val enemyExtraRow = 3
+        val enemyExtraCoords = (0 until size)
+            .filter { isDarkSquare(enemyExtraRow, it) }
+            .sortedWith(compareBy<Int> { abs(it - centerCol) }.thenByDescending { it })
+            .map { SquarePos(enemyExtraRow, it) }
         var enemySpawned = 0
         for (pos in enemyExtraCoords) {
             if (enemySpawned >= mods.enemyExtraPawn) break
@@ -71,7 +88,7 @@ object CheckersEngine {
             var sacrificed = 0
             val backCandidates = pieces
                 .filter { it.owner == Player.RED }
-                .sortedWith(compareByDescending<CheckerPiece> { it.row }.thenByDescending { abs(it.col - 3.5) })
+                .sortedWith(compareByDescending<CheckerPiece> { it.row }.thenByDescending { abs(it.col - centerCol) })
                 .map { it.id }
             for (id in backCandidates) {
                 if (sacrificed >= mods.playerPawnSacrifice) break
@@ -83,12 +100,12 @@ object CheckersEngine {
 
         // Prioritize frontline RED pieces (lowest row index first, center favored)
         val redFrontlineIds = pieces.filter { it.owner == Player.RED }
-            .sortedWith(compareBy<CheckerPiece> { it.row }.thenBy { abs(it.col - 3.5) })
+            .sortedWith(compareBy<CheckerPiece> { it.row }.thenBy { abs(it.col - centerCol) })
             .map { it.id }
-        val redBackrankIds = pieces.filter { it.owner == Player.RED && it.row == 7 }
-            .sortedBy { abs(it.col - 3.5) }
+        val redBackrankIds = pieces.filter { it.owner == Player.RED && it.row == size - 1 }
+            .sortedBy { abs(it.col - centerCol) }
             .map { it.id }
-        val redFrontRowIds = pieces.filter { it.owner == Player.RED && it.row == 5 }
+        val redFrontRowIds = pieces.filter { it.owner == Player.RED && it.row == size - 3 }
             .map { it.id }
             .toSet()
 
@@ -129,7 +146,7 @@ object CheckersEngine {
         // Apply enemy pawn removals (clamping enemy count >= 1)
         if (mods.enemyPawnRemove > 0) {
             val darkRemovalCandidates = pieces.filter { it.owner == Player.DARK }
-                .sortedWith(compareBy<CheckerPiece> { it.row }.thenByDescending { abs(it.col - 3.5) })
+                .sortedWith(compareBy<CheckerPiece> { it.row }.thenByDescending { abs(it.col - centerCol) })
                 .map { it.id }
             var removed = 0
             for (id in darkRemovalCandidates) {
@@ -142,7 +159,7 @@ object CheckersEngine {
 
         // Apply escalating DARK enemy buffs by floor + Curse pacts, then subtract player strips/demotes
         val darkFrontlineIds = pieces.filter { it.owner == Player.DARK }
-            .sortedWith(compareByDescending<CheckerPiece> { it.row }.thenBy { abs(it.col - 3.5) })
+            .sortedWith(compareByDescending<CheckerPiece> { it.row }.thenBy { abs(it.col - centerCol) })
             .map { it.id }
 
         val baseEnemyShieldCount = when {
@@ -246,6 +263,7 @@ object CheckersEngine {
         board: List<CheckerPiece>,
         player: Player,
         forcedPieceId: Int? = null,
+        boardSize: Int = BOARD_SIZE,
     ): List<CheckerMove> {
         val candidates = if (forcedPieceId != null) {
             board.filter { it.owner == player && it.id == forcedPieceId && it.frozenTurns <= 0 }
@@ -256,12 +274,12 @@ object CheckersEngine {
 
         val occupied = HashMap<Int, CheckerPiece>(board.size * 2)
         for (p in board) {
-            occupied[p.row * BOARD_SIZE + p.col] = p
+            occupied[p.row * boardSize + p.col] = p
         }
 
         val captures = mutableListOf<CheckerMove>()
         for (piece in candidates) {
-            collectCapturesForPiece(piece, occupied, captures)
+            collectCapturesForPiece(piece, occupied, captures, boardSize)
         }
         if (captures.isNotEmpty() || forcedPieceId != null) {
             return captures
@@ -269,7 +287,7 @@ object CheckersEngine {
 
         val simpleMoves = mutableListOf<CheckerMove>()
         for (piece in candidates) {
-            collectSimpleMovesForPiece(piece, occupied, simpleMoves)
+            collectSimpleMovesForPiece(piece, occupied, simpleMoves, boardSize)
         }
         return simpleMoves
     }
@@ -293,6 +311,7 @@ object CheckersEngine {
         piece: CheckerPiece,
         occupied: Map<Int, CheckerPiece>,
         out: MutableList<CheckerMove>,
+        boardSize: Int,
     ) {
         val dirs = moveDirections(piece)
         if (piece.isKing && piece.hasFlyingKing) {
@@ -300,8 +319,8 @@ object CheckersEngine {
                 var r = piece.row + dr
                 var c = piece.col + dc
                 var metEnemy: CheckerPiece? = null
-                while (inBounds(r, c)) {
-                    val occupant = occupied[r * BOARD_SIZE + c]
+                while (inBounds(r, c, boardSize)) {
+                    val occupant = occupied[r * boardSize + c]
                     if (occupant == null) {
                         if (metEnemy != null) {
                             out += CheckerMove(
@@ -331,10 +350,10 @@ object CheckersEngine {
                 val midC = piece.col + dc
                 val landR = piece.row + dr * 2
                 val landC = piece.col + dc * 2
-                if (!inBounds(landR, landC)) continue
-                val mid = occupied[midR * BOARD_SIZE + midC] ?: continue
+                if (!inBounds(landR, landC, boardSize)) continue
+                val mid = occupied[midR * boardSize + midC] ?: continue
                 if (mid.owner == piece.owner) continue
-                if (occupied[landR * BOARD_SIZE + landC] == null) {
+                if (occupied[landR * boardSize + landC] == null) {
                     out += CheckerMove(
                         pieceId = piece.id,
                         fromRow = piece.row,
@@ -354,14 +373,15 @@ object CheckersEngine {
         piece: CheckerPiece,
         occupied: Map<Int, CheckerPiece>,
         out: MutableList<CheckerMove>,
+        boardSize: Int,
     ) {
         val dirs = moveDirections(piece)
         if (piece.isKing && piece.hasFlyingKing) {
             for ((dr, dc) in dirs) {
                 var r = piece.row + dr
                 var c = piece.col + dc
-                while (inBounds(r, c)) {
-                    if (occupied[r * BOARD_SIZE + c] != null) break
+                while (inBounds(r, c, boardSize)) {
+                    if (occupied[r * boardSize + c] != null) break
                     out += CheckerMove(piece.id, piece.row, piece.col, r, c)
                     r += dr
                     c += dc
@@ -371,8 +391,8 @@ object CheckersEngine {
             for ((dr, dc) in dirs) {
                 val toR = piece.row + dr
                 val toC = piece.col + dc
-                if (!inBounds(toR, toC)) continue
-                if (occupied[toR * BOARD_SIZE + toC] == null) {
+                if (!inBounds(toR, toC, boardSize)) continue
+                if (occupied[toR * boardSize + toC] == null) {
                     out += CheckerMove(piece.id, piece.row, piece.col, toR, toC)
                 }
             }
@@ -385,10 +405,10 @@ object CheckersEngine {
                 val midC = piece.col + dc
                 val landR = piece.row + dr * 2
                 val landC = piece.col + dc * 2
-                if (!inBounds(landR, landC)) continue
-                val mid = occupied[midR * BOARD_SIZE + midC] ?: continue
+                if (!inBounds(landR, landC, boardSize)) continue
+                val mid = occupied[midR * boardSize + midC] ?: continue
                 if (mid.owner != piece.owner) continue
-                if (occupied[landR * BOARD_SIZE + landC] == null) {
+                if (occupied[landR * boardSize + landC] == null) {
                     out += CheckerMove(piece.id, piece.row, piece.col, landR, landC)
                 }
             }
@@ -403,6 +423,7 @@ object CheckersEngine {
         revivesRemaining: Int = 0,
         isMultiJumpContinuation: Boolean = false,
         emitEffects: Boolean = true,
+        boardSize: Int = BOARD_SIZE,
     ): MoveOutcome {
         val nextBoard = board.toMutableList()
         val attackerIndex = nextBoard.indexOfFirst { it.id == move.pieceId }
@@ -436,7 +457,7 @@ object CheckersEngine {
         val playerCrownRow = mods.pawnPromotionRowShift.coerceIn(0, 2)
 
         if (!move.isCapture) {
-            val shouldCrown = !attacker.isKing && isCrownRow(attacker.owner, move.toRow, playerCrownRow)
+            val shouldCrown = !attacker.isKing && isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
             var moved = attacker.copy(
                 row = move.toRow,
                 col = move.toCol,
@@ -458,7 +479,7 @@ object CheckersEngine {
                         effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "+WARD!"))
                     }
                     if (mods.spawnPawnOnCrown > 0) {
-                        summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects)
+                        summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects, boardSize = boardSize)
                     }
                     if (mods.burnEnemyOnCrown > 0) {
                         val smiteRes = applyCrownSmite(nextBoard, mods.burnEnemyOnCrown, effects)
@@ -574,7 +595,7 @@ object CheckersEngine {
         }
 
         // Standard capture succeeds (or pierced straight through shield!)
-        val shouldCrown = !attacker.isKing && isCrownRow(attacker.owner, move.toRow, playerCrownRow)
+        val shouldCrown = !attacker.isKing && isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
         var movedAttacker = attacker.copy(
             row = move.toRow,
             col = move.toCol,
@@ -627,7 +648,7 @@ object CheckersEngine {
                     effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "+WARD!"))
                 }
                 if (mods.spawnPawnOnCrown > 0) {
-                    summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects)
+                    summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects, boardSize = boardSize)
                 }
                 if (mods.burnEnemyOnCrown > 0) {
                     val smiteRes = applyCrownSmite(nextBoard, mods.burnEnemyOnCrown, effects)
@@ -655,13 +676,13 @@ object CheckersEngine {
         if (attacker.owner == Player.RED && mods.spawnPawnOnCaptureEvery > 0) {
             val totalCapNow = playerCapturesSoFar + 1
             if (totalCapNow % mods.spawnPawnOnCaptureEvery == 0) {
-                summonedCount += summonFriendlyPawns(nextBoard, 1, mods, effects)
+                summonedCount += summonFriendlyPawns(nextBoard, 1, mods, effects, boardSize = boardSize)
             }
         }
 
         // Regicide Grace: slaying an enemy King raises a fresh pawn immediately
         if (attacker.owner == Player.RED && target.isKing && mods.kingCaptureRevive) {
-            val raised = summonFriendlyPawns(nextBoard, 1, mods, effects, label = "REBORN!")
+            val raised = summonFriendlyPawns(nextBoard, 1, mods, effects, label = "REBORN!", boardSize = boardSize)
             if (raised > 0) {
                 summonedCount += raised
                 kingCaptureReviveTriggered = true
@@ -726,13 +747,13 @@ object CheckersEngine {
 
         // Soul Revive when a RED piece is destroyed and revivesRemaining > 0
         if (playerLost > 0 && revivesRemaining > 0 && emitEffects) {
-            val raised = summonFriendlyPawns(nextBoard, 1, mods, effects, label = "REVIVED!")
+            val raised = summonFriendlyPawns(nextBoard, 1, mods, effects, label = "REVIVED!", boardSize = boardSize)
             revivedCount += raised
         }
 
         // In classic American checkers, promotion ends the turn immediately even if another capture exists.
         val multiJump = attackerAlive && !shouldCrown &&
-            getLegalMoves(nextBoard, movedAttacker.owner, forcedPieceId = movedAttacker.id).isNotEmpty()
+            getLegalMoves(nextBoard, movedAttacker.owner, forcedPieceId = movedAttacker.id, boardSize = boardSize).isNotEmpty()
         if (multiJump || isMultiJumpContinuation) {
             effects?.add(
                 BoardEffect(
@@ -773,10 +794,11 @@ object CheckersEngine {
         mods: AggregatedModifiers,
         effects: MutableList<BoardEffect>?,
         label: String = "RAISED!",
+        boardSize: Int = BOARD_SIZE,
     ): Int {
         var raised = 0
         repeat(count) {
-            val openSquare = findOpenBackRankSquare(board, Player.RED) ?: return raised
+            val openSquare = findOpenBackRankSquare(board, Player.RED, boardSize) ?: return raised
             board += CheckerPiece(
                 id = nextRevivedPieceId++,
                 row = openSquare.row,
@@ -854,11 +876,19 @@ object CheckersEngine {
         return kills to score
     }
 
-    private fun findOpenBackRankSquare(board: List<CheckerPiece>, owner: Player): SquarePos? {
+    private fun findOpenBackRankSquare(
+        board: List<CheckerPiece>,
+        owner: Player,
+        boardSize: Int = BOARD_SIZE,
+    ): SquarePos? {
         val occupied = board.map { SquarePos(it.row, it.col) }.toSet()
-        val rows = if (owner == Player.RED) listOf(7, 6, 5) else listOf(0, 1, 2)
+        val rows = if (owner == Player.RED) {
+            listOf(boardSize - 1, boardSize - 2, boardSize - 3)
+        } else {
+            listOf(0, 1, 2)
+        }
         for (row in rows) {
-            for (col in 0 until BOARD_SIZE) {
+            for (col in 0 until boardSize) {
                 if (isDarkSquare(row, col)) {
                     val pos = SquarePos(row, col)
                     if (pos !in occupied) return pos
@@ -868,16 +898,26 @@ object CheckersEngine {
         return null
     }
 
-    private fun isCrownRow(owner: Player, row: Int, playerCrownRow: Int = 0): Boolean =
-        (owner == Player.RED && row <= playerCrownRow) || (owner == Player.DARK && row == BOARD_SIZE - 1)
+    private fun isCrownRow(
+        owner: Player,
+        row: Int,
+        playerCrownRow: Int = 0,
+        boardSize: Int = BOARD_SIZE,
+    ): Boolean =
+        (owner == Player.RED && row <= playerCrownRow) || (owner == Player.DARK && row == boardSize - 1)
 
-    fun evaluateWinner(board: List<CheckerPiece>, nextTurn: Player, noProgressPlies: Int): Pair<Boolean, Player?> {
+    fun evaluateWinner(
+        board: List<CheckerPiece>,
+        nextTurn: Player,
+        noProgressPlies: Int,
+        boardSize: Int = BOARD_SIZE,
+    ): Pair<Boolean, Player?> {
         val redCount = board.count { it.owner == Player.RED }
         val darkCount = board.count { it.owner == Player.DARK }
         if (redCount == 0 && darkCount == 0) return true to null
         if (redCount == 0) return true to Player.DARK
         if (darkCount == 0) return true to Player.RED
-        val legal = getLegalMoves(board, nextTurn)
+        val legal = getLegalMoves(board, nextTurn, boardSize = boardSize)
         if (legal.isEmpty()) {
             // If player still has frozen pieces, turn will thaw & skip rather than ending the match
             val hasFrozen = board.any { it.owner == nextTurn && it.frozenTurns > 0 }

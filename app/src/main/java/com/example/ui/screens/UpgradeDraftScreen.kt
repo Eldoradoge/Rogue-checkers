@@ -281,6 +281,23 @@ fun UpgradeDraftScreen(
                         )
                     }
                 }
+                val boardBonusPct = state.activeBoardBonusPct()
+                if (boardBonusPct > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("draft_board_bonus_badge"),
+                    ) {
+                        Text(
+                            text = "${state.boardSize}×${state.boardSize} +${boardBonusPct}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
                 val curseStacks = state.activeCurseStacks()
                 if (curseStacks > 0) {
                     Surface(
