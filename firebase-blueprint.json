@@ -179,6 +179,62 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CloudSaveSnapshot": {
+      "title": "CloudSaveSnapshot",
+      "description": "Private full-account cloud save snapshot synced with the player's local cache file using newest-save-wins reconciliation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player."
+        },
+        "savedAtMillis": {
+          "type": "integer",
+          "description": "Client epoch timestamp in milliseconds when the save snapshot was produced."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name (1-40 chars)."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Current Sovereign coin balance."
+        },
+        "bestRogueFloor": {
+          "type": "integer",
+          "description": "Highest roguelike floor reached."
+        },
+        "totalWins": {
+          "type": "integer",
+          "description": "Total completed wins."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized account stores & settings snapshot (1-450000 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial cloud save creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud save upload (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "savedAtMillis",
+        "displayName",
+        "coins",
+        "bestRogueFloor",
+        "totalWins",
+        "payloadJson",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -189,6 +245,10 @@
     "/users/{userId}/matches/{matchId}": {
       "schema": { "$ref": "MatchRecord" },
       "description": "Player's immutable match history subcollection."
+    },
+    "/users/{userId}/cloudSave/{saveId}": {
+      "schema": { "$ref": "CloudSaveSnapshot" },
+      "description": "Player's private cloud save snapshot (saveId = 'latest') owned strictly by userId."
     },
     "/leaderboard/{entryId}": {
       "schema": { "$ref": "LeaderboardEntry" },

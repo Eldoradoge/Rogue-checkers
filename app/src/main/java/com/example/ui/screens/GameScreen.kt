@@ -41,18 +41,31 @@ import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +88,8 @@ import com.example.game.PieceSkin
 import com.example.game.Player
 import com.example.game.RogueModifierCatalog
 import com.example.ui.GameUiState
+import com.example.ui.GraphicsQuality
+import com.example.ui.LocalGraphicsQuality
 import com.example.ui.components.CheckersBoardView
 import com.example.ui.components.ModifierChip
 import com.example.ui.components.gothicCryptBackdrop
@@ -84,6 +99,7 @@ import com.example.ui.theme.BloodRose
 import com.example.ui.theme.BurnishedCrimson
 import com.example.ui.theme.EmeraldRelic
 import com.example.ui.theme.ObsidianNight
+import com.example.ui.theme.ObsidianOutline
 
 @Composable
 fun GameScreen(
@@ -105,6 +121,8 @@ fun GameScreen(
     comboSkin: ComboSkin = ComboSkinCatalog.comboSkins.first(),
     musicEnabled: Boolean = true,
     onToggleMusic: () -> Unit = {},
+    graphicsQuality: GraphicsQuality = LocalGraphicsQuality.current,
+    onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
     activeTalkingCue: com.example.audio.RivalVoiceCue? = null,
 ) {
     BackHandler { onBack() }
@@ -113,7 +131,28 @@ fun GameScreen(
     val darkPieces = state.board.filter { it.owner == Player.DARK }
     val redKings = redPieces.count { it.isKing }
     val darkKings = darkPieces.count { it.isKing }
+    val isLocalPvp = state.mode == GameMode.LOCAL_PVP
+    val darkComboSkin = remember(comboSkin) { ComboSkinCatalog.darkPlayerVariant(comboSkin) }
     var isDraggingPiece by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+
+    if (showSettingsSheet) {
+        GameSettingsSheet(
+            musicEnabled = musicEnabled,
+            soundEnabled = soundEnabled,
+            hapticsEnabled = hapticsEnabled,
+            graphicsQuality = graphicsQuality,
+            onToggleMusic = onToggleMusic,
+            onToggleSound = onToggleSound,
+            onToggleHaptics = onToggleHaptics,
+            onSetGraphicsQuality = onSetGraphicsQuality,
+            onRestart = {
+                showSettingsSheet = false
+                onRestart()
+            },
+            onDismiss = { showSettingsSheet = false },
+        )
+    }
 
     state.outcome?.let { outcome ->
         OutcomeDialog(
@@ -136,7 +175,9 @@ fun GameScreen(
 
         val topControlsBar: @Composable () -> Unit = {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isCompactHeight) 48.dp else 56.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -154,12 +195,13 @@ fun GameScreen(
                             tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = if (state.mode == GameMode.ROGUELIKE) "CRYPT ${state.floor}" else state.mode.label.uppercase(),
                             style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                             color = BrassGoldBright,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = if (state.mode == GameMode.ROGUELIKE) {
@@ -171,6 +213,7 @@ fun GameScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -190,43 +233,13 @@ fun GameScreen(
                         }
                     }
                     IconButton(
-                        onClick = onToggleMusic,
-                        modifier = Modifier.testTag("game_music_button"),
+                        onClick = { showSettingsSheet = true },
+                        modifier = Modifier.testTag("game_settings_button"),
                     ) {
                         Icon(
-                            imageVector = if (musicEnabled) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
-                            contentDescription = if (musicEnabled) "Mute background music" else "Unmute background music",
-                            tint = if (musicEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleSound,
-                        modifier = Modifier.testTag("game_sound_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = if (soundEnabled) "Mute sound effects" else "Unmute sound effects",
-                            tint = if (soundEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleHaptics,
-                        modifier = Modifier.testTag("game_haptics_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Vibration,
-                            contentDescription = if (hapticsEnabled) "Disable haptics" else "Enable haptics",
-                            tint = if (hapticsEnabled) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                        )
-                    }
-                    IconButton(
-                        onClick = onRestart,
-                        modifier = Modifier.testTag("game_restart_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Restart match",
-                            tint = MaterialTheme.colorScheme.onBackground,
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "Game settings",
+                            tint = BrassGoldBright,
                         )
                     }
                 }
@@ -250,6 +263,11 @@ fun GameScreen(
                     subtitle = if (state.mode == GameMode.ROGUELIKE) {
                         CheckersEngine.getFloorAffixSummary(state.floor, state.bossModifiers.size)
                     } else null,
+                    activeCombo = if (isLocalPvp) state.darkCaptureCombo else 0,
+                    comboLabel = if (isLocalPvp && state.darkCaptureCombo > 0) "P2 ${state.darkCaptureCombo}×" else null,
+                    comboAccentColor = darkComboSkin.accentColor,
+                    comboPrimaryColor = darkComboSkin.primaryColor,
+                    isCompactHeight = isCompactHeight,
                 )
                 if (state.mode == GameMode.ROGUELIKE && state.bossModifiers.isNotEmpty()) {
                     Row(
@@ -295,8 +313,10 @@ fun GameScreen(
                 subtitle = if (state.mode == GameMode.ROGUELIKE) "Run Score: ${state.runScore + state.matchScore}  •  Slain: ${state.capturesThisMatch}" else "Captures: ${state.capturesThisMatch}",
                 revivesRemaining = if (state.mode == GameMode.ROGUELIKE) state.revivesRemaining else 0,
                 activeCombo = state.captureCombo,
+                comboLabel = if (isLocalPvp && state.captureCombo > 0) "P1 ${state.captureCombo}×" else null,
                 comboAccentColor = comboSkin.accentColor,
                 comboPrimaryColor = comboSkin.primaryColor,
+                isCompactHeight = isCompactHeight,
             )
         }
 
@@ -449,6 +469,13 @@ fun GameScreen(
                 comboPulseKey = state.comboPulseCounter,
                 lastComboBonusScore = state.lastComboBonusScore,
                 lastComboBonusCoins = state.lastComboBonusCoins,
+                darkCombo = if (isLocalPvp) state.darkCaptureCombo else 0,
+                darkComboSkin = darkComboSkin,
+                darkComboPulseKey = if (isLocalPvp) state.darkComboPulseCounter else 0,
+                darkLastComboBonusScore = if (isLocalPvp) state.darkLastComboBonusScore else 0,
+                darkLastComboBonusCoins = if (isLocalPvp) state.darkLastComboBonusCoins else 0,
+                activeComboOwner = if (isLocalPvp) state.activeComboOwner else null,
+                isLocalPvp = isLocalPvp,
                 talkingCue = activeTalkingCue,
                 boardSize = state.boardSize,
                 onSquareTap = onSquareTap,
@@ -530,8 +557,10 @@ private fun SideStatusBar(
     subtitle: String?,
     revivesRemaining: Int = 0,
     activeCombo: Int = 0,
+    comboLabel: String? = null,
     comboAccentColor: Color = BrassGoldBright,
     comboPrimaryColor: Color = BrassGold,
+    isCompactHeight: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -540,12 +569,14 @@ private fun SideStatusBar(
             width = if (isTurn) 1.5.dp else 1.dp,
             color = if (isTurn) BrassGold.copy(alpha = 0.82f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(if (isCompactHeight) 56.dp else 66.dp),
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -568,12 +599,22 @@ private fun SideStatusBar(
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(
                             text = name,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (isThinking) {
                             CircularProgressIndicator(
@@ -586,6 +627,7 @@ private fun SideStatusBar(
                                 text = "TURN",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrassGoldBright,
+                                maxLines = 1,
                             )
                         }
                         if (activeCombo > 0) {
@@ -596,10 +638,11 @@ private fun SideStatusBar(
                                 modifier = Modifier.testTag("game_combo_crest"),
                             ) {
                                 Text(
-                                    text = "${activeCombo}×",
+                                    text = comboLabel ?: "${activeCombo}×",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = comboAccentColor,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
@@ -610,32 +653,259 @@ private fun SideStatusBar(
                             text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
-            Column(horizontalAlignment = Alignment.End) {
+            Spacer(Modifier.width(8.dp))
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Text(
                     text = "$pieceCount LEFT",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
                 )
-                if (kingCount > 0) {
-                    Text(
-                        text = "$kingCount REGENT${if (kingCount > 1) "S" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BrassGoldBright,
+                val secondaryText = when {
+                    kingCount > 0 -> "$kingCount REGENT${if (kingCount > 1) "S" else ""}"
+                    revivesRemaining > 0 -> "$revivesRemaining REVIVE"
+                    else -> ""
+                }
+                val secondaryColor = when {
+                    kingCount > 0 -> BrassGoldBright
+                    revivesRemaining > 0 -> EmeraldRelic
+                    else -> Color.Transparent
+                }
+                Text(
+                    text = secondaryText.ifEmpty { " " },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondaryColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GameSettingsSheet(
+    musicEnabled: Boolean,
+    soundEnabled: Boolean,
+    hapticsEnabled: Boolean,
+    graphicsQuality: GraphicsQuality,
+    onToggleMusic: () -> Unit,
+    onToggleSound: () -> Unit,
+    onToggleHaptics: () -> Unit,
+    onSetGraphicsQuality: (GraphicsQuality) -> Unit,
+    onRestart: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Filled.Settings, contentDescription = null, tint = BrassGoldBright)
+                Text(
+                    text = "Game Settings",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    GameSettingToggleRow(
+                        icon = if (musicEnabled) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
+                        title = "Background Music",
+                        checked = musicEnabled,
+                        onToggle = onToggleMusic,
+                        testTag = "game_music_button",
                     )
-                } else if (revivesRemaining > 0) {
-                    Text(
-                        text = "$revivesRemaining REVIVE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldRelic,
+                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                    GameSettingToggleRow(
+                        icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        title = "Sound Effects & Voices",
+                        checked = soundEnabled,
+                        onToggle = onToggleSound,
+                        testTag = "game_sound_button",
+                    )
+                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                    GameSettingToggleRow(
+                        icon = Icons.Filled.Vibration,
+                        title = "Haptic Feedback",
+                        checked = hapticsEnabled,
+                        onToggle = onToggleHaptics,
+                        testTag = "game_haptics_button",
                     )
                 }
             }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.Tune, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = "Graphics Quality",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Text(
+                            text = graphicsQuality.shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (graphicsQuality == GraphicsQuality.ULTRA) BrassGoldBright else EmeraldRelic,
+                        )
+                    }
+                    Slider(
+                        value = graphicsQuality.level.toFloat(),
+                        onValueChange = { raw ->
+                            val next = GraphicsQuality.fromLevel(raw.roundToInt().coerceIn(0, 3))
+                            if (next != graphicsQuality) onSetGraphicsQuality(next)
+                        },
+                        valueRange = 0f..3f,
+                        steps = 2,
+                        colors = SliderDefaults.colors(
+                            thumbColor = BrassGoldBright,
+                            activeTrackColor = BrassGold,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainer,
+                            activeTickColor = ObsidianNight,
+                            inactiveTickColor = ObsidianOutline,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("game_settings_graphics_slider"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        GraphicsQuality.entries.forEach { tier ->
+                            val selected = tier == graphicsQuality
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 64.dp, height = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSetGraphicsQuality(tier) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = tier.shortLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (selected) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onRestart,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, BloodRose.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("game_restart_button"),
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, tint = BloodRose, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Restart Match", color = BloodRose, fontWeight = FontWeight.Bold)
+            }
         }
+    }
+}
+
+@Composable
+private fun GameSettingToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle() },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ObsidianNight,
+                checkedTrackColor = BrassGoldBright,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
+        )
     }
 }
 

@@ -290,7 +290,7 @@ class RivalVoiceManager(context: Context) {
         val match = rankedVoices.firstOrNull { it.name == name } ?: return
         playerVoice = match
         usingDistinctVoices = playerVoice?.name != opponentVoice?.name
-        prefs.edit { putString(KEY_PLAYER_VOICE, name) }
+        prefs.edit(commit = true) { putString(KEY_PLAYER_VOICE, name) }
         clearCachedWavs()
     }
 
@@ -298,7 +298,7 @@ class RivalVoiceManager(context: Context) {
         val match = rankedVoices.firstOrNull { it.name == name } ?: return
         opponentVoice = match
         usingDistinctVoices = playerVoice?.name != opponentVoice?.name
-        prefs.edit { putString(KEY_OPPONENT_VOICE, name) }
+        prefs.edit(commit = true) { putString(KEY_OPPONENT_VOICE, name) }
         clearCachedWavs()
     }
 

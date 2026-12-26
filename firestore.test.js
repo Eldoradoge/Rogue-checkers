@@ -232,3 +232,73 @@ test("Account deletion allows owners to erase all data and denies cross-user del
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
 });
 
+test("Cloud save snapshot enforces strict owner isolation, fixed doc ID, and schema bounds", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = new Date(Date.now() - 5000);
+  const saveRef = (db) => db.collection("users").doc(ALICE_UID).collection("cloudSave").doc("latest");
+
+  const validPayload = {
+    userId: ALICE_UID,
+    savedAtMillis: Date.now() - 5000,
+    displayName: "Alice",
+    coins: 250,
+    bestRogueFloor: 6,
+    totalWins: 12,
+    payloadJson: JSON.stringify({ format: "rogue_checkers_account_cache", version: 1, stores: {} }),
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  // Unauthenticated and cross-user reads/writes denied
+  await assertFails(saveRef(unauthDb).get());
+  await assertFails(saveRef(unauthDb).set(validPayload));
+  await assertFails(saveRef(bobDb).get());
+  await assertFails(saveRef(bobDb).set(validPayload));
+
+  // Owner create and get succeed
+  await assertSucceeds(saveRef(aliceDb).set(validPayload));
+  await assertSucceeds(saveRef(aliceDb).get());
+
+  // List denied and non-'latest' doc ID denied
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("cloudSave").get());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cloudSave").doc("other").set(validPayload)
+  );
+
+  // Partial update preserving immutable createdAt & userId succeeds
+  await assertSucceeds(
+    saveRef(aliceDb).update({
+      savedAtMillis: Date.now() - 1000,
+      coins: 500,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject ghost fields, future timestamps, and immutable field mutation
+  await assertFails(
+    saveRef(aliceDb).update({
+      isAdmin: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    saveRef(aliceDb).update({
+      coins: 999,
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+  await assertFails(
+    saveRef(aliceDb).update({
+      userId: BOB_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cross-user delete denied; owner delete succeeds
+  await assertFails(saveRef(bobDb).delete());
+  await assertSucceeds(saveRef(aliceDb).delete());
+});
+
+

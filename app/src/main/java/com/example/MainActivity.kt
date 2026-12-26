@@ -71,10 +71,12 @@ import com.example.audio.BackgroundMusicManager
 import com.example.audio.RivalVoiceManager
 import com.example.audio.SoundEffectsManager
 import com.example.data.AccountAvatarStore
+import com.example.data.AccountCacheManager
+import com.example.data.CloudSaveManager
+import com.example.data.CloudSaveState
 import com.example.data.ComboSkinStore
 import com.example.data.LocalGameRepository
 import com.example.data.MusicTrackStore
-import com.example.data.ProgressBackupManager
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
 import com.example.legal.EulaPreferences
@@ -102,6 +104,20 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Automatically restore the active account's cache file if prefs are empty or older than cache
+        val activeKey = AccountCacheManager.getActiveAccountKey(this)
+        val cached = AccountCacheManager.loadAccountCacheSync(this, activeKey)
+        val currentLocalTs = AccountCacheManager.getLastLocalSaveMillis(this)
+        if (cached != null && (!AccountCacheManager.hasMeaningfulLocalProgress(this) || cached.savedAtMillis > currentLocalTs)) {
+            val avatarStore = AccountAvatarStore(this)
+            AccountCacheManager.restoreFromPayloadJsonSync(
+                context = this,
+                payloadJson = cached.payloadJson,
+                avatarStore = avatarStore,
+                avatarBase64 = cached.avatarBase64,
+                savedAtMillis = cached.savedAtMillis,
+            )
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -111,6 +127,22 @@ class MainActivity : ComponentActivity() {
                 AppContent()
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AccountCacheManager.saveAccountCacheSync(
+            context = applicationContext,
+            avatarStore = AccountAvatarStore(applicationContext),
+        )
+    }
+
+    override fun onDestroy() {
+        AccountCacheManager.saveAccountCacheSync(
+            context = applicationContext,
+            avatarStore = AccountAvatarStore(applicationContext),
+        )
+        super.onDestroy()
     }
 }
 
@@ -157,6 +189,12 @@ private fun OfflineGameShell(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
+                val appPrefs = app.getSharedPreferences("rogue_checkers_audio_prefs", Context.MODE_PRIVATE)
+                val savedMusic = appPrefs.getBoolean("music_enabled", true)
+                val savedSound = appPrefs.getBoolean("sound_enabled", true)
+                val savedHaptics = appPrefs.getBoolean("haptics_enabled", true)
+                val savedAiKey = appPrefs.getString("selected_ai_difficulty", null)
+                val savedAi = com.example.game.GameMode.entries.firstOrNull { it.apiKey == savedAiKey && it.isVsAi }
                 RogueCheckersViewModel(
                     repository = LocalGameRepository(app, currentUserId),
                     savedGameStore = SavedGameStore(app, currentUserId),
@@ -165,7 +203,12 @@ private fun OfflineGameShell(
                     musicTrackStore = MusicTrackStore(app, currentUserId),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
-                )
+                ).apply {
+                    setMusicEnabled(savedMusic)
+                    setSoundEnabled(savedSound)
+                    setHapticsEnabled(savedHaptics)
+                    if (savedAi != null) selectAiDifficulty(savedAi)
+                }
             }
         },
     )
@@ -181,22 +224,207 @@ private fun OfflineGameShell(
     val avatarBitmap by avatarStore.avatarBitmap.collectAsStateWithLifecycle()
     val initialMusicEnabled = remember(audioPrefs) { audioPrefs.getBoolean("music_enabled", true) }
     val initialSoundEnabled = remember(audioPrefs) { audioPrefs.getBoolean("sound_enabled", true) }
-    val initialHapticsEnabled = remember(audioPrefs) { audioPrefs.getBoolean("haptics_enabled", true) }
     var graphicsQuality by remember(audioPrefs) {
         mutableStateOf(GraphicsQuality.fromPref(audioPrefs.getString(GraphicsQuality.PREF_KEY, null)))
     }
-    val musicManager = remember(initialMusicEnabled) {
+    val musicManager = remember {
         BackgroundMusicManager().apply { setEnabled(initialMusicEnabled) }
+    }
+    remember(rivalVoiceManager) {
+        rivalVoiceManager.setEnabled(initialSoundEnabled)
+        true
     }
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isBusyWithBackup by remember { mutableStateOf(false) }
+    val cloudSaveManager = remember(context) { CloudSaveManager(context.applicationContext) }
+    var cloudSaveState by remember {
+        mutableStateOf(
+            CloudSaveState(
+                linkedUid = AccountCacheManager.getLinkedCloudUid(context),
+                linkedEmail = AccountCacheManager.getLinkedCloudEmail(context),
+                lastLocalSaveMillis = AccountCacheManager.getLastLocalSaveMillis(context),
+                lastCloudSaveMillis = AccountCacheManager.getLastCloudSaveMillis(context),
+            ),
+        )
+    }
 
-    LaunchedEffect(initialMusicEnabled, initialSoundEnabled, initialHapticsEnabled) {
-        vm.setMusicEnabled(initialMusicEnabled)
-        vm.setSoundEnabled(initialSoundEnabled)
-        vm.setHapticsEnabled(initialHapticsEnabled)
+    val reloadAllRuntimeState: () -> Unit = {
+        vm.reloadAllLocalStores()
+        avatarStore.reloadFromDisk()
+        rivalVoiceManager.reloadFromPrefs()
+        val m = audioPrefs.getBoolean("music_enabled", true)
+        val s = audioPrefs.getBoolean("sound_enabled", true)
+        val h = audioPrefs.getBoolean("haptics_enabled", true)
+        val aiKey = audioPrefs.getString("selected_ai_difficulty", null)
+        val aiMode = com.example.game.GameMode.entries.firstOrNull { it.apiKey == aiKey && it.isVsAi }
+        graphicsQuality = GraphicsQuality.fromPref(audioPrefs.getString(GraphicsQuality.PREF_KEY, null))
+        vm.setMusicEnabled(m)
+        musicManager.setEnabled(m)
+        vm.setSoundEnabled(s)
+        rivalVoiceManager.setEnabled(s)
+        vm.setHapticsEnabled(h)
+        if (aiMode != null) vm.selectAiDifficulty(aiMode)
+    }
+
+    val saveLocalCacheNow: (String?) -> Long = { explicitKey ->
+        val key = explicitKey ?: AccountCacheManager.getActiveAccountKey(context)
+        val saved = AccountCacheManager.saveAccountCacheSync(
+            context = context,
+            accountKey = key,
+            avatarStore = avatarStore,
+        ).getOrNull()
+        val ts = saved?.savedAtMillis ?: AccountCacheManager.getLastLocalSaveMillis(context)
+        cloudSaveState = cloudSaveState.copy(lastLocalSaveMillis = ts)
+        ts
+    }
+
+    val reconcileAccountSave: suspend (String, String?, Boolean, String?) -> Unit = { uid, email, isSwitchingAccount, previousKey ->
+        cloudSaveState = cloudSaveState.copy(isSyncing = true, statusMessage = "Checking cloud & local saves…", isError = false)
+        // Save the previous account before changing pointer when switching/linking
+        if (previousKey != null && previousKey != uid) {
+            AccountCacheManager.saveAccountCache(context, accountKey = previousKey, avatarStore = avatarStore)
+        }
+        AccountCacheManager.setActiveAccountMeta(
+            context = context,
+            accountKey = uid,
+            cloudLinkedUid = uid,
+            cloudLinkedEmail = email,
+        )
+        val localForUid = AccountCacheManager.loadAccountCacheSync(context, uid)
+        val cloudResult = cloudSaveManager.fetchAccountSave(expectedUid = uid)
+        val cloudSave = cloudResult.getOrNull()
+
+        if (cloudResult.isFailure) {
+            val errMsg = cloudResult.exceptionOrNull()?.message ?: "Cloud unreachable — using local save."
+            if (isSwitchingAccount && localForUid != null) {
+                AccountCacheManager.restoreFromPayloadJsonSync(
+                    context = context,
+                    payloadJson = localForUid.payloadJson,
+                    avatarStore = avatarStore,
+                    avatarBase64 = localForUid.avatarBase64,
+                    savedAtMillis = localForUid.savedAtMillis,
+                )
+                reloadAllRuntimeState()
+            }
+            val localTs = localForUid?.savedAtMillis ?: saveLocalCacheNow(uid)
+            cloudSaveState = cloudSaveState.copy(
+                linkedUid = uid,
+                linkedEmail = email,
+                lastLocalSaveMillis = localTs,
+                isSyncing = false,
+                statusMessage = errMsg,
+                isError = true,
+            )
+            snackbarHostState.showSnackbar(errMsg)
+        } else if (cloudSave != null && (localForUid == null || cloudSave.savedAtMillis > localForUid.savedAtMillis)) {
+            // Cloud save is newest (or the only save for this account) -> load it!
+            AccountCacheManager.restoreFromPayloadJsonSync(
+                context = context,
+                payloadJson = cloudSave.payloadJson,
+                avatarStore = avatarStore,
+                avatarBase64 = localForUid?.avatarBase64,
+                savedAtMillis = cloudSave.savedAtMillis,
+            )
+            AccountCacheManager.saveAccountCache(
+                context = context,
+                accountKey = uid,
+                avatarStore = avatarStore,
+                savedAtMillis = cloudSave.savedAtMillis,
+                payloadJsonOverride = cloudSave.payloadJson,
+            )
+            AccountCacheManager.setLastCloudSaveMillis(context, cloudSave.savedAtMillis)
+            reloadAllRuntimeState()
+            val msg = "Loaded newest save from Google Cloud."
+            cloudSaveState = cloudSaveState.copy(
+                linkedUid = uid,
+                linkedEmail = email,
+                lastLocalSaveMillis = cloudSave.savedAtMillis,
+                lastCloudSaveMillis = cloudSave.savedAtMillis,
+                isSyncing = false,
+                statusMessage = msg,
+                isError = false,
+            )
+            snackbarHostState.showSnackbar(msg)
+        } else if (isSwitchingAccount && localForUid != null && (cloudSave == null || localForUid.savedAtMillis >= cloudSave.savedAtMillis)) {
+            // Local cache for this account is newest -> restore it and upload to cloud
+            AccountCacheManager.restoreFromPayloadJsonSync(
+                context = context,
+                payloadJson = localForUid.payloadJson,
+                avatarStore = avatarStore,
+                avatarBase64 = localForUid.avatarBase64,
+                savedAtMillis = localForUid.savedAtMillis,
+            )
+            reloadAllRuntimeState()
+            val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+            val uploadRes = cloudSaveManager.uploadAccountSave(summary, localForUid.payloadJson, localForUid.savedAtMillis)
+            val cloudTs = uploadRes.getOrNull() ?: AccountCacheManager.getLastCloudSaveMillis(context)
+            if (uploadRes.isSuccess) AccountCacheManager.setLastCloudSaveMillis(context, cloudTs)
+            val msg = if (uploadRes.isSuccess) "Loaded newest local save & synced to Cloud." else "Loaded account's local save (cloud upload pending)."
+            cloudSaveState = cloudSaveState.copy(
+                linkedUid = uid,
+                linkedEmail = email,
+                lastLocalSaveMillis = localForUid.savedAtMillis,
+                lastCloudSaveMillis = cloudTs,
+                isSyncing = false,
+                statusMessage = msg,
+                isError = uploadRes.isFailure,
+            )
+            snackbarHostState.showSnackbar(msg)
+        } else {
+            // No newer cloud save: upload current local progress to cloud
+            val localPayload = AccountCacheManager.buildStoresPayloadJson(context)
+            val ts = if (localForUid != null && localForUid.savedAtMillis > AccountCacheManager.getLastLocalSaveMillis(context)) {
+                localForUid.savedAtMillis
+            } else {
+                System.currentTimeMillis()
+            }
+            AccountCacheManager.saveAccountCache(context, accountKey = uid, avatarStore = avatarStore, savedAtMillis = ts, payloadJsonOverride = localPayload)
+            val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+            val uploadRes = cloudSaveManager.uploadAccountSave(summary, localPayload, ts)
+            if (uploadRes.isSuccess) {
+                AccountCacheManager.setLastCloudSaveMillis(context, ts)
+                val msg = if (isSwitchingAccount) "No prior save found — current progress synced." else "Cloud save up to date."
+                cloudSaveState = cloudSaveState.copy(
+                    linkedUid = uid,
+                    linkedEmail = email,
+                    lastLocalSaveMillis = ts,
+                    lastCloudSaveMillis = ts,
+                    isSyncing = false,
+                    statusMessage = msg,
+                    isError = false,
+                )
+            } else {
+                val errMsg = uploadRes.exceptionOrNull()?.message ?: "Could not upload to cloud."
+                cloudSaveState = cloudSaveState.copy(
+                    linkedUid = uid,
+                    linkedEmail = email,
+                    lastLocalSaveMillis = ts,
+                    isSyncing = false,
+                    statusMessage = errMsg,
+                    isError = true,
+                )
+            }
+        }
+    }
+
+    // On startup, silently sign in & reconcile newest save (cloud vs local) only if previously linked
+    LaunchedEffect(cloudSaveManager) {
+        val prevLinkedUid = AccountCacheManager.getLinkedCloudUid(context)
+        if (!prevLinkedUid.isNullOrBlank()) {
+            cloudSaveManager.attemptAutoSignIn(
+                context = context,
+                scope = scope,
+                onSignedIn = { user ->
+                    scope.launch {
+                        reconcileAccountSave(user.uid, user.email, false, null)
+                    }
+                },
+                onUnavailable = {
+                    // Stay seamlessly on local cache until user manually re-links/syncs
+                },
+            )
+        }
     }
 
     DisposableEffect(soundManager) {
@@ -211,7 +439,19 @@ private fun OfflineGameShell(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> musicManager.onHostResume()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> musicManager.onHostPause()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    musicManager.onHostPause()
+                    val ts = saveLocalCacheNow(null)
+                    val uid = AccountCacheManager.getLinkedCloudUid(context)
+                    if (!uid.isNullOrBlank() && cloudSaveManager.currentUser?.uid == uid) {
+                        val payload = AccountCacheManager.buildStoresPayloadJson(context)
+                        val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+                        scope.launch {
+                            cloudSaveManager.uploadAccountSave(summary, payload, ts)
+                                .onSuccess { AccountCacheManager.setLastCloudSaveMillis(context, ts) }
+                        }
+                    }
+                }
                 else -> Unit
             }
         }
@@ -263,24 +503,115 @@ private fun OfflineGameShell(
         val next = !musicEnabled
         vm.setMusicEnabled(next)
         musicManager.setEnabled(next)
-        audioPrefs.edit().putBoolean("music_enabled", next).apply()
+        audioPrefs.edit().putBoolean("music_enabled", next).commit()
+        saveLocalCacheNow(null)
     }
 
     val onToggleSound: () -> Unit = {
         val next = !soundEnabled
-        vm.toggleSound()
-        audioPrefs.edit().putBoolean("sound_enabled", next).apply()
+        vm.setSoundEnabled(next)
+        rivalVoiceManager.setEnabled(next)
+        audioPrefs.edit().putBoolean("sound_enabled", next).commit()
+        saveLocalCacheNow(null)
     }
 
     val onToggleHaptics: () -> Unit = {
-        val next = !hapticsEnabled
         vm.toggleHaptics()
-        audioPrefs.edit().putBoolean("haptics_enabled", next).apply()
+        audioPrefs.edit().putBoolean("haptics_enabled", vm.hapticsEnabled.value).commit()
+        saveLocalCacheNow(null)
     }
 
     val onSetGraphicsQuality: (GraphicsQuality) -> Unit = { next ->
         graphicsQuality = next
-        audioPrefs.edit().putString(GraphicsQuality.PREF_KEY, next.name).apply()
+        audioPrefs.edit().putString(GraphicsQuality.PREF_KEY, next.name).commit()
+        saveLocalCacheNow(null)
+    }
+
+    val onSelectAiDifficulty: (com.example.game.GameMode) -> Unit = { diff ->
+        vm.selectAiDifficulty(diff)
+        audioPrefs.edit().putString("selected_ai_difficulty", diff.apiKey).commit()
+        saveLocalCacheNow(null)
+    }
+
+    val onLinkGoogleAccount: () -> Unit = {
+        val prevKey = AccountCacheManager.getActiveAccountKey(context)
+        cloudSaveState = cloudSaveState.copy(isSyncing = true, statusMessage = "Opening Google Sign-In…", isError = false)
+        cloudSaveManager.signInWithGoogle(
+            context = context,
+            scope = scope,
+            clearPreviousSelection = false,
+            onSuccess = { user ->
+                scope.launch {
+                    reconcileAccountSave(user.uid, user.email, prevKey != user.uid && prevKey != AccountCacheManager.LOCAL_ACCOUNT_KEY, prevKey)
+                }
+            },
+            onCancelled = {
+                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = "Sign-in cancelled.", isError = false)
+            },
+            onError = { msg ->
+                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = true)
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            },
+        )
+    }
+
+    val onSwitchGoogleAccount: () -> Unit = {
+        val prevKey = AccountCacheManager.getActiveAccountKey(context)
+        cloudSaveState = cloudSaveState.copy(isSyncing = true, statusMessage = "Choose a Google account…", isError = false)
+        cloudSaveManager.signInWithGoogle(
+            context = context,
+            scope = scope,
+            clearPreviousSelection = true,
+            onSuccess = { user ->
+                scope.launch {
+                    reconcileAccountSave(user.uid, user.email, true, prevKey)
+                }
+            },
+            onCancelled = {
+                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = "Account switch cancelled.", isError = false)
+            },
+            onError = { msg ->
+                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = true)
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            },
+        )
+    }
+
+    val onSyncCloudNow: () -> Unit = {
+        val linkedUid = AccountCacheManager.getLinkedCloudUid(context)
+        val user = cloudSaveManager.currentUser
+        if (linkedUid.isNullOrBlank() || user == null || user.uid != linkedUid) {
+            onLinkGoogleAccount()
+        } else {
+            scope.launch {
+                saveLocalCacheNow(user.uid)
+                reconcileAccountSave(user.uid, user.email, false, null)
+            }
+        }
+    }
+
+    val onUnlinkGoogleAccount: () -> Unit = {
+        val prevKey = AccountCacheManager.getActiveAccountKey(context)
+        saveLocalCacheNow(prevKey)
+        saveLocalCacheNow(AccountCacheManager.LOCAL_ACCOUNT_KEY)
+        cloudSaveManager.signOut(context, scope) {
+            AccountCacheManager.setActiveAccountMeta(
+                context = context,
+                accountKey = AccountCacheManager.LOCAL_ACCOUNT_KEY,
+                cloudLinkedUid = null,
+                cloudLinkedEmail = null,
+            )
+            cloudSaveState = CloudSaveState(
+                linkedUid = null,
+                linkedEmail = null,
+                lastLocalSaveMillis = AccountCacheManager.getLastLocalSaveMillis(context),
+                lastCloudSaveMillis = 0L,
+                isSyncing = false,
+                statusMessage = "Unlinked. Using device cache only.",
+                isError = false,
+            )
+            scope.launch { snackbarHostState.showSnackbar("Unlinked Google account.") }
+        }
     }
 
     var isUpdatingAvatar by remember { mutableStateOf(false) }
@@ -318,51 +649,6 @@ private fun OfflineGameShell(
         contract = ActivityResultContracts.GetContent(),
         onResult = handlePickedAvatarUri,
     )
-
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) {
-            isBusyWithBackup = true
-            scope.launch {
-                ProgressBackupManager.exportToUri(context, uri, avatarStore)
-                    .onSuccess { snackbarHostState.showSnackbar("Save backup exported.") }
-                    .onFailure { err ->
-                        snackbarHostState.showSnackbar(err.message ?: "Could not export backup.")
-                    }
-                isBusyWithBackup = false
-            }
-        }
-    }
-
-    val importBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            isBusyWithBackup = true
-            scope.launch {
-                ProgressBackupManager.importFromUri(context, uri, avatarStore)
-                    .onSuccess {
-                        vm.reloadAllLocalStores()
-                        avatarStore.reloadFromDisk()
-                        rivalVoiceManager.reloadFromPrefs()
-                        val m = audioPrefs.getBoolean("music_enabled", true)
-                        val s = audioPrefs.getBoolean("sound_enabled", true)
-                        val h = audioPrefs.getBoolean("haptics_enabled", true)
-                        graphicsQuality = GraphicsQuality.fromPref(audioPrefs.getString(GraphicsQuality.PREF_KEY, null))
-                        vm.setMusicEnabled(m)
-                        musicManager.setEnabled(m)
-                        vm.setSoundEnabled(s)
-                        vm.setHapticsEnabled(h)
-                        snackbarHostState.showSnackbar("Progress restored from backup!")
-                    }
-                    .onFailure { err ->
-                        snackbarHostState.showSnackbar(err.message ?: "Could not restore backup.")
-                    }
-                isBusyWithBackup = false
-            }
-        }
-    }
 
     val profile = (profileState as? UiState.Success)?.data
         ?: UserProfile(
@@ -420,6 +706,8 @@ private fun OfflineGameShell(
                 onToggleHaptics = onToggleHaptics,
                 onToggleSound = onToggleSound,
                 onToggleMusic = onToggleMusic,
+                graphicsQuality = graphicsQuality,
+                onSetGraphicsQuality = onSetGraphicsQuality,
                 onProceedUpgradeDraft = vm::proceedToUpgradeDraft,
                 onReturnHome = { vm.navigateTo(AppScreen.HOME) },
                 activeTalkingCue = activeTalkingCue,
@@ -573,7 +861,7 @@ private fun OfflineGameShell(
                             savedGames = savedGames,
                             unlockedAchievementsCount = achievementProgress.unlockedIds.size,
                             totalAchievementsCount = AchievementCatalog.all.size,
-                            onSelectAiDifficulty = vm::selectAiDifficulty,
+                            onSelectAiDifficulty = onSelectAiDifficulty,
                             onStartGame = vm::startNewGame,
                             onResumeGame = vm::resumeGame,
                             onDiscardSavedGame = vm::discardSavedGame,
@@ -603,22 +891,21 @@ private fun OfflineGameShell(
                                 Toast.makeText(context, "Reset to default crest.", Toast.LENGTH_SHORT).show()
                                 scope.launch { snackbarHostState.showSnackbar("Reset to default crest.") }
                             },
-                            onExportBackup = {
-                                exportBackupLauncher.launch("rogue_checkers_backup.json")
-                            },
-                            onImportBackup = {
-                                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
                             onResetProgress = {
                                 vm.deleteAccountAndData {
                                     avatarStore.clearAvatar()
+                                    saveLocalCacheNow(null)
                                     scope.launch {
                                         snackbarHostState.showSnackbar("Local progress reset.")
                                     }
                                 }
                             },
                             isResettingProgress = isDeletingAccount,
-                            isBusyWithBackup = isBusyWithBackup,
+                            cloudSaveState = cloudSaveState,
+                            onLinkGoogleAccount = onLinkGoogleAccount,
+                            onSwitchGoogleAccount = onSwitchGoogleAccount,
+                            onSyncCloudNow = onSyncCloudNow,
+                            onUnlinkGoogleAccount = onUnlinkGoogleAccount,
                             musicEnabled = musicEnabled,
                             soundEnabled = soundEnabled,
                             hapticsEnabled = hapticsEnabled,
@@ -653,7 +940,7 @@ private fun OfflineGameShell(
                                 if (trackId != null && !musicEnabled) {
                                     vm.setMusicEnabled(true)
                                     musicManager.setEnabled(true)
-                                    audioPrefs.edit().putBoolean("music_enabled", true).apply()
+                                    audioPrefs.edit().putBoolean("music_enabled", true).commit()
                                 }
                             },
                             onOpenAchievements = { vm.navigateTo(AppScreen.ACHIEVEMENTS) },

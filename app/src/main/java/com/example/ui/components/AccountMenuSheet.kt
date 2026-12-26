@@ -25,11 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.MusicNote
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.CloudSaveState
 import com.example.data.UserProfile
 import com.example.game.SkinCatalog
 import com.example.ui.GraphicsQuality
@@ -187,7 +191,7 @@ fun AccountMenuSheet(
     soundEnabled: Boolean,
     hapticsEnabled: Boolean,
     isResettingProgress: Boolean,
-    isBusyWithBackup: Boolean,
+    cloudSaveState: CloudSaveState = CloudSaveState(),
     onDismiss: () -> Unit,
     onPickAvatar: () -> Unit,
     onResetAvatar: () -> Unit,
@@ -195,8 +199,10 @@ fun AccountMenuSheet(
     onToggleMusic: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit,
+    onLinkGoogleAccount: () -> Unit = {},
+    onSwitchGoogleAccount: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onUnlinkGoogleAccount: () -> Unit = {},
     unlockedAchievementsCount: Int = 0,
     totalAchievementsCount: Int = 0,
     onOpenAchievements: () -> Unit = {},
@@ -513,63 +519,175 @@ fun AccountMenuSheet(
                 }
             }
 
-            // Save Backup & Restore Card
-            SectionHeader("PROGRESS BACKUP")
+            // Automatic Account Cache & Google Cloud Save Card
+            SectionHeader("ACCOUNT & CLOUD SAVE")
             SettingsCardContainer {
+                val isLinked = !cloudSaveState.linkedUid.isNullOrBlank()
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isLinked) EmeraldRelic.copy(alpha = 0.16f)
+                                    else BrassGold.copy(alpha = 0.14f),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isLinked) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                                contentDescription = null,
+                                tint = if (isLinked) EmeraldRelic else BrassGoldBright,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isLinked) "Google Cloud Linked" else "Device Cache Only",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (isLinked) {
+                                    cloudSaveState.linkedEmail ?: "Signed in with Google"
+                                } else {
+                                    "Auto-saves to cache when closing the app"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (cloudSaveState.isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = BrassGoldBright,
+                            )
+                        }
+                    }
+
                     Text(
-                        text = "Keep coins, skins, music, trophies, active games, and your custom picture safe in a local backup file—even if a fresh APK install replaces the app.",
+                        text = buildString {
+                            append("Local cache: ")
+                            append(formatSaveTimestamp(cloudSaveState.lastLocalSaveMillis))
+                            if (isLinked) {
+                                append("  •  Cloud: ")
+                                append(formatSaveTimestamp(cloudSaveState.lastCloudSaveMillis))
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    if (!cloudSaveState.statusMessage.isNullOrBlank()) {
+                        Text(
+                            text = cloudSaveState.statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (cloudSaveState.isError) BloodRose else EmeraldRelic,
+                            modifier = Modifier.testTag("account_cloud_status"),
+                        )
+                    }
+
+                    Text(
+                        text = "Your account file saves automatically on exit and loads on launch. When linked to Google, whichever save is newest (cloud or local) is loaded automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+
+                    if (!isLinked) {
                         Button(
-                            onClick = onExportBackup,
-                            enabled = !isBusyWithBackup,
+                            onClick = onLinkGoogleAccount,
+                            enabled = !cloudSaveState.isSyncing,
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BrassGold,
                                 contentColor = ObsidianNight,
                             ),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("account_export_backup_button"),
+                                .testTag("account_link_google_button"),
                         ) {
-                            Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Export Save",
+                                text = if (cloudSaveState.isSyncing) "Linking Google…" else "Link Google Account",
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )
                         }
-                        OutlinedButton(
-                            onClick = onImportBackup,
-                            enabled = !isBusyWithBackup,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.65f)),
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onSyncCloudNow,
+                                enabled = !cloudSaveState.isSyncing,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrassGold,
+                                    contentColor = ObsidianNight,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("account_cloud_sync_button"),
+                            ) {
+                                Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Sync Now", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onSwitchGoogleAccount,
+                                enabled = !cloudSaveState.isSyncing,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("account_switch_google_button"),
+                            ) {
+                                Icon(
+                                    Icons.Filled.SwitchAccount,
+                                    contentDescription = null,
+                                    tint = EmeraldRelic,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Switch", color = EmeraldRelic, maxLines = 1)
+                            }
+                        }
+                        TextButton(
+                            onClick = onUnlinkGoogleAccount,
+                            enabled = !cloudSaveState.isSyncing,
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("account_import_backup_button"),
+                                .testTag("account_unlink_google_button"),
                         ) {
                             Icon(
-                                Icons.Filled.CloudDownload,
+                                Icons.Filled.LinkOff,
                                 contentDescription = null,
-                                tint = EmeraldRelic,
-                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Import Save",
-                                color = EmeraldRelic,
+                                text = "Unlink Google Account",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
                         }
@@ -795,3 +913,10 @@ private fun SettingActionRow(
         )
     }
 }
+
+private fun formatSaveTimestamp(millis: Long): String {
+    if (millis <= 0L) return "Never"
+    val formatter = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
+    return formatter.format(java.util.Date(millis))
+}
+

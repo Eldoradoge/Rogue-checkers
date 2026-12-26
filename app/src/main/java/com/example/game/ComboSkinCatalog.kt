@@ -301,4 +301,43 @@ object ComboSkinCatalog {
 
     fun getComboSkin(id: String): ComboSkin =
         comboSkins.firstOrNull { it.id == id } ?: comboSkins.first()
+
+    /**
+     * Generates a high-contrast opposing combo effect variant for Player 2 (Dark) in 2P Duel
+     * mode so both players have unmistakably distinct colors and elemental animation motifs.
+     */
+    fun darkPlayerVariant(base: ComboSkin): ComboSkin {
+        val isWarmBase = base.primaryColor.red >= base.primaryColor.blue
+        return if (isWarmBase) {
+            base.copy(
+                id = "${base.id}_p2_spectral",
+                name = "${base.name} (P2)",
+                primaryColor = Color(0xFF7C3AED),
+                secondaryColor = Color(0xFF0EA5E9),
+                accentColor = Color(0xFF38BDF8),
+                surfaceColor = Color(0xFF0E1324),
+                style = when (base.style) {
+                    ComboSkinStyle.YANDERE_HEART -> ComboSkinStyle.FROST
+                    ComboSkinStyle.EMBER_SANCTUARY,
+                    ComboSkinStyle.HELLFORGE,
+                    ComboSkinStyle.SUNBURST -> ComboSkinStyle.ABYSSAL_TEMPEST
+                    else -> ComboSkinStyle.NEON
+                },
+            )
+        } else {
+            base.copy(
+                id = "${base.id}_p2_solar",
+                name = "${base.name} (P2)",
+                primaryColor = Color(0xFFF59E0B),
+                secondaryColor = Color(0xFFE11D48),
+                accentColor = Color(0xFFFDE047),
+                surfaceColor = Color(0xFF21120B),
+                style = when (base.style) {
+                    ComboSkinStyle.ABYSSAL_TEMPEST,
+                    ComboSkinStyle.FROST -> ComboSkinStyle.EMBER_SANCTUARY
+                    else -> ComboSkinStyle.SUNBURST
+                },
+            )
+        }
+    }
 }

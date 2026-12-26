@@ -898,6 +898,7 @@ fun ComboCenterBurstOverlay(
     pulseKey: Int,
     skin: ComboSkin,
     modifier: Modifier = Modifier,
+    playerTag: String? = null,
 ) {
     if (pulseKey <= 0 || combo <= 0) return
 
@@ -932,7 +933,8 @@ fun ComboCenterBurstOverlay(
         p < 0.16f -> -8f * (1f - p / 0.16f)
         else -> sin((p - 0.16f) * 6f * PI.toFloat()) * 2.5f * (1f - p)
     }
-    val title = comboCalloutTitle(combo, family)
+    val baseTitle = comboCalloutTitle(combo, family)
+    val title = if (playerTag != null) "$playerTag • $baseTitle" else baseTitle
     val baseRayCount = when {
         combo >= 8 -> 16
         combo >= 5 -> 12

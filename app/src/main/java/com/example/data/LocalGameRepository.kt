@@ -370,7 +370,7 @@ class LocalGameRepository(
             put("createdAtMillis", profile.createdAt ?: System.currentTimeMillis())
             put("updatedAtMillis", profile.updatedAt ?: System.currentTimeMillis())
         }
-        prefs.edit { putString(KEY_PROFILE, obj.toString()) }
+        prefs.edit(commit = true) { putString(KEY_PROFILE, obj.toString()) }
     }
 
     private fun loadMatches(): List<MatchRecord> {

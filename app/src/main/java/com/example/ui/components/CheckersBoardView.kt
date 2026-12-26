@@ -101,6 +101,13 @@ fun CheckersBoardView(
     comboPulseKey: Int = 0,
     lastComboBonusScore: Int = 0,
     lastComboBonusCoins: Int = 0,
+    darkCombo: Int = 0,
+    darkComboSkin: ComboSkin = remember(comboSkin) { ComboSkinCatalog.darkPlayerVariant(comboSkin) },
+    darkComboPulseKey: Int = 0,
+    darkLastComboBonusScore: Int = 0,
+    darkLastComboBonusCoins: Int = 0,
+    activeComboOwner: Player? = null,
+    isLocalPvp: Boolean = false,
     talkingCue: RivalVoiceCue? = null,
     boardSize: Int = CheckersEngine.BOARD_SIZE,
     onSquareTap: (row: Int, col: Int) -> Unit,
@@ -825,7 +832,20 @@ fun CheckersBoardView(
                             }
                         }
 
-                        if (combo > 0) {
+                        if (isLocalPvp) {
+                            val pieceCombo = if (piece.owner == Player.RED) combo else darkCombo
+                            if (pieceCombo > 0) {
+                                drawComboPieceReaction(
+                                    center = center,
+                                    radius = radius,
+                                    combo = pieceCombo,
+                                    skin = if (piece.owner == Player.RED) comboSkin else darkComboSkin,
+                                    animPhase = ambientPhase,
+                                    isPlayerPiece = true,
+                                    quality = quality,
+                                )
+                            }
+                        } else if (combo > 0) {
                             drawComboPieceReaction(
                                 center = center,
                                 radius = radius,
@@ -1032,12 +1052,23 @@ fun CheckersBoardView(
                 }
             }
             // Layer 6b: Center-board eye-candy combo pop-up burst (non-blocking)
+            val burstIsDark = isLocalPvp && activeComboOwner == Player.DARK && darkCombo > 0
+            val burstCombo = if (burstIsDark) darkCombo else combo
+            val burstSkin = if (burstIsDark) darkComboSkin else comboSkin
+            val burstPulseRaw = if (burstIsDark) darkComboPulseKey else comboPulseKey
+            val burstPulseKey = if (burstPulseRaw > 0) {
+                (if (burstIsDark) 1_000_000 else 0) + burstPulseRaw
+            } else 0
+            val burstScore = if (burstIsDark) darkLastComboBonusScore else lastComboBonusScore
+            val burstCoins = if (burstIsDark) darkLastComboBonusCoins else lastComboBonusCoins
+            val burstTag = if (isLocalPvp) (if (burstIsDark) "P2" else "P1") else null
             ComboCenterBurstOverlay(
-                combo = combo,
-                bonusScore = lastComboBonusScore,
-                bonusCoins = lastComboBonusCoins,
-                pulseKey = comboPulseKey,
-                skin = comboSkin,
+                combo = burstCombo,
+                bonusScore = burstScore,
+                bonusCoins = burstCoins,
+                pulseKey = burstPulseKey,
+                skin = burstSkin,
+                playerTag = burstTag,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1057,10 +1088,13 @@ fun CheckersBoardView(
         }
 
         // Layer 8: Unclipped combo-reactive outer board flames / lightning / vines / glow
-        if (combo > 0) {
+        val frameIsDark = isLocalPvp && ((activeComboOwner == Player.DARK && darkCombo > 0) || (combo <= 0 && darkCombo > 0))
+        val frameCombo = if (frameIsDark) darkCombo else combo
+        val frameSkin = if (frameIsDark) darkComboSkin else comboSkin
+        if (frameCombo > 0) {
             ComboOuterFrameOverlay(
-                combo = combo,
-                skin = comboSkin,
+                combo = frameCombo,
+                skin = frameSkin,
                 ambientPhase = ambientPhase,
                 frameInsetPx = 0f,
                 modifier = Modifier.matchParentSize(),

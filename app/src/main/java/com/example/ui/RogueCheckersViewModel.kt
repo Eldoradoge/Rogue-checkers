@@ -133,6 +133,12 @@ data class GameUiState(
     val statusBanner: String? = null,
     val boardSize: Int = CheckersEngine.BOARD_SIZE,
     val bossModifiers: Map<String, Int> = emptyMap(),
+    val darkCaptureCombo: Int = 0,
+    val darkBestCaptureCombo: Int = 0,
+    val darkComboPulseCounter: Int = 0,
+    val darkLastComboBonusScore: Int = 0,
+    val darkLastComboBonusCoins: Int = 0,
+    val activeComboOwner: Player? = null,
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -779,6 +785,9 @@ class RogueCheckersViewModel(
             },
             boardSize = restoredBoardSize,
             bossModifiers = snap.bossModifiers,
+            darkCaptureCombo = snap.darkCaptureCombo,
+            darkBestCaptureCombo = snap.darkBestCaptureCombo,
+            activeComboOwner = snap.activeComboOwner,
         )
         _currentScreen.value = AppScreen.GAME
 
@@ -1089,12 +1098,21 @@ class RogueCheckersViewModel(
         val newCaptures = current.capturesThisMatch + outcome.enemyCapturedCount
         val nextCombo: Int
         val nextBestCombo: Int
+        val nextDarkCombo: Int
+        val nextDarkBestCombo: Int
         val comboBonusScore: Int
         val comboBonusCoins: Int
         val nextComboPulse: Int
+        val nextDarkComboPulse: Int
+        var nextActiveComboOwner: Player? = current.activeComboOwner
         var comboHeldByGoodMove = false
         var comboBrokenByBlunder = false
+        var brokenComboCount = 0
+        val isLocalPvp = current.mode == GameMode.LOCAL_PVP
         if (current.turn == Player.RED) {
+            nextDarkCombo = current.darkCaptureCombo
+            nextDarkBestCombo = current.darkBestCaptureCombo
+            nextDarkComboPulse = current.darkComboPulseCounter
             if (outcome.enemyCapturedCount > 0) {
                 nextCombo = current.captureCombo + outcome.enemyCapturedCount
                 nextBestCombo = maxOf(current.bestCaptureCombo, nextCombo)
@@ -1105,6 +1123,7 @@ class RogueCheckersViewModel(
                     if (nextCombo >= 5) 8 else 4
                 } else 0
                 nextComboPulse = current.comboPulseCounter + 1
+                nextActiveComboOwner = Player.RED
             } else if (outcome.shieldBlocked) {
                 nextCombo = current.captureCombo
                 nextBestCombo = current.bestCaptureCombo
@@ -1123,8 +1142,12 @@ class RogueCheckersViewModel(
                     nextCombo = current.captureCombo
                     comboHeldByGoodMove = true
                 } else {
+                    brokenComboCount = current.captureCombo
                     nextCombo = 0
                     comboBrokenByBlunder = true
+                    if (isLocalPvp && nextActiveComboOwner == Player.RED) {
+                        nextActiveComboOwner = if (nextDarkCombo > 0) Player.DARK else null
+                    }
                 }
                 nextBestCombo = current.bestCaptureCombo
                 comboBonusScore = 0
@@ -1137,12 +1160,64 @@ class RogueCheckersViewModel(
                 comboBonusCoins = 0
                 nextComboPulse = current.comboPulseCounter
             }
+        } else if (isLocalPvp) {
+            nextCombo = current.captureCombo
+            nextBestCombo = current.bestCaptureCombo
+            nextComboPulse = current.comboPulseCounter
+            if (outcome.enemyCapturedCount > 0) {
+                nextDarkCombo = current.darkCaptureCombo + outcome.enemyCapturedCount
+                nextDarkBestCombo = maxOf(current.darkBestCaptureCombo, nextDarkCombo)
+                comboBonusScore = if (nextDarkCombo >= 2) {
+                    if (nextDarkCombo >= 5) nextDarkCombo * 30 else nextDarkCombo * 20
+                } else 0
+                comboBonusCoins = 0
+                nextDarkComboPulse = current.darkComboPulseCounter + 1
+                nextActiveComboOwner = Player.DARK
+            } else if (outcome.shieldBlocked) {
+                nextDarkCombo = current.darkCaptureCombo
+                nextDarkBestCombo = current.darkBestCaptureCombo
+                comboBonusScore = 0
+                comboBonusCoins = 0
+                nextDarkComboPulse = current.darkComboPulseCounter
+            } else if (current.darkCaptureCombo > 0) {
+                val isGood = CheckersAi.isGoodMove(
+                    board = current.board,
+                    move = move,
+                    player = Player.DARK,
+                    forcedPieceId = current.forcedPieceId,
+                    boardSize = current.boardSize,
+                )
+                if (isGood) {
+                    nextDarkCombo = current.darkCaptureCombo
+                    comboHeldByGoodMove = true
+                } else {
+                    brokenComboCount = current.darkCaptureCombo
+                    nextDarkCombo = 0
+                    comboBrokenByBlunder = true
+                    if (nextActiveComboOwner == Player.DARK) {
+                        nextActiveComboOwner = if (nextCombo > 0) Player.RED else null
+                    }
+                }
+                nextDarkBestCombo = current.darkBestCaptureCombo
+                comboBonusScore = 0
+                comboBonusCoins = 0
+                nextDarkComboPulse = current.darkComboPulseCounter
+            } else {
+                nextDarkCombo = 0
+                nextDarkBestCombo = current.darkBestCaptureCombo
+                comboBonusScore = 0
+                comboBonusCoins = 0
+                nextDarkComboPulse = current.darkComboPulseCounter
+            }
         } else {
             nextCombo = current.captureCombo
             nextBestCombo = current.bestCaptureCombo
+            nextDarkCombo = current.darkCaptureCombo
+            nextDarkBestCombo = current.darkBestCaptureCombo
             comboBonusScore = 0
             comboBonusCoins = 0
             nextComboPulse = current.comboPulseCounter
+            nextDarkComboPulse = current.darkComboPulseCounter
         }
 
         val newMatchScore = current.matchScore + outcome.bonusScore + comboBonusScore
@@ -1233,19 +1308,35 @@ class RogueCheckersViewModel(
             outcome.frozenCount > 0 -> "Frostbite froze ${outcome.frozenCount} foe(s)!"
             outcome.summonedCount > 0 -> "Raised ${outcome.summonedCount} pawn(s) on the back rank!"
             outcome.thornTriggered -> "Thorn Mail struck back!"
-            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 8 -> "MYTHIC ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
-            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 5 -> "RAMPAGE ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
-            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 3 -> "${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢"
+            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 8 ->
+                (if (isLocalPvp) "P1 MYTHIC ${nextCombo}× COMBO! +$comboBonusScore" else "MYTHIC ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢")
+            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 5 ->
+                (if (isLocalPvp) "P1 RAMPAGE ${nextCombo}× COMBO! +$comboBonusScore" else "RAMPAGE ${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢")
+            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && nextCombo >= 3 ->
+                (if (isLocalPvp) "P1 ${nextCombo}× COMBO! +$comboBonusScore" else "${nextCombo}× COMBO! +$comboBonusScore • +${comboBonusCoins}¢")
+            isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0 && nextDarkCombo >= 8 -> "P2 MYTHIC ${nextDarkCombo}× COMBO! +$comboBonusScore"
+            isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0 && nextDarkCombo >= 5 -> "P2 RAMPAGE ${nextDarkCombo}× COMBO! +$comboBonusScore"
+            isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0 && nextDarkCombo >= 3 -> "P2 ${nextDarkCombo}× COMBO! +$comboBonusScore"
             outcome.crowned -> "Crowned a Regent!"
             outcome.multiJumpAvailable -> "Chain jump available!"
+            comboHeldByGoodMove && isLocalPvp -> {
+                val tag = if (current.turn == Player.RED) "P1" else "P2"
+                val held = if (current.turn == Player.RED) nextCombo else nextDarkCombo
+                "$tag good move — ${held}× combo held!"
+            }
             comboHeldByGoodMove -> "Good move — ${nextCombo}× combo held!"
-            comboBrokenByBlunder -> "Blunder — ${current.captureCombo}× combo broken"
+            comboBrokenByBlunder && isLocalPvp -> {
+                val tag = if (current.turn == Player.RED) "P1" else "P2"
+                "$tag blunder — ${brokenComboCount}× combo broken"
+            }
+            comboBrokenByBlunder -> "Blunder — ${brokenComboCount}× combo broken"
             else -> null
         }
 
         val shouldShake = outcome.shieldBlocked || outcome.emberKills > 0 || outcome.thornTriggered ||
             outcome.crownSmiteCount > 0 || outcome.enemyCapturedCount > 1 ||
-            (current.turn == Player.RED && nextCombo >= 2 && outcome.enemyCapturedCount > 0)
+            (current.turn == Player.RED && nextCombo >= 2 && outcome.enemyCapturedCount > 0) ||
+            (isLocalPvp && current.turn == Player.DARK && nextDarkCombo >= 2 && outcome.enemyCapturedCount > 0)
 
         if (outcome.wasCapture || outcome.crowned) {
             positionVisitCounts.clear()
@@ -1282,6 +1373,12 @@ class RogueCheckersViewModel(
                 comboPulseCounter = nextComboPulse,
                 lastComboBonusScore = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusScore else it.lastComboBonusScore,
                 lastComboBonusCoins = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusCoins else it.lastComboBonusCoins,
+                darkCaptureCombo = nextDarkCombo,
+                darkBestCaptureCombo = nextDarkBestCombo,
+                darkComboPulseCounter = nextDarkComboPulse,
+                darkLastComboBonusScore = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusScore else it.darkLastComboBonusScore,
+                darkLastComboBonusCoins = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusCoins else it.darkLastComboBonusCoins,
+                activeComboOwner = nextActiveComboOwner,
                 revivesRemaining = nextRevives,
                 noProgressPlies = nextNoProgress,
                 activeEffects = it.activeEffects + outcome.effects,
@@ -1669,6 +1766,9 @@ class RogueCheckersViewModel(
             savedAtMillis = System.currentTimeMillis(),
             boardSize = st.boardSize,
             bossModifiers = st.bossModifiers,
+            darkCaptureCombo = st.darkCaptureCombo,
+            darkBestCaptureCombo = st.darkBestCaptureCombo,
+            activeComboOwner = st.activeComboOwner,
         )
         savedGameStore.save(snapshot)
         _savedGames.update { it + (st.mode to snapshot) }

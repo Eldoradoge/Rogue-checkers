@@ -48,11 +48,11 @@ class ComboSkinStore(
             put("unlocked", JSONArray(state.unlockedIds.toList()))
             put("equipped", state.equippedId)
         }
-        prefs.edit { putString(storageKey, obj.toString()) }
+        prefs.edit(commit = true) { putString(storageKey, obj.toString()) }
     }
 
     fun clear() {
-        prefs.edit { remove(storageKey) }
+        prefs.edit(commit = true) { remove(storageKey) }
     }
 
     private companion object {

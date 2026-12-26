@@ -42,6 +42,9 @@ data class SavedGameSnapshot(
     val savedAtMillis: Long,
     val boardSize: Int = CheckersEngine.BOARD_SIZE,
     val bossModifiers: Map<String, Int> = emptyMap(),
+    val darkCaptureCombo: Int = 0,
+    val darkBestCaptureCombo: Int = 0,
+    val activeComboOwner: Player? = null,
 ) {
     val redCount: Int get() = board.count { it.owner == Player.RED }
     val darkCount: Int get() = board.count { it.owner == Player.DARK }
@@ -137,6 +140,9 @@ class SavedGameStore(
         put("totalPlayerCapturesForHeal", snap.totalPlayerCapturesForHeal)
         put("captureCombo", snap.captureCombo)
         put("bestCaptureCombo", snap.bestCaptureCombo)
+        put("darkCaptureCombo", snap.darkCaptureCombo)
+        put("darkBestCaptureCombo", snap.darkBestCaptureCombo)
+        snap.activeComboOwner?.let { put("activeComboOwner", it.name) }
         put("paidRerollsThisFloor", snap.paidRerollsThisFloor)
         put("winStreak", snap.winStreak)
         put("matchComboScore", snap.matchComboScore)
@@ -260,6 +266,11 @@ class SavedGameStore(
             boardSize = obj.optInt("boardSize", CheckersEngine.BOARD_SIZE)
                 .coerceIn(CheckersEngine.BOARD_SIZE, CheckersEngine.MAX_BOARD_SIZE),
             bossModifiers = bossModMap,
+            darkCaptureCombo = obj.optInt("darkCaptureCombo", 0),
+            darkBestCaptureCombo = obj.optInt("darkBestCaptureCombo", 0),
+            activeComboOwner = obj.optString("activeComboOwner").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { Player.valueOf(raw) }.getOrNull()
+            },
         )
     }
 
