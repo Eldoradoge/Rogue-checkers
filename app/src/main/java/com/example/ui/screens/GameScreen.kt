@@ -234,20 +234,53 @@ fun GameScreen(
         }
 
         val opponentBar: @Composable () -> Unit = {
-            SideStatusBar(
-                name = when {
-                    state.mode == GameMode.ROGUELIKE -> CheckersEngine.getFloorTitle(state.floor)
-                    state.mode == GameMode.LOCAL_PVP -> "Player 2 (Dark)"
-                    else -> state.mode.label
-                },
-                pieceColor = pieceSkin.darkPrimary,
-                rimColor = pieceSkin.darkRim,
-                pieceCount = darkPieces.size,
-                kingCount = darkKings,
-                isTurn = state.turn == Player.DARK,
-                isThinking = state.isAiThinking,
-                subtitle = if (state.mode == GameMode.ROGUELIKE) CheckersEngine.getFloorAffixSummary(state.floor) else null,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SideStatusBar(
+                    name = when {
+                        state.mode == GameMode.ROGUELIKE -> CheckersEngine.getFloorTitle(state.floor)
+                        state.mode == GameMode.LOCAL_PVP -> "Player 2 (Dark)"
+                        else -> state.mode.label
+                    },
+                    pieceColor = pieceSkin.darkPrimary,
+                    rimColor = pieceSkin.darkRim,
+                    pieceCount = darkPieces.size,
+                    kingCount = darkKings,
+                    isTurn = state.turn == Player.DARK,
+                    isThinking = state.isAiThinking,
+                    subtitle = if (state.mode == GameMode.ROGUELIKE) {
+                        CheckersEngine.getFloorAffixSummary(state.floor, state.bossModifiers.size)
+                    } else null,
+                )
+                if (state.mode == GameMode.ROGUELIKE && state.bossModifiers.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BloodRose.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, BloodRose.copy(alpha = 0.7f)),
+                        ) {
+                            Text(
+                                text = "BOSS ROLL",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = BloodRose,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            )
+                        }
+                        state.bossModifiers.entries.forEach { (id, stacks) ->
+                            val mod = RogueModifierCatalog.getById(id)
+                            if (mod != null) {
+                                ModifierChip(modifierItem = mod, stacks = stacks)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val playerBar: @Composable () -> Unit = {
@@ -615,9 +648,11 @@ private fun OutcomeDialog(
 ) {
     val playerWon = outcome.winner == Player.RED
     val isDraw = outcome.winner == null
+    val isBossCleared = playerWon && outcome.mode == GameMode.ROGUELIKE && CheckersEngine.isBossFloor(outcome.floor)
     val headline = when {
         outcome.mode == GameMode.LOCAL_PVP && outcome.winner != null -> "${outcome.winner.name} Prevails"
         isDraw -> "Stalemate"
+        isBossCleared -> "Boss Defeated"
         playerWon && outcome.mode == GameMode.ROGUELIKE -> "Crypt ${outcome.floor} Cleared"
         playerWon -> "Victory"
         else -> "Fallen"
@@ -658,6 +693,15 @@ private fun OutcomeDialog(
                     color = accent,
                     textAlign = TextAlign.Center,
                 )
+                if (outcome.aiConcededReason != null) {
+                    Text(
+                        text = outcome.aiConcededReason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BrassGoldBright,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("outcome_conceded_reason"),
+                    )
+                }
             }
         },
         text = {

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -282,19 +283,41 @@ private fun OfflineGameShell(
         audioPrefs.edit().putString(GraphicsQuality.PREF_KEY, next.name).apply()
     }
 
-    val pickAvatarLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
+    var isUpdatingAvatar by remember { mutableStateOf(false) }
+    var avatarStatusMessage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    val handlePickedAvatarUri: (android.net.Uri?) -> Unit = { uri ->
         if (uri != null) {
+            isUpdatingAvatar = true
+            avatarStatusMessage = null
             scope.launch {
                 avatarStore.saveFromUri(uri)
-                    .onSuccess { snackbarHostState.showSnackbar("Account picture updated.") }
-                    .onFailure { err ->
-                        snackbarHostState.showSnackbar(err.message ?: "Could not load selected picture.")
+                    .onSuccess {
+                        val msg = "Account picture updated!"
+                        avatarStatusMessage = msg to false
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        snackbarHostState.showSnackbar(msg)
                     }
+                    .onFailure { err ->
+                        val msg = err.message ?: "Could not load selected picture."
+                        avatarStatusMessage = msg to true
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                isUpdatingAvatar = false
             }
         }
     }
+
+    val pickAvatarLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = handlePickedAvatarUri,
+    )
+
+    val fallbackPickAvatarLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = handlePickedAvatarUri,
+    )
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -544,6 +567,8 @@ private fun OfflineGameShell(
                         AppScreen.HOME -> HomeScreen(
                             profile = profile,
                             avatarBitmap = avatarBitmap,
+                            isUpdatingAvatar = isUpdatingAvatar,
+                            avatarStatusMessage = avatarStatusMessage,
                             selectedAiDifficulty = selectedAiDifficulty,
                             savedGames = savedGames,
                             unlockedAchievementsCount = achievementProgress.unlockedIds.size,
@@ -557,12 +582,25 @@ private fun OfflineGameShell(
                             onOpenEula = { vm.navigateTo(AppScreen.EULA) },
                             onEditName = vm::updateDisplayName,
                             onPickAvatar = {
-                                pickAvatarLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
+                                avatarStatusMessage = null
+                                runCatching {
+                                    pickAvatarLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                }.onFailure {
+                                    runCatching {
+                                        fallbackPickAvatarLauncher.launch("image/*")
+                                    }.onFailure { err ->
+                                        val msg = err.message ?: "Could not open image picker."
+                                        avatarStatusMessage = msg to true
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                }
                             },
                             onResetAvatar = {
                                 avatarStore.clearAvatar()
+                                avatarStatusMessage = "Reset to default crest." to false
+                                Toast.makeText(context, "Reset to default crest.", Toast.LENGTH_SHORT).show()
                                 scope.launch { snackbarHostState.showSnackbar("Reset to default crest.") }
                             },
                             onExportBackup = {

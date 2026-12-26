@@ -440,6 +440,8 @@ fun modifierStatTags(
     if (effect.startKings > 0) tags.add("+${effect.startKings} Start King" to false)
     if (effect.startBackRankKings > 0) tags.add("+${effect.startBackRankKings} Back King" to false)
     if (effect.extraPawns > 0) tags.add("+${effect.extraPawns} Pawn${if (effect.extraPawns > 1) "s" else ""}" to false)
+    if (effect.extraKnights > 0) tags.add("+${effect.extraKnights} Knight${if (effect.extraKnights > 1) "s" else ""}" to false)
+    if (effect.extraRooks > 0) tags.add("+${effect.extraRooks} Rook${if (effect.extraRooks > 1) "s" else ""}" to false)
     if (effect.thornTargets > 0) tags.add("+${effect.thornTargets} Thorns" to false)
     if (effect.backRankThorns > 0) tags.add("+${effect.backRankThorns} Back Thorns" to false)
     if (effect.grantBackstep) tags.add("Backstep" to false)
@@ -568,6 +570,20 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
         items += MechanicEntry(
             label = "+${e.extraPawns} Bonus Pawn${if (e.extraPawns > 1) "s" else ""}",
             explanation = "Deploys ${e.extraPawns} extra friendly pawn${if (e.extraPawns > 1) "s" else ""} onto open forward dark squares at the start of every battle (capped at 4 bonus pawns).",
+            accent = royalGold,
+        )
+    }
+    if (e.extraKnights > 0) {
+        items += MechanicEntry(
+            label = "+${e.extraKnights} Chess Knight${if (e.extraKnights > 1) "s" else ""}",
+            explanation = "Deploys ${e.extraKnights} sculpted Knight${if (e.extraKnights > 1) "s" else ""} on open frontline light squares (up to 3 total). Knights jump in an L-shape onto any empty light or dark square and can capture an enemy standing inside the path of the jump as long as the landing square is blank. Multi-jumps stay enabled after each capture!",
+            accent = royalGold,
+        )
+    }
+    if (e.extraRooks > 0) {
+        items += MechanicEntry(
+            label = "+${e.extraRooks} Chess Rook${if (e.extraRooks > 1) "s" else ""}",
+            explanation = "Deploys ${e.extraRooks} sculpted Rook${if (e.extraRooks > 1) "s" else ""} on open back-rank light squares (up to 3 total). Rooks slide horizontally or vertically across light and dark squares and can jump-capture the first enemy along a rank or file onto any empty square beyond it. Multi-jumps stay enabled after each capture!",
             accent = royalGold,
         )
     }
@@ -914,6 +930,8 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             "Synergy tip: Locking down key foes lets you set up safe multi-jumps and keep your consecutive floor win streak alive."
         e.grantFlyingKing || e.grantBackstep || e.grantLeapFriendly ->
             "Synergy tip: Mobility unlocks longer multi-jump chains — combine with Multi-Jump Ward, Chain Smite, and combo bonuses."
+        e.extraKnights > 0 || e.extraRooks > 0 ->
+            "Synergy tip: Chess pieces move across BOTH light and dark squares! Pair with Sanguine Surge (all-piece Ember Blast), Armor Piercer, or Grand Board to open huge lanes and chain multi-jumps."
         e.startKings > 0 || e.startBackRankKings > 0 || e.pawnPromotionRowShift > 0 ->
             "Synergy tip: Early Kings unlock Crown Smite, Royal Levy, and Flying King tactics much faster."
         e.pierceShield || e.vampireStealShield || e.demoteOnShieldBreak ->

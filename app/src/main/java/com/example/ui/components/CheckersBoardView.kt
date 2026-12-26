@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -209,6 +210,18 @@ fun CheckersBoardView(
     }
     val selectableIds = remember(legalMoves) {
         legalMoves.map { it.pieceId }.toSet()
+    }
+    val hasMandatoryCapture = remember(legalMoves) {
+        legalMoves.isNotEmpty() && legalMoves.all { it.isCapture }
+    }
+    val isSingleForcedMove = remember(legalMoves) {
+        legalMoves.size == 1 && legalMoves.first().isCapture
+    }
+    val singleForcedMove = remember(legalMoves, isSingleForcedMove) {
+        if (isSingleForcedMove) legalMoves.first() else null
+    }
+    val activeTurnOwner = remember(board, selectableIds) {
+        board.firstOrNull { it.id in selectableIds }?.owner
     }
 
     val latestBoard by rememberUpdatedState(board)
@@ -603,16 +616,23 @@ fun CheckersBoardView(
                 }
             }
 
-            // Layer 2: Accessibility semantics nodes for dark squares
+            // Layer 2: Accessibility semantics nodes for dark squares and any occupied/targeted light squares (e.g. Knight/Rook)
             val cellDp = maxWidth / boardSize
             for (r in 0 until boardSize) {
                 for (c in 0 until boardSize) {
-                    if (!CheckersEngine.isDarkSquare(r, c)) continue
+                    val pos = SquarePos(r, c)
+                    val pieceHere = board.firstOrNull { it.row == r && it.col == c }
+                    if (!CheckersEngine.isDarkSquare(r, c) && pieceHere == null && pos !in validDestinations) continue
+                    val pieceDesc = when (pieceHere?.chessType) {
+                        com.example.game.ChessPieceType.KNIGHT -> ", ${pieceHere.owner.name.lowercase()} knight"
+                        com.example.game.ChessPieceType.ROOK -> ", ${pieceHere.owner.name.lowercase()} rook"
+                        else -> ""
+                    }
                     Box(
                         modifier = Modifier
                             .offset { IntOffset((c * cellPx).roundToInt(), (r * cellPx).roundToInt()) }
                             .size(cellDp)
-                            .semantics { contentDescription = "Square row ${r + 1} column ${c + 1}" },
+                            .semantics { contentDescription = "Square row ${r + 1} column ${c + 1}$pieceDesc" },
                     )
                 }
             }
@@ -669,6 +689,10 @@ fun CheckersBoardView(
                         label = "pieceScale",
                     )
 
+                    val dimForForcedCapture = hasMandatoryCapture &&
+                        !isSelectable &&
+                        piece.owner == activeTurnOwner &&
+                        !isBeingDragged
                     Canvas(
                         modifier = Modifier
                             .offset {
@@ -682,13 +706,41 @@ fun CheckersBoardView(
                                 val effectiveScale = scale + talkScaleBoost
                                 scaleX = effectiveScale
                                 scaleY = effectiveScale
-                                alpha = if (isBeingDragged) 0.28f else 1f
+                                alpha = when {
+                                    isBeingDragged -> 0.28f
+                                    dimForForcedCapture && isSingleForcedMove -> 0.36f
+                                    dimForForcedCapture -> 0.56f
+                                    else -> 1f
+                                }
                             },
                     ) {
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val radius = size.minDimension * 0.37f
 
-                        if (isSelected) {
+                        if (isSingleForcedMove && isSelectable && !isBeingDragged) {
+                            val forcedGold = Color(0xFFFBBF24)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(forcedGold.copy(alpha = 0.54f * pulse), Color.Transparent),
+                                    center = center,
+                                    radius = radius * 1.56f,
+                                ),
+                                radius = radius * 1.56f,
+                                center = center,
+                            )
+                            drawCircle(
+                                color = forcedGold.copy(alpha = 0.96f),
+                                radius = radius * 1.24f,
+                                center = center,
+                                style = Stroke(width = size.minDimension * 0.072f),
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.78f * pulse),
+                                radius = radius * 1.38f,
+                                center = center,
+                                style = Stroke(width = size.minDimension * 0.028f),
+                            )
+                        } else if (isSelected) {
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     listOf(boardSkin.validMoveColor.copy(alpha = 0.42f), Color.Transparent),
@@ -706,10 +758,25 @@ fun CheckersBoardView(
                             )
                         } else if (isForcedCapture && !isBeingDragged) {
                             drawCircle(
-                                color = boardSkin.validMoveColor.copy(alpha = 0.78f * pulse),
-                                radius = radius * 1.18f,
+                                brush = Brush.radialGradient(
+                                    listOf(boardSkin.validMoveColor.copy(alpha = 0.30f * pulse), Color.Transparent),
+                                    center = center,
+                                    radius = radius * 1.42f,
+                                ),
+                                radius = radius * 1.42f,
                                 center = center,
-                                style = Stroke(width = size.minDimension * 0.055f),
+                            )
+                            drawCircle(
+                                color = boardSkin.validMoveColor.copy(alpha = 0.88f * pulse),
+                                radius = radius * 1.20f,
+                                center = center,
+                                style = Stroke(width = size.minDimension * 0.062f),
+                            )
+                            drawCircle(
+                                color = Color(0xFFFBBF24).copy(alpha = 0.55f * pulse),
+                                radius = radius * 1.32f,
+                                center = center,
+                                style = Stroke(width = size.minDimension * 0.025f),
                             )
                         } else if (isSelectable && piece.owner == Player.RED && !isBeingDragged) {
                             drawCircle(
@@ -801,6 +868,98 @@ fun CheckersBoardView(
                             )
                         }
                     }
+                }
+            }
+
+            // Layer 3b: Single forced-capture trajectory arrow & crimson target reticle
+            if (singleForcedMove != null && dragState == null) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val fromCenter = Offset(
+                        (singleForcedMove.fromCol + 0.5f) * cellPx,
+                        (singleForcedMove.fromRow + 0.5f) * cellPx,
+                    )
+                    val toCenter = Offset(
+                        (singleForcedMove.toCol + 0.5f) * cellPx,
+                        (singleForcedMove.toRow + 0.5f) * cellPx,
+                    )
+                    val forcedGold = Color(0xFFFBBF24)
+                    val targetCrimson = Color(0xFFF43F5E)
+
+                    // Highlight captured enemy square with pulsing crimson target ring & X
+                    val capR = singleForcedMove.capturedRow
+                    val capC = singleForcedMove.capturedCol
+                    if (capR != null && capC != null) {
+                        val capCenter = Offset((capC + 0.5f) * cellPx, (capR + 0.5f) * cellPx)
+                        drawCircle(
+                            color = targetCrimson.copy(alpha = 0.28f * pulse),
+                            radius = cellPx * 0.44f,
+                            center = capCenter,
+                        )
+                        drawCircle(
+                            color = targetCrimson.copy(alpha = 0.92f),
+                            radius = cellPx * 0.40f,
+                            center = capCenter,
+                            style = Stroke(width = cellPx * 0.055f),
+                        )
+                        val xSpan = cellPx * 0.18f
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.90f),
+                            start = Offset(capCenter.x - xSpan, capCenter.y - xSpan),
+                            end = Offset(capCenter.x + xSpan, capCenter.y + xSpan),
+                            strokeWidth = cellPx * 0.055f,
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.90f),
+                            start = Offset(capCenter.x + xSpan, capCenter.y - xSpan),
+                            end = Offset(capCenter.x - xSpan, capCenter.y + xSpan),
+                            strokeWidth = cellPx * 0.055f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+
+                    // Trajectory line & directional arrowhead toward the only legal destination
+                    val dx = toCenter.x - fromCenter.x
+                    val dy = toCenter.y - fromCenter.y
+                    val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+                    val ux = dx / dist
+                    val uy = dy / dist
+                    val lineStart = Offset(fromCenter.x + ux * cellPx * 0.30f, fromCenter.y + uy * cellPx * 0.30f)
+                    val lineEnd = Offset(toCenter.x - ux * cellPx * 0.24f, toCenter.y - uy * cellPx * 0.24f)
+
+                    drawLine(
+                        color = Color.Black.copy(alpha = 0.48f),
+                        start = lineStart,
+                        end = lineEnd,
+                        strokeWidth = cellPx * 0.105f,
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = forcedGold.copy(alpha = 0.92f * pulse),
+                        start = lineStart,
+                        end = lineEnd,
+                        strokeWidth = cellPx * 0.062f,
+                        cap = StrokeCap.Round,
+                    )
+                    val headLen = cellPx * 0.20f
+                    val px = -uy
+                    val py = ux
+                    val arrowTip = Offset(toCenter.x - ux * cellPx * 0.14f, toCenter.y - uy * cellPx * 0.14f)
+                    val arrowPath = Path().apply {
+                        moveTo(arrowTip.x, arrowTip.y)
+                        lineTo(arrowTip.x - ux * headLen + px * headLen * 0.60f, arrowTip.y - uy * headLen + py * headLen * 0.60f)
+                        lineTo(arrowTip.x - ux * headLen - px * headLen * 0.60f, arrowTip.y - uy * headLen - py * headLen * 0.60f)
+                        close()
+                    }
+                    drawPath(arrowPath, color = forcedGold.copy(alpha = 0.96f))
+
+                    // High-contrast pulsing landing target ring
+                    drawCircle(
+                        color = forcedGold.copy(alpha = 0.95f),
+                        radius = cellPx * (0.28f + 0.04f * (pulse - 0.8f)),
+                        center = toCenter,
+                        style = Stroke(width = cellPx * 0.068f),
+                    )
                 }
             }
 

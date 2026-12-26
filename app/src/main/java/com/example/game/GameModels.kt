@@ -96,6 +96,8 @@ data class ModifierEffect(
     val rerollCostDiscount: Int = 0,
     val extraBoardColumns: Int = 0,
     val rewardBonusPct: Int = 0,
+    val extraKnights: Int = 0,
+    val extraRooks: Int = 0,
 )
 
 data class RogueModifier(
@@ -164,6 +166,8 @@ data class AggregatedModifiers(
     val rerollCostDiscount: Int = 0,
     val extraBoardColumns: Int = 0,
     val rewardBonusPct: Int = 0,
+    val extraKnights: Int = 0,
+    val extraRooks: Int = 0,
 ) {
     companion object {
         fun from(active: Map<String, Int>): AggregatedModifiers {
@@ -221,6 +225,8 @@ data class AggregatedModifiers(
             var rerollCostDiscount = 0
             var extraBoardColumns = 0
             var rewardBonusPct = 0
+            var extraKnights = 0
+            var extraRooks = 0
 
             for ((id, stacks) in active) {
                 if (stacks <= 0) continue
@@ -286,6 +292,8 @@ data class AggregatedModifiers(
                 rerollCostDiscount += e.rerollCostDiscount * stacks
                 extraBoardColumns += e.extraBoardColumns * stacks
                 rewardBonusPct += e.rewardBonusPct * stacks
+                extraKnights += e.extraKnights * stacks
+                extraRooks += e.extraRooks * stacks
             }
 
             return AggregatedModifiers(
@@ -343,9 +351,17 @@ data class AggregatedModifiers(
                 rerollCostDiscount = rerollCostDiscount,
                 extraBoardColumns = extraBoardColumns.coerceIn(0, 5),
                 rewardBonusPct = rewardBonusPct.coerceAtLeast(0),
+                extraKnights = extraKnights.coerceIn(0, 3),
+                extraRooks = extraRooks.coerceIn(0, 3),
             )
         }
     }
+}
+
+enum class ChessPieceType {
+    NONE,
+    KNIGHT,
+    ROOK,
 }
 
 data class CheckerPiece(
@@ -361,6 +377,7 @@ data class CheckerPiece(
     val hasThornMail: Boolean = false,
     val hasLeapFriendly: Boolean = false,
     val frozenTurns: Int = 0,
+    val chessType: ChessPieceType = ChessPieceType.NONE,
 )
 
 data class SquarePos(val row: Int, val col: Int)
@@ -522,4 +539,5 @@ data class GameOutcomeInfo(
     val boardBonusPct: Int = 0,
     val boardSize: Int = CheckersEngine.BOARD_SIZE,
     val totalMultiplier: Double = 1.0,
+    val aiConcededReason: String? = null,
 )

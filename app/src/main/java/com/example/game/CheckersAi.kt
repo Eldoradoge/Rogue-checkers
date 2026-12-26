@@ -24,10 +24,13 @@ object CheckersAi {
             GameMode.AI_MEDIUM -> 3 to 0.08
             GameMode.AI_HARD -> 4 to 0.0
             GameMode.ROGUELIKE -> when {
-                floor <= 1 -> 2 to 0.22
-                floor == 2 -> 3 to 0.12
-                floor == 3 -> 3 to 0.04
-                floor in 4..5 -> 4 to 0.0
+                floor <= 2 -> 2 to 0.30
+                floor in 3..4 -> 2 to 0.18
+                floor == 5 -> 3 to 0.06 // Boss floor
+                floor in 6..7 -> 2 to 0.10
+                floor in 8..9 -> 3 to 0.08
+                floor == 10 -> 3 to 0.0 // Boss floor
+                floor in 11..14 -> 3 to 0.04
                 else -> 4 to 0.0
             }
             GameMode.LOCAL_PVP -> 2 to 0.2
@@ -136,6 +139,136 @@ object CheckersAi {
     }
 
     private const val GOOD_MOVE_TOLERANCE = 45
+    private const val FORCED_LOSS_THRESHOLD = -40_000
+    private const val MAX_CONCESSION_NODES = 6_000
+
+    /**
+     * Builds a compact canonical signature for repetition tracking within a single match.
+     */
+    fun positionSignature(board: List<CheckerPiece>, turn: Player): String {
+        val sb = StringBuilder(board.size * 6 + 4)
+        sb.append(if (turn == Player.RED) 'R' else 'D').append('|')
+        board.sortedWith(compareBy<CheckerPiece> { it.row }.thenBy { it.col }).forEach { p ->
+            sb.append(p.row).append(',').append(p.col)
+                .append(if (p.owner == Player.RED) 'r' else 'd')
+                .append(if (p.isKing) 'K' else 'p')
+                .append(
+                    when (p.chessType) {
+                        ChessPieceType.KNIGHT -> 'N'
+                        ChessPieceType.ROOK -> 'R'
+                        ChessPieceType.NONE -> '-'
+                    },
+                )
+                .append(';')
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Returns a short player-facing reason when the AI can only end in a draw or loss
+     * so the match declares victory immediately instead of shuffling pieces back and forth.
+     */
+    fun evaluateCpuConcession(
+        board: List<CheckerPiece>,
+        aiPlayer: Player,
+        forcedPieceId: Int?,
+        noProgressPlies: Int,
+        positionRepeats: Int,
+        boardSize: Int = CheckersEngine.BOARD_SIZE,
+    ): String? {
+        val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId, boardSize = boardSize)
+        if (legal.isEmpty()) return null // Normal no-move terminal check handles this
+
+        val eval = evaluate(board, aiPlayer, boardSize)
+
+        // 1. Repetition loop when CPU has no decisive advantage
+        if (positionRepeats >= 3 && eval <= 60) {
+            return "Opponent repeated into a draw — victory declared!"
+        }
+
+        // 2. Stalled endgame with no captures/crowns where CPU is behind or stuck drawing
+        if (noProgressPlies >= 8 && eval <= -140) {
+            return "Opponent outmatched — victory declared!"
+        }
+        if (noProgressPlies >= 14 && eval <= 40) {
+            return "Opponent can only draw — victory declared!"
+        }
+
+        // 3. Exact bounded forced-loss check: every legal AI move loses within search depth
+        val proofDepth = if (boardSize >= 10) 3 else 4
+        var nodesLeft = MAX_CONCESSION_NODES
+        var allForcedLoss = true
+        for (move in orderMoves(board, legal, boardSize)) {
+            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
+            val nextTurn = if (outcome.multiJumpAvailable) aiPlayer else aiPlayer.opponent()
+            val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
+            val nextDepth = if (outcome.multiJumpAvailable) proofDepth else proofDepth - 1
+            val counter = intArrayOf(nodesLeft)
+            val score = boundedMinimax(
+                board = outcome.board,
+                depth = nextDepth,
+                alphaIn = -INF,
+                betaIn = FORCED_LOSS_THRESHOLD + 1,
+                turn = nextTurn,
+                aiPlayer = aiPlayer,
+                forcedPieceId = nextForced,
+                boardSize = boardSize,
+                nodesRemaining = counter,
+            )
+            nodesLeft = counter[0]
+            if (nodesLeft <= 0 || score > FORCED_LOSS_THRESHOLD) {
+                allForcedLoss = false
+                break
+            }
+        }
+        if (allForcedLoss) {
+            return "Forced loss ahead — opponent resigned!"
+        }
+
+        return null
+    }
+
+    private fun boundedMinimax(
+        board: List<CheckerPiece>,
+        depth: Int,
+        alphaIn: Int,
+        betaIn: Int,
+        turn: Player,
+        aiPlayer: Player,
+        forcedPieceId: Int?,
+        boardSize: Int,
+        nodesRemaining: IntArray,
+    ): Int {
+        nodesRemaining[0]--
+        if (nodesRemaining[0] <= 0) return 0
+        val legal = CheckersEngine.getLegalMoves(board, turn, forcedPieceId, boardSize = boardSize)
+        if (legal.isEmpty()) {
+            return if (turn == aiPlayer) -50_000 - depth * 10 else 50_000 + depth * 10
+        }
+        if (depth <= 0) {
+            return evaluate(board, aiPlayer, boardSize)
+        }
+        val maximizing = turn == aiPlayer
+        var alpha = alphaIn
+        var beta = betaIn
+        var best = if (maximizing) -INF else INF
+        for (move in orderMoves(board, legal, boardSize)) {
+            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
+            val nextTurn = if (outcome.multiJumpAvailable) turn else turn.opponent()
+            val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
+            val nextDepth = if (outcome.multiJumpAvailable) depth else depth - 1
+            val value = boundedMinimax(outcome.board, nextDepth, alpha, beta, nextTurn, aiPlayer, nextForced, boardSize, nodesRemaining)
+            if (maximizing) {
+                if (value > best) best = value
+                if (best > alpha) alpha = best
+            } else {
+                if (value < best) best = value
+                if (best < beta) beta = best
+            }
+            if (beta <= alpha || nodesRemaining[0] <= 0) break
+        }
+        return best
+    }
 
     private fun minimax(
         board: List<CheckerPiece>,
@@ -192,7 +325,7 @@ object CheckersAi {
             val p = pieceById[move.pieceId]
             var priority = 0
             if (move.isCapture) priority += 100
-            if (p != null && !p.isKing && ((p.owner == Player.RED && move.toRow == 0) || (p.owner == Player.DARK && move.toRow == maxIdx))) {
+            if (p != null && p.chessType == ChessPieceType.NONE && !p.isKing && ((p.owner == Player.RED && move.toRow == 0) || (p.owner == Player.DARK && move.toRow == maxIdx))) {
                 priority += 60
             }
             // Prefer center columns slightly
@@ -210,15 +343,25 @@ object CheckersAi {
         val center = maxIdx / 2.0
         var score = 0
         for (p in board) {
-            var value = if (p.isKing) 185 else 100
+            var value = when (p.chessType) {
+                ChessPieceType.KNIGHT -> 215
+                ChessPieceType.ROOK -> 240
+                ChessPieceType.NONE -> if (p.isKing) 185 else 100
+            }
             if (p.shieldCharges > 0) value += 55 * p.shieldCharges
-            if (p.hasBackstep && !p.isKing) value += 22
+            if (p.hasBackstep && !p.isKing && p.chessType == ChessPieceType.NONE) value += 22
             if (p.hasFlyingKing && p.isKing) value += 48
             if (p.hasEmberCapture && p.isKing) value += 45
             if (p.hasThornMail) value += 35
 
-            // Advancement bonus for pawns
-            if (!p.isKing) {
+            // Advancement bonus for pawns; center/mobility bonus for Kings and Chess pieces
+            if (p.chessType == ChessPieceType.KNIGHT) {
+                val centerDist = abs(p.row - center) + abs(p.col - center)
+                value += ((maxIdx - centerDist) * 4).toInt()
+            } else if (p.chessType == ChessPieceType.ROOK) {
+                val centerDist = abs(p.col - center)
+                value += ((maxIdx - centerDist) * 2).toInt()
+            } else if (!p.isKing) {
                 val advance = if (p.owner == Player.DARK) p.row else (maxIdx - p.row)
                 value += advance * 6
             } else {

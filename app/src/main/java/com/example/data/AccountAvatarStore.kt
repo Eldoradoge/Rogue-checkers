@@ -3,14 +3,21 @@ package com.example.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,39 +47,21 @@ class AccountAvatarStore(context: Context) {
 
     suspend fun saveFromUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: error("Could not read selected image.")
-
-            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
-                "Selected file is not a valid image."
+            val imageBytes = readUriBytes(uri)
+                ?: error("Could not read selected image. Please try another picture.")
+            require(imageBytes.isNotEmpty()) {
+                "Selected image file is empty."
             }
 
-            val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_SIZE_PX * 2)
-            val decodeOptions = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val rawBitmap = appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOptions)
-            } ?: error("Could not decode selected image.")
+            val decoded = decodeAvatarBitmap(imageBytes)
+                ?: error("Unsupported image format. Please choose a JPG, PNG, WebP, or HEIC photo.")
 
-            val orientation = runCatching {
-                appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL,
-                    )
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
-            val oriented = applyExifOrientation(rawBitmap, orientation)
-            val square = cropAndScaleSquare(oriented, TARGET_SIZE_PX)
+            val square = cropAndScaleSquare(decoded, TARGET_SIZE_PX)
+            val flattened = flattenIfTransparent(square)
 
             val tmpFile = File(appContext.filesDir, "$AVATAR_FILE_NAME.tmp")
             FileOutputStream(tmpFile).use { out ->
-                check(square.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
+                check(flattened.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
                     "Could not encode avatar image."
                 }
             }
@@ -81,11 +70,88 @@ class AccountAvatarStore(context: Context) {
                 tmpFile.delete()
             }
 
-            if (oriented !== rawBitmap && !rawBitmap.isRecycled) rawBitmap.recycle()
-            if (square !== oriented && !oriented.isRecycled) oriented.recycle()
+            if (square !== decoded && !decoded.isRecycled) decoded.recycle()
+            if (flattened !== square && !square.isRecycled) square.recycle()
 
-            _avatarBitmap.value = square.asImageBitmap()
+            _avatarBitmap.value = flattened.asImageBitmap()
         }
+    }
+
+    private fun readUriBytes(uri: Uri): ByteArray? {
+        val stream = runCatching { appContext.contentResolver.openInputStream(uri) }.getOrNull()
+            ?: runCatching {
+                appContext.contentResolver.openAssetFileDescriptor(uri, "r")?.createInputStream()
+            }.getOrNull()
+            ?: return null
+
+        return stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > MAX_SOURCE_IMAGE_BYTES) {
+                    error("Selected image is too large (max 25 MB).")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        }
+    }
+
+    private fun decodeAvatarBitmap(bytes: ByteArray): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val fromDecoder = runCatching {
+                val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    // Force software ARGB_8888 so cropping, compression, and Compose rendering always work
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                    val minDim = min(info.size.width, info.size.height)
+                    if (minDim > TARGET_SIZE_PX * 2) {
+                        val scale = (TARGET_SIZE_PX * 2f) / minDim.toFloat()
+                        val targetW = (info.size.width * scale).toInt().coerceAtLeast(1)
+                        val targetH = (info.size.height * scale).toInt().coerceAtLeast(1)
+                        decoder.setTargetSize(targetW, targetH)
+                    }
+                }
+            }.getOrNull()
+            if (fromDecoder != null) return fromDecoder
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_SIZE_PX * 2)
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val rawBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+            ?: return null
+
+        val orientation = runCatching {
+            ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val oriented = applyExifOrientation(rawBitmap, orientation)
+        if (oriented !== rawBitmap && !rawBitmap.isRecycled) rawBitmap.recycle()
+        return oriented
+    }
+
+    private fun flattenIfTransparent(source: Bitmap): Bitmap {
+        if (!source.hasAlpha()) return source
+        val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        canvas.drawColor(Color.rgb(15, 10, 20))
+        canvas.drawBitmap(source, 0f, 0f, null)
+        return result
     }
 
     fun clearAvatar() {
@@ -178,5 +244,6 @@ class AccountAvatarStore(context: Context) {
         private const val TARGET_SIZE_PX = 384
         private const val JPEG_QUALITY = 88
         private const val MAX_BACKUP_IMAGE_BYTES = 2 * 1024 * 1024L
+        private const val MAX_SOURCE_IMAGE_BYTES = 25 * 1024 * 1024L
     }
 }

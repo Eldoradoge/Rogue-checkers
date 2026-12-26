@@ -132,6 +132,7 @@ data class GameUiState(
     val undoAvailable: Boolean = false,
     val statusBanner: String? = null,
     val boardSize: Int = CheckersEngine.BOARD_SIZE,
+    val bossModifiers: Map<String, Int> = emptyMap(),
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -227,6 +228,7 @@ class RogueCheckersViewModel(
     private var hasReconciledProfileAchievements = false
 
     private val undoStack = ArrayDeque<BoardSnapshot>()
+    private val positionVisitCounts = mutableMapOf<String, Int>()
     private var aiJob: Job? = null
 
     val profileState: StateFlow<UiState<UserProfile>> = repository.observeProfile(currentUserId)
@@ -660,6 +662,7 @@ class RogueCheckersViewModel(
     fun startNewGame(mode: GameMode) {
         aiJob?.cancel()
         undoStack.clear()
+        positionVisitCounts.clear()
         clearSavedMode(mode)
         val board = CheckersEngine.createInitialBoard(
             mode = mode,
@@ -667,6 +670,7 @@ class RogueCheckersViewModel(
             mods = AggregatedModifiers(),
             boardSize = CheckersEngine.BOARD_SIZE,
         )
+        positionVisitCounts[CheckersAi.positionSignature(board, Player.RED)] = 1
         val legal = CheckersEngine.getLegalMoves(board, Player.RED, boardSize = CheckersEngine.BOARD_SIZE)
         _game.value = GameUiState(
             mode = mode,
@@ -687,6 +691,7 @@ class RogueCheckersViewModel(
         }
         aiJob?.cancel()
         undoStack.clear()
+        positionVisitCounts.clear()
         snap.undoStack.forEach { undoStack.addLast(it) }
 
         val restoredBoardSize = if (mode == GameMode.ROGUELIKE) {
@@ -734,11 +739,15 @@ class RogueCheckersViewModel(
         }
 
         val legal = CheckersEngine.getLegalMoves(snap.board, snap.turn, snap.forcedPieceId, boardSize = restoredBoardSize)
+        val isHumanTurn = !(snap.mode.isVsAi && snap.turn == Player.DARK)
+        val autoSingleForced = isHumanTurn && legal.size == 1 && legal.first().isCapture
+        val restoredSelected = if (autoSingleForced) legal.first().pieceId else snap.forcedPieceId
+        positionVisitCounts[CheckersAi.positionSignature(snap.board, snap.turn)] = 1
         _game.value = GameUiState(
             mode = snap.mode,
             board = snap.board,
             turn = snap.turn,
-            selectedPieceId = snap.forcedPieceId,
+            selectedPieceId = restoredSelected,
             legalMoves = legal,
             forcedPieceId = snap.forcedPieceId,
             lastMoveFrom = snap.lastMoveFrom,
@@ -763,8 +772,13 @@ class RogueCheckersViewModel(
             captureCombo = snap.captureCombo,
             bestCaptureCombo = snap.bestCaptureCombo,
             undoAvailable = undoStack.isNotEmpty() && snap.mode != GameMode.ROGUELIKE,
-            statusBanner = if (snap.forcedPieceId != null) "Resumed • Chain jump available!" else "Game resumed",
+            statusBanner = when {
+                autoSingleForced -> "Only move available — forced capture!"
+                snap.forcedPieceId != null -> "Resumed • Chain jump available!"
+                else -> "Game resumed"
+            },
             boardSize = restoredBoardSize,
+            bossModifiers = snap.bossModifiers,
         )
         _currentScreen.value = AppScreen.GAME
 
@@ -868,6 +882,7 @@ class RogueCheckersViewModel(
     fun selectUpgradeAndAdvanceFloor(modifier: RogueModifier) {
         aiJob?.cancel()
         undoStack.clear()
+        positionVisitCounts.clear()
         val current = _game.value
         val updatedMods = current.activeModifiers.toMutableMap().apply {
             put(modifier.id, ((get(modifier.id) ?: 0) + 1).coerceAtMost(modifier.maxStacks))
@@ -875,12 +890,19 @@ class RogueCheckersViewModel(
         val aggregated = AggregatedModifiers.from(updatedMods)
         val nextFloor = current.floor + 1
         val nextBoardSize = RogueModifierCatalog.boardSizeFor(updatedMods)
+        val nextBossModifiers = if (CheckersEngine.isBossFloor(nextFloor)) {
+            RogueModifierCatalog.rollBossModifiers(nextFloor)
+        } else {
+            emptyMap()
+        }
         val nextBoard = CheckersEngine.createInitialBoard(
             mode = GameMode.ROGUELIKE,
             floor = nextFloor,
             mods = aggregated,
             boardSize = nextBoardSize,
+            bossMods = AggregatedModifiers.from(nextBossModifiers),
         )
+        positionVisitCounts[CheckersAi.positionSignature(nextBoard, Player.RED)] = 1
         val legal = CheckersEngine.getLegalMoves(nextBoard, Player.RED, boardSize = nextBoardSize)
         val totalMult = RogueModifierCatalog.totalRewardMultiplier(updatedMods)
         val bonusTag = when {
@@ -891,6 +913,10 @@ class RogueCheckersViewModel(
             else -> ""
         }
         val floorSizeTag = if (nextBoardSize > CheckersEngine.BOARD_SIZE) " • ${nextBoardSize}×${nextBoardSize}" else ""
+        val bossToast = if (nextBossModifiers.isNotEmpty()) {
+            val names = nextBossModifiers.keys.mapNotNull { RogueModifierCatalog.getById(it)?.title }.joinToString(", ")
+            " • Boss rolled: $names"
+        } else ""
         _game.value = GameUiState(
             mode = GameMode.ROGUELIKE,
             board = nextBoard,
@@ -905,25 +931,34 @@ class RogueCheckersViewModel(
             paidRerollsThisFloor = 0,
             revivesRemaining = aggregated.reviveCount,
             bestCaptureCombo = current.bestCaptureCombo,
-            statusBanner = "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)}",
+            statusBanner = if (nextBossModifiers.isNotEmpty()) {
+                "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)} (${nextBossModifiers.size} relics!)"
+            } else {
+                "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)}"
+            },
             boardSize = nextBoardSize,
+            bossModifiers = nextBossModifiers,
         )
         persistCurrentState(isUpgradeDraft = false)
         _currentScreen.value = AppScreen.GAME
-        _toastMessage.tryEmit("Bound ${modifier.title}!$bonusTag")
+        _toastMessage.tryEmit("Bound ${modifier.title}!$bonusTag$bossToast")
     }
 
     fun undoLastMove() {
         val state = _game.value
         if (state.mode == GameMode.ROGUELIKE || state.isAiThinking || state.outcome != null) return
         val prev = undoStack.removeLastOrNull() ?: return
+        positionVisitCounts.clear()
+        positionVisitCounts[CheckersAi.positionSignature(prev.board, prev.turn)] = 1
+        val prevLegal = CheckersEngine.getLegalMoves(prev.board, prev.turn, prev.forcedPieceId, boardSize = state.boardSize)
+        val autoSingle = prevLegal.size == 1 && prevLegal.first().isCapture
         _game.update {
             it.copy(
                 board = prev.board,
                 turn = prev.turn,
                 forcedPieceId = prev.forcedPieceId,
-                selectedPieceId = prev.forcedPieceId,
-                legalMoves = CheckersEngine.getLegalMoves(prev.board, prev.turn, prev.forcedPieceId, boardSize = it.boardSize),
+                selectedPieceId = if (autoSingle) prevLegal.first().pieceId else prev.forcedPieceId,
+                legalMoves = prevLegal,
                 matchScore = prev.matchScore,
                 capturesThisMatch = prev.captures,
                 noProgressPlies = prev.noProgressPlies,
@@ -963,7 +998,13 @@ class RogueCheckersViewModel(
             } else {
                 val mustJump = state.legalMoves.any { it.isCapture }
                 if (mustJump) {
-                    _game.update { it.copy(statusBanner = "Capture is mandatory! Choose a glowing piece.") }
+                    val onlyOne = state.legalMoves.size == 1
+                    _game.update {
+                        it.copy(
+                            selectedPieceId = if (onlyOne) state.legalMoves.first().pieceId else it.selectedPieceId,
+                            statusBanner = if (onlyOne) "Only one legal move — make the forced capture!" else "Capture is mandatory! Choose a glowing piece.",
+                        )
+                    }
                 }
             }
         } else {
@@ -1206,11 +1247,27 @@ class RogueCheckersViewModel(
             outcome.crownSmiteCount > 0 || outcome.enemyCapturedCount > 1 ||
             (current.turn == Player.RED && nextCombo >= 2 && outcome.enemyCapturedCount > 0)
 
+        if (outcome.wasCapture || outcome.crowned) {
+            positionVisitCounts.clear()
+        }
+        val nextPosSig = CheckersAi.positionSignature(resolvedBoard, nextTurn)
+        val nextPosCount = (positionVisitCounts[nextPosSig] ?: 0) + 1
+        positionVisitCounts[nextPosSig] = nextPosCount
+
+        val nextIsHumanTurn = !(current.mode.isVsAi && nextTurn == Player.DARK)
+        val autoSingleForced = !isOver && nextIsHumanTurn && nextLegal.size == 1 && nextLegal.first().isCapture
+        val nextSelectedId = if (autoSingleForced) nextLegal.first().pieceId else nextForced
+
+        val finalBanner = banner ?: when {
+            autoSingleForced -> "Only move available — forced capture!"
+            else -> null
+        }
+
         _game.update {
             it.copy(
                 board = resolvedBoard,
                 turn = nextTurn,
-                selectedPieceId = nextForced,
+                selectedPieceId = nextSelectedId,
                 forcedPieceId = nextForced,
                 legalMoves = nextLegal,
                 lastMoveFrom = SquarePos(move.fromRow, move.fromCol),
@@ -1230,7 +1287,7 @@ class RogueCheckersViewModel(
                 activeEffects = it.activeEffects + outcome.effects,
                 shakeCounter = if (shouldShake) it.shakeCounter + 1 else it.shakeCounter,
                 undoAvailable = undoStack.isNotEmpty() && it.mode != GameMode.ROGUELIKE,
-                statusBanner = banner,
+                statusBanner = finalBanner,
             )
         }
 
@@ -1270,6 +1327,23 @@ class RogueCheckersViewModel(
                 _game.update { it.copy(isAiThinking = false) }
                 return@launch
             }
+            val currentSig = CheckersAi.positionSignature(snapshot.board, Player.DARK)
+            val repeats = positionVisitCounts[currentSig] ?: 1
+            val concessionReason = withContext(Dispatchers.Default) {
+                CheckersAi.evaluateCpuConcession(
+                    board = snapshot.board,
+                    aiPlayer = Player.DARK,
+                    forcedPieceId = snapshot.forcedPieceId,
+                    noProgressPlies = snapshot.noProgressPlies,
+                    positionRepeats = repeats,
+                    boardSize = snapshot.boardSize,
+                )
+            }
+            if (concessionReason != null && _game.value.outcome == null) {
+                _game.update { it.copy(isAiThinking = false, statusBanner = concessionReason) }
+                handleGameOver(Player.RED, aiConcededReason = concessionReason)
+                return@launch
+            }
             val move = withContext(Dispatchers.Default) {
                 CheckersAi.chooseMove(
                     board = snapshot.board,
@@ -1287,7 +1361,7 @@ class RogueCheckersViewModel(
         }
     }
 
-    private fun handleGameOver(winner: Player?) {
+    private fun handleGameOver(winner: Player?, aiConcededReason: String? = null) {
         val state = _game.value
         val mods = if (state.mode == GameMode.ROGUELIKE) {
             AggregatedModifiers.from(state.activeModifiers)
@@ -1295,8 +1369,14 @@ class RogueCheckersViewModel(
             AggregatedModifiers()
         }
         val isRawDraw = winner == null
-        val playerWon = winner == Player.RED || (isRawDraw && state.mode == GameMode.ROGUELIKE && mods.drawCountsAsWin)
+        val drawAwardedAsWin = isRawDraw && (state.mode.isVsAi || (state.mode == GameMode.ROGUELIKE && mods.drawCountsAsWin))
+        val playerWon = winner == Player.RED || drawAwardedAsWin
         val isDraw = isRawDraw && !playerWon
+        val resolvedConcededReason = aiConcededReason ?: if (isRawDraw && state.mode.isVsAi) {
+            "Stalemate forced against CPU — victory declared!"
+        } else {
+            null
+        }
 
         val nextWinStreak = when {
             state.mode == GameMode.ROGUELIKE && playerWon -> state.winStreak + 1
@@ -1328,8 +1408,9 @@ class RogueCheckersViewModel(
         val boardBonusPct = if (state.mode == GameMode.ROGUELIKE) state.activeBoardBonusPct() else 0
         val totalMultiplier = if (state.mode == GameMode.ROGUELIKE) state.activeRewardMultiplier() else 1.0
 
+        val isBossVictory = playerWon && state.mode == GameMode.ROGUELIKE && CheckersEngine.isBossFloor(state.floor)
         val baseWinScore = when {
-            playerWon -> (500 * modeMult).toInt()
+            playerWon -> (500 * modeMult).toInt() + (if (isBossVictory) 350 else 0)
             isDraw -> 150
             else -> 0
         }
@@ -1337,7 +1418,7 @@ class RogueCheckersViewModel(
         val finalMatchScore = (rawMatchScore * totalMultiplier).toInt()
 
         val baseCoins = when {
-            playerWon -> (55 + state.capturesThisMatch * 10 + state.floor * 25) *
+            playerWon -> (55 + state.capturesThisMatch * 10 + state.floor * 25 + (if (isBossVictory) 60 else 0)) *
                 (if (state.mode == GameMode.AI_HARD) 1.5 else 1.0)
             isDraw -> 25.0 + state.capturesThisMatch * 5
             else -> 15.0 + state.capturesThisMatch * 4
@@ -1385,6 +1466,7 @@ class RogueCheckersViewModel(
             boardBonusPct = boardBonusPct,
             boardSize = state.boardSize,
             totalMultiplier = totalMultiplier,
+            aiConcededReason = resolvedConcededReason,
         )
 
         val preRolledDraft = if (state.mode == GameMode.ROGUELIKE && playerWon) {
@@ -1586,6 +1668,7 @@ class RogueCheckersViewModel(
             undoStack = undoStack.toList(),
             savedAtMillis = System.currentTimeMillis(),
             boardSize = st.boardSize,
+            bossModifiers = st.bossModifiers,
         )
         savedGameStore.save(snapshot)
         _savedGames.update { it + (st.mode to snapshot) }

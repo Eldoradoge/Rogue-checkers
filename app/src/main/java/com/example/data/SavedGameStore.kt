@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.example.game.CheckerPiece
 import com.example.game.CheckersEngine
+import com.example.game.ChessPieceType
 import com.example.game.GameMode
 import com.example.game.Player
 import com.example.game.SquarePos
@@ -40,6 +41,7 @@ data class SavedGameSnapshot(
     val undoStack: List<BoardSnapshot>,
     val savedAtMillis: Long,
     val boardSize: Int = CheckersEngine.BOARD_SIZE,
+    val bossModifiers: Map<String, Int> = emptyMap(),
 ) {
     val redCount: Int get() = board.count { it.owner == Player.RED }
     val darkCount: Int get() = board.count { it.owner == Player.DARK }
@@ -50,8 +52,9 @@ data class SavedGameSnapshot(
             "Floor $floor cleared • Pick next relic • $modifierCount bound"
         mode == GameMode.ROGUELIKE -> {
             val turnLabel = if (turn == Player.RED) "Your turn" else "Enemy turn"
+            val bossTag = if (CheckersEngine.isBossFloor(floor)) " BOSS" else ""
             val sizeTag = if (boardSize > CheckersEngine.BOARD_SIZE) " • ${boardSize}×${boardSize}" else ""
-            "Floor $floor$sizeTag • $turnLabel • $redCount vs $darkCount"
+            "Floor $floor$bossTag$sizeTag • $turnLabel • $redCount vs $darkCount"
         }
         mode == GameMode.LOCAL_PVP -> {
             val turnLabel = if (turn == Player.RED) "Crimson's turn" else "Dark's turn"
@@ -157,6 +160,14 @@ class SavedGameStore(
         )
         put("savedAtMillis", snap.savedAtMillis)
         put("boardSize", snap.boardSize)
+        if (snap.bossModifiers.isNotEmpty()) {
+            put(
+                "bossModifiers",
+                JSONObject().apply {
+                    snap.bossModifiers.forEach { (id, count) -> put(id, count) }
+                },
+            )
+        }
     }
 
     private fun decodeSnapshot(obj: JSONObject): SavedGameSnapshot? {
@@ -207,6 +218,17 @@ class SavedGameStore(
             }
         }
 
+        val bossModMap = mutableMapOf<String, Int>()
+        val bossModObj = obj.optJSONObject("bossModifiers")
+        if (bossModObj != null) {
+            val keys = bossModObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = bossModObj.optInt(k, 0)
+                if (v > 0) bossModMap[k] = v
+            }
+        }
+
         return SavedGameSnapshot(
             mode = mode,
             isUpgradeDraft = isUpgradeDraft,
@@ -237,6 +259,7 @@ class SavedGameStore(
             savedAtMillis = obj.optLong("savedAtMillis", 0L),
             boardSize = obj.optInt("boardSize", CheckersEngine.BOARD_SIZE)
                 .coerceIn(CheckersEngine.BOARD_SIZE, CheckersEngine.MAX_BOARD_SIZE),
+            bossModifiers = bossModMap,
         )
     }
 
@@ -256,6 +279,9 @@ class SavedGameStore(
                     put("hasThornMail", p.hasThornMail)
                     put("hasLeapFriendly", p.hasLeapFriendly)
                     put("frozenTurns", p.frozenTurns)
+                    if (p.chessType != ChessPieceType.NONE) {
+                        put("chessType", p.chessType.name)
+                    }
                 },
             )
         }
@@ -278,6 +304,8 @@ class SavedGameStore(
                 hasThornMail = o.optBoolean("hasThornMail", false),
                 hasLeapFriendly = o.optBoolean("hasLeapFriendly", false),
                 frozenTurns = o.optInt("frozenTurns", 0),
+                chessType = ChessPieceType.entries.firstOrNull { it.name == o.optString("chessType") }
+                    ?: ChessPieceType.NONE,
             )
         }
         return list

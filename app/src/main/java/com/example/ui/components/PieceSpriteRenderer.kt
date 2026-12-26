@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.game.BoardSkinStyle
 import com.example.game.CheckerPiece
+import com.example.game.ChessPieceType
 import com.example.game.PieceSkin
 import com.example.game.PieceSkinStyle
 import com.example.game.Player
@@ -479,20 +480,24 @@ fun DrawScope.drawStyledCheckerPiece(
         drawCircle(color = rimColor, radius = radius, center = center)
         drawCircle(color = bodyColor, radius = radius * 0.84f, center = center)
         drawCircle(color = rimColor.copy(alpha = 0.65f), radius = radius * 0.62f, center = center, style = Stroke(width = radius * 0.07f))
-        if (piece.isKing) {
-            val w = radius * 0.50f
-            val h = radius * 0.38f
-            val crownPath = Path().apply {
-                moveTo(center.x - w, center.y + h * 0.65f)
-                lineTo(center.x - w, center.y - h * 0.50f)
-                lineTo(center.x - w * 0.35f, center.y + h * 0.05f)
-                lineTo(center.x, center.y - h * 0.78f)
-                lineTo(center.x + w * 0.35f, center.y + h * 0.05f)
-                lineTo(center.x + w, center.y - h * 0.50f)
-                lineTo(center.x + w, center.y + h * 0.65f)
-                close()
+        when (piece.chessType) {
+            ChessPieceType.KNIGHT -> drawKnightEmblem(center, radius, pieceSkin.crownColor, isLow = true, isUltra = false)
+            ChessPieceType.ROOK -> drawRookEmblem(center, radius, pieceSkin.crownColor, isLow = true, isUltra = false)
+            ChessPieceType.NONE -> if (piece.isKing) {
+                val w = radius * 0.50f
+                val h = radius * 0.38f
+                val crownPath = Path().apply {
+                    moveTo(center.x - w, center.y + h * 0.65f)
+                    lineTo(center.x - w, center.y - h * 0.50f)
+                    lineTo(center.x - w * 0.35f, center.y + h * 0.05f)
+                    lineTo(center.x, center.y - h * 0.78f)
+                    lineTo(center.x + w * 0.35f, center.y + h * 0.05f)
+                    lineTo(center.x + w, center.y - h * 0.50f)
+                    lineTo(center.x + w, center.y + h * 0.65f)
+                    close()
+                }
+                drawPath(crownPath, color = pieceSkin.crownColor)
             }
-            drawPath(crownPath, color = pieceSkin.crownColor)
         }
         if (piece.hasThornMail) {
             drawCircle(Color(0xFFFF4A4A), radius * 1.08f, center, style = Stroke(width = radius * 0.09f))
@@ -508,9 +513,10 @@ fun DrawScope.drawStyledCheckerPiece(
     }
 
     val isUltra = quality.enable25DDepth
-    // On ULTRA, Kings visibly sit taller as a double-stacked 2.5D sculpture
+    val isElevated = piece.isKing || piece.chessType != ChessPieceType.NONE
+    // On ULTRA, Kings and Chess pieces visibly sit taller as a double-stacked 2.5D sculpture
     val topCenter = if (isUltra) {
-        val stackLift = if (piece.isKing) radius * 0.14f else radius * 0.05f
+        val stackLift = if (isElevated) radius * 0.14f else radius * 0.05f
         Offset(center.x, center.y - stackLift - liftFactor * radius * 0.10f)
     } else {
         center
@@ -519,7 +525,7 @@ fun DrawScope.drawStyledCheckerPiece(
     // 1. Directional cast shadow + ambient occlusion crevice + enchanted piece glow
     if (isUltra) {
         val shadowOffX = radius * (0.14f + liftFactor * 0.22f)
-        val shadowOffY = radius * (0.26f + (if (piece.isKing) 0.08f else 0f) + liftFactor * 0.28f)
+        val shadowOffY = radius * (0.26f + (if (isElevated) 0.08f else 0f) + liftFactor * 0.28f)
         val shadowCenter = Offset(center.x + shadowOffX, center.y + shadowOffY)
         // Soft wide outer penumbra cast down-right from upper-left key light
         drawOval(
@@ -569,8 +575,8 @@ fun DrawScope.drawStyledCheckerPiece(
 
     // 2. Forged 2.5D extruded cylinder rim / double-height sculpted stack
     if (isUltra) {
-        val wallHeight = if (piece.isKing) radius * 0.30f else radius * 0.20f
-        val layers = if (piece.isKing) 5 else 3
+        val wallHeight = if (isElevated) radius * 0.30f else radius * 0.20f
+        val layers = if (isElevated) 5 else 3
         for (layer in layers downTo 1) {
             val frac = layer.toFloat() / layers.toFloat()
             val layerY = topCenter.y + wallHeight * frac
@@ -589,7 +595,7 @@ fun DrawScope.drawStyledCheckerPiece(
             drawCircle(brush = wallBrush, radius = layerR, center = Offset(topCenter.x, layerY))
         }
         // Dark dividing groove between stacked King discs so the double-tier height reads instantly
-        if (piece.isKing) {
+        if (isElevated) {
             drawArc(
                 color = Color.Black.copy(alpha = 0.55f),
                 startAngle = 12f,
@@ -1292,7 +1298,7 @@ fun DrawScope.drawStyledCheckerPiece(
     }
 
     // 9. Vanguard Backstep — glowing dual emerald wing chevrons on pawns
-    if (piece.hasBackstep && !piece.isKing) {
+    if (piece.hasBackstep && !piece.isKing && piece.chessType == ChessPieceType.NONE) {
         val chevronGlow = Color(0xFF2EA878)
         val path = Path().apply {
             moveTo(center.x - radius * 0.32f, center.y - radius * 0.14f)
@@ -1306,8 +1312,12 @@ fun DrawScope.drawStyledCheckerPiece(
         drawPath(path, color = Color(0xFF8CFFCE), style = Stroke(width = radius * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 
-    // 10. Sculpted Jeweled Gothic Crown for Kings/Regents
-    if (piece.isKing) {
+    // 10. Sculpted Chess Piece Emblems or Jeweled Gothic Crown for Kings/Regents
+    if (piece.chessType == ChessPieceType.KNIGHT) {
+        drawKnightEmblem(center, radius, pieceSkin.crownColor, isLow = false, isUltra = isUltra, owner = piece.owner)
+    } else if (piece.chessType == ChessPieceType.ROOK) {
+        drawRookEmblem(center, radius, pieceSkin.crownColor, isLow = false, isUltra = isUltra, owner = piece.owner)
+    } else if (piece.isKing) {
         val w = radius * 0.58f
         val h = radius * 0.44f
         val crownShadow = Path().apply {
@@ -1448,6 +1458,249 @@ fun DrawScope.drawStyledCheckerPiece(
             center = Offset(center.x - radius * 0.52f, center.y - radius * 0.50f),
             size = radius * 0.22f,
             color = Color(0xFFE0F2FE),
+        )
+    }
+}
+
+private fun DrawScope.drawKnightEmblem(
+    center: Offset,
+    radius: Float,
+    accentColor: Color,
+    isLow: Boolean,
+    isUltra: Boolean,
+    owner: Player = Player.RED,
+) {
+    val w = radius * 0.56f
+    val h = radius * 0.58f
+    fun buildHorsePath(dy: Float = 0f): Path = Path().apply {
+        val cy = center.y + dy
+        // Base plinth
+        moveTo(center.x - w * 0.62f, cy + h * 0.88f)
+        lineTo(center.x + w * 0.68f, cy + h * 0.88f)
+        lineTo(center.x + w * 0.62f, cy + h * 0.58f)
+        // Curved chest/mane sweeping up right
+        lineTo(center.x + w * 0.42f, cy + h * 0.42f)
+        cubicTo(
+            center.x + w * 0.66f, cy - h * 0.08f,
+            center.x + w * 0.58f, cy - h * 0.58f,
+            center.x + w * 0.22f, cy - h * 0.84f,
+        )
+        // Rear ear
+        lineTo(center.x + w * 0.16f, cy - h * 1.04f)
+        lineTo(center.x + w * 0.01f, cy - h * 0.86f)
+        // Front ear
+        lineTo(center.x - w * 0.10f, cy - h * 1.02f)
+        lineTo(center.x - w * 0.18f, cy - h * 0.72f)
+        // Forehead & snout pointing left
+        lineTo(center.x - w * 0.72f, cy - h * 0.18f)
+        lineTo(center.x - w * 0.66f, cy + h * 0.10f)
+        lineTo(center.x - w * 0.36f, cy + h * 0.10f)
+        // Jaw tuck
+        lineTo(center.x - w * 0.12f, cy - h * 0.02f)
+        // Throat sweeping down to plinth
+        cubicTo(
+            center.x - w * 0.06f, cy + h * 0.28f,
+            center.x - w * 0.44f, cy + h * 0.38f,
+            center.x - w * 0.56f, cy + h * 0.58f,
+        )
+        close()
+    }
+
+    if (isLow) {
+        drawPath(buildHorsePath(), color = accentColor)
+        return
+    }
+
+    if (isUltra) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(accentColor.copy(alpha = 0.34f), Color.Transparent),
+                center = center,
+                radius = radius * 0.88f,
+            ),
+            radius = radius * 0.88f,
+            center = center,
+        )
+    }
+
+    // Cast shadow beneath sculpted horse head
+    drawPath(buildHorsePath(dy = h * 0.12f), color = Color.Black.copy(alpha = if (isUltra) 0.64f else 0.50f))
+
+    val horsePath = buildHorsePath()
+    drawPath(
+        path = horsePath,
+        brush = Brush.verticalGradient(
+            colors = if (isUltra) {
+                listOf(
+                    liftColor(accentColor, 0.46f),
+                    liftColor(accentColor, 0.16f),
+                    accentColor,
+                    darkenColor(accentColor, 0.38f),
+                )
+            } else {
+                listOf(liftColor(accentColor, 0.32f), accentColor, darkenColor(accentColor, 0.28f))
+            },
+            startY = center.y - h,
+            endY = center.y + h * 0.90f,
+        ),
+    )
+    drawPath(
+        path = horsePath,
+        color = Color.Black.copy(alpha = if (isUltra) 0.60f else 0.48f),
+        style = Stroke(width = radius * 0.055f, join = StrokeJoin.Round),
+    )
+
+    // Pedestal collar stripe
+    drawLine(
+        color = if (owner == Player.RED) Color(0xFF7A1224) else Color(0xFF2B213A),
+        start = Offset(center.x - w * 0.52f, center.y + h * 0.66f),
+        end = Offset(center.x + w * 0.58f, center.y + h * 0.66f),
+        strokeWidth = radius * 0.085f,
+        cap = StrokeCap.Round,
+    )
+
+    // Gleaming eye dot & mane ridge detail
+    drawCircle(
+        color = Color(0xFF1A1024),
+        radius = radius * 0.06f,
+        center = Offset(center.x - w * 0.18f, center.y - h * 0.44f),
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.85f),
+        radius = radius * 0.024f,
+        center = Offset(center.x - w * 0.20f, center.y - h * 0.46f),
+    )
+    if (isUltra) {
+        drawLine(
+            color = liftColor(accentColor, 0.48f).copy(alpha = 0.72f),
+            start = Offset(center.x + w * 0.26f, center.y - h * 0.56f),
+            end = Offset(center.x + w * 0.34f, center.y + h * 0.28f),
+            strokeWidth = radius * 0.045f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+private fun DrawScope.drawRookEmblem(
+    center: Offset,
+    radius: Float,
+    accentColor: Color,
+    isLow: Boolean,
+    isUltra: Boolean,
+    owner: Player = Player.RED,
+) {
+    val w = radius * 0.50f
+    val h = radius * 0.56f
+    fun buildTowerPath(dy: Float = 0f): Path = Path().apply {
+        val cy = center.y + dy
+        // Wide plinth base
+        moveTo(center.x - w * 0.88f, cy + h * 0.90f)
+        lineTo(center.x + w * 0.88f, cy + h * 0.90f)
+        lineTo(center.x + w * 0.78f, cy + h * 0.56f)
+        lineTo(center.x + w * 0.52f, cy + h * 0.42f)
+        // Tapered tower shaft right wall
+        lineTo(center.x + w * 0.44f, cy - h * 0.24f)
+        // Turret ledge
+        lineTo(center.x + w * 0.78f, cy - h * 0.40f)
+        // Right merlon
+        lineTo(center.x + w * 0.78f, cy - h * 0.94f)
+        lineTo(center.x + w * 0.36f, cy - h * 0.94f)
+        lineTo(center.x + w * 0.36f, cy - h * 0.62f)
+        // Center merlon
+        lineTo(center.x + w * 0.20f, cy - h * 0.62f)
+        lineTo(center.x + w * 0.20f, cy - h * 0.94f)
+        lineTo(center.x - w * 0.20f, cy - h * 0.94f)
+        lineTo(center.x - w * 0.20f, cy - h * 0.62f)
+        // Left merlon
+        lineTo(center.x - w * 0.36f, cy - h * 0.62f)
+        lineTo(center.x - w * 0.36f, cy - h * 0.94f)
+        lineTo(center.x - w * 0.78f, cy - h * 0.94f)
+        lineTo(center.x - w * 0.78f, cy - h * 0.40f)
+        // Tapered tower shaft left wall
+        lineTo(center.x - w * 0.44f, cy - h * 0.24f)
+        lineTo(center.x - w * 0.52f, cy + h * 0.42f)
+        lineTo(center.x - w * 0.78f, cy + h * 0.56f)
+        close()
+    }
+
+    if (isLow) {
+        drawPath(buildTowerPath(), color = accentColor)
+        return
+    }
+
+    if (isUltra) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(accentColor.copy(alpha = 0.34f), Color.Transparent),
+                center = center,
+                radius = radius * 0.88f,
+            ),
+            radius = radius * 0.88f,
+            center = center,
+        )
+    }
+
+    // Cast shadow beneath sculpted citadel tower
+    drawPath(buildTowerPath(dy = h * 0.12f), color = Color.Black.copy(alpha = if (isUltra) 0.64f else 0.50f))
+
+    val towerPath = buildTowerPath()
+    drawPath(
+        path = towerPath,
+        brush = Brush.verticalGradient(
+            colors = if (isUltra) {
+                listOf(
+                    liftColor(accentColor, 0.46f),
+                    liftColor(accentColor, 0.14f),
+                    accentColor,
+                    darkenColor(accentColor, 0.38f),
+                )
+            } else {
+                listOf(liftColor(accentColor, 0.32f), accentColor, darkenColor(accentColor, 0.28f))
+            },
+            startY = center.y - h,
+            endY = center.y + h * 0.92f,
+        ),
+    )
+    drawPath(
+        path = towerPath,
+        color = Color.Black.copy(alpha = if (isUltra) 0.60f else 0.48f),
+        style = Stroke(width = radius * 0.055f, join = StrokeJoin.Round),
+    )
+
+    // Turret collar & base bands
+    val bandColor = if (owner == Player.RED) Color(0xFF7A1224) else Color(0xFF2B213A)
+    drawLine(
+        color = bandColor,
+        start = Offset(center.x - w * 0.46f, center.y - h * 0.28f),
+        end = Offset(center.x + w * 0.46f, center.y - h * 0.28f),
+        strokeWidth = radius * 0.08f,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = bandColor,
+        start = Offset(center.x - w * 0.72f, center.y + h * 0.66f),
+        end = Offset(center.x + w * 0.72f, center.y + h * 0.66f),
+        strokeWidth = radius * 0.08f,
+        cap = StrokeCap.Round,
+    )
+
+    // Dark recessed arched arrow-slit doorway
+    val archW = w * 0.26f
+    val archTop = center.y - h * 0.02f
+    val archBottom = center.y + h * 0.44f
+    val slitPath = Path().apply {
+        moveTo(center.x - archW, archBottom)
+        lineTo(center.x - archW, archTop + archW)
+        quadraticTo(center.x, archTop - archW * 0.45f, center.x + archW, archTop + archW)
+        lineTo(center.x + archW, archBottom)
+        close()
+    }
+    drawPath(slitPath, color = Color(0xFF1A1024).copy(alpha = 0.88f))
+    if (isUltra) {
+        drawPath(
+            slitPath,
+            color = liftColor(accentColor, 0.36f).copy(alpha = 0.55f),
+            style = Stroke(width = radius * 0.032f),
         )
     }
 }

@@ -18,11 +18,14 @@ object CheckersEngine {
     fun inBounds(row: Int, col: Int, boardSize: Int = BOARD_SIZE): Boolean =
         row in 0 until boardSize && col in 0 until boardSize
 
+    fun isBossFloor(floor: Int): Boolean = floor > 0 && floor % 5 == 0
+
     fun createInitialBoard(
         mode: GameMode,
         floor: Int = 1,
         mods: AggregatedModifiers = AggregatedModifiers(),
         boardSize: Int = BOARD_SIZE,
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
     ): List<CheckerPiece> {
         val size = if (mode == GameMode.ROGUELIKE) {
             boardSize.coerceIn(BOARD_SIZE, MAX_BOARD_SIZE)
@@ -68,7 +71,8 @@ object CheckersEngine {
             }
         }
 
-        // Apply extra pawns for enemy (Curse pact, row immediately ahead of DARK's frontline, center outward)
+        // Apply extra pawns for enemy (Curse pact + Boss modifier roll, row ahead of DARK's frontline)
+        val totalEnemyExtraPawns = (mods.enemyExtraPawn + bossMods.extraPawns).coerceAtMost(6)
         val enemyExtraRow = 3
         val enemyExtraCoords = (0 until size)
             .filter { isDarkSquare(enemyExtraRow, it) }
@@ -76,7 +80,7 @@ object CheckersEngine {
             .map { SquarePos(enemyExtraRow, it) }
         var enemySpawned = 0
         for (pos in enemyExtraCoords) {
-            if (enemySpawned >= mods.enemyExtraPawn) break
+            if (enemySpawned >= totalEnemyExtraPawns) break
             if (pieces.none { it.row == pos.row && it.col == pos.col }) {
                 pieces += CheckerPiece(id = idCounter++, row = pos.row, col = pos.col, owner = Player.DARK)
                 enemySpawned++
@@ -157,40 +161,78 @@ object CheckersEngine {
             }
         }
 
-        // Apply escalating DARK enemy buffs by floor + Curse pacts, then subtract player strips/demotes
+        // Apply gentler escalating DARK enemy buffs by floor + Curse pacts + Boss-rolled modifiers
         val darkFrontlineIds = pieces.filter { it.owner == Player.DARK }
             .sortedWith(compareByDescending<CheckerPiece> { it.row }.thenBy { abs(it.col - centerCol) })
             .map { it.id }
+        val darkBackrankIds = pieces.filter { it.owner == Player.DARK && it.row == 0 }
+            .sortedBy { abs(it.col - centerCol) }
+            .map { it.id }
+        val darkFrontRowIds = pieces.filter { it.owner == Player.DARK && it.row == 2 }
+            .map { it.id }
+            .toSet()
 
         val baseEnemyShieldCount = when {
-            floor <= 1 -> 0
-            floor == 2 -> 2
-            floor == 3 -> 3
-            floor == 4 -> 3
-            else -> (floor - 1).coerceAtMost(8)
-        }
-        val baseEnemyKingCount = when {
             floor <= 2 -> 0
             floor in 3..4 -> 1
             floor in 5..6 -> 2
-            else -> 3.coerceAtMost(floor - 3)
+            floor in 7..9 -> 3
+            floor in 10..12 -> 4
+            floor in 13..15 -> 5
+            else -> (5 + (floor - 15) / 3).coerceAtMost(8)
+        }
+        val baseEnemyKingCount = when {
+            floor <= 4 -> 0
+            floor in 5..8 -> 1
+            floor in 9..13 -> 2
+            else -> (2 + (floor - 13) / 4).coerceAtMost(4)
         }
         val baseEnemyThornCount = when {
-            floor <= 3 -> 0
-            floor == 4 -> 2
-            else -> (floor - 2).coerceAtMost(5)
+            floor <= 5 -> 0
+            floor in 6..9 -> 1
+            floor in 10..13 -> 2
+            else -> (2 + (floor - 13) / 3).coerceAtMost(5)
         }
-        val enemyBackstep = floor >= 5 || mods.enemyBackstepCurse
-        val enemyFlyingKing = floor >= 6 || mods.enemyFlyingCurse
-        val enemyEmber = floor >= 7 || mods.enemyEmberCurse
+        val enemyBackstep = floor >= 9 || mods.enemyBackstepCurse || bossMods.grantBackstep
+        val enemyFlyingKing = floor >= 12 || mods.enemyFlyingCurse || bossMods.grantFlyingKing
+        val enemyLeapFriendly = bossMods.grantLeapFriendly
+        val enemyEmber = floor >= 15 || mods.enemyEmberCurse || bossMods.grantEmberCapture || bossMods.emberForAllPieces
 
-        val finalEnemyShieldCount = (baseEnemyShieldCount + mods.enemyExtraShield - mods.enemyShieldStrip).coerceAtLeast(0)
-        val finalEnemyKingCount = (baseEnemyKingCount + mods.enemyExtraKing - mods.enemyKingDemote).coerceAtLeast(0)
-        val finalEnemyThornCount = (baseEnemyThornCount + mods.enemyExtraThorn - mods.enemyThornStrip).coerceAtLeast(0)
+        val finalEnemyShieldCount = (baseEnemyShieldCount + mods.enemyExtraShield + bossMods.extraShields - mods.enemyShieldStrip).coerceAtLeast(0)
+        val finalEnemyKingCount = (baseEnemyKingCount + mods.enemyExtraKing + bossMods.startKings - mods.enemyKingDemote).coerceAtLeast(0)
+        val finalEnemyThornCount = (baseEnemyThornCount + mods.enemyExtraThorn + bossMods.thornTargets - mods.enemyThornStrip).coerceAtLeast(0)
 
-        val enemyShieldedIds = darkFrontlineIds.take(finalEnemyShieldCount).toSet()
-        val enemyKingIds = darkFrontlineIds.take(finalEnemyKingCount).toSet()
-        val enemyThornIds = darkFrontlineIds.take(finalEnemyThornCount).toSet()
+        val enemyKingIds = buildSet {
+            addAll(darkFrontlineIds.take(finalEnemyKingCount))
+            addAll(darkBackrankIds.take(bossMods.startBackRankKings))
+        }
+        val enemyShieldCounts = mutableMapOf<Int, Int>()
+        if (finalEnemyShieldCount > 0 && darkFrontlineIds.isNotEmpty()) {
+            for (i in 0 until finalEnemyShieldCount) {
+                val targetId = darkFrontlineIds[i % darkFrontlineIds.size]
+                enemyShieldCounts[targetId] = (enemyShieldCounts[targetId] ?: 0) + 1
+            }
+        }
+        if (bossMods.shieldFrontRow) {
+            for (id in darkFrontRowIds) {
+                enemyShieldCounts[id] = (enemyShieldCounts[id] ?: 0) + 1
+            }
+        }
+        if (bossMods.backrankShields > 0 && darkBackrankIds.isNotEmpty()) {
+            for (i in 0 until bossMods.backrankShields) {
+                val targetId = darkBackrankIds[i % darkBackrankIds.size]
+                enemyShieldCounts[targetId] = (enemyShieldCounts[targetId] ?: 0) + 1
+            }
+        }
+        if (bossMods.kingShields > 0 && enemyKingIds.isNotEmpty()) {
+            for (id in enemyKingIds) {
+                enemyShieldCounts[id] = (enemyShieldCounts[id] ?: 0) + bossMods.kingShields
+            }
+        }
+        val enemyThornIds = buildSet {
+            addAll(darkFrontlineIds.take(finalEnemyThornCount))
+            addAll(darkBackrankIds.take(bossMods.backRankThorns))
+        }
         val enemyFrozenIds = darkFrontlineIds.take(mods.freezeOnStart).toSet()
 
         val assembled = pieces.map { piece ->
@@ -207,15 +249,136 @@ object CheckersEngine {
             } else {
                 piece.copy(
                     isKing = piece.id in enemyKingIds,
-                    shieldCharges = if (piece.id in enemyShieldedIds) 1 else 0,
+                    shieldCharges = enemyShieldCounts[piece.id] ?: 0,
                     hasBackstep = enemyBackstep,
                     hasFlyingKing = enemyFlyingKing,
                     hasEmberCapture = enemyEmber,
                     hasThornMail = piece.id in enemyThornIds,
+                    hasLeapFriendly = enemyLeapFriendly,
                     frozenTurns = if (piece.id in enemyFrozenIds) 1 else 0,
                 )
             }
         }.toMutableList()
+
+        // Spawn bonus Chess Knights (frontline light squares, center outward)
+        if (mods.extraKnights > 0) {
+            val preferredRows = listOf(size - 3, size - 2, size - 4).filter { it in 0 until size }
+            val knightCoords = preferredRows.flatMap { row ->
+                (0 until size)
+                    .filter { !isDarkSquare(row, it) }
+                    .sortedWith(compareBy<Int> { abs(it - centerCol) }.thenBy { it })
+                    .map { SquarePos(row, it) }
+            }
+            var knightsAdded = 0
+            for (pos in knightCoords) {
+                if (knightsAdded >= mods.extraKnights) break
+                if (assembled.none { it.row == pos.row && it.col == pos.col }) {
+                    assembled += CheckerPiece(
+                        id = idCounter++,
+                        row = pos.row,
+                        col = pos.col,
+                        owner = Player.RED,
+                        hasEmberCapture = mods.emberForAllPieces,
+                        chessType = ChessPieceType.KNIGHT,
+                    )
+                    knightsAdded++
+                }
+            }
+            // Fallback: upgrade non-king, non-chess frontline RED pawns if board is packed
+            while (knightsAdded < mods.extraKnights) {
+                val upgradeIdx = assembled.indexOfFirst {
+                    it.owner == Player.RED && !it.isKing && it.chessType == ChessPieceType.NONE
+                }
+                if (upgradeIdx == -1) break
+                assembled[upgradeIdx] = assembled[upgradeIdx].copy(chessType = ChessPieceType.KNIGHT)
+                knightsAdded++
+            }
+        }
+
+        // Spawn bonus Chess Rooks (back-rank light squares, outer corners/edges outward)
+        if (mods.extraRooks > 0) {
+            val preferredRows = listOf(size - 1, size - 2, size - 3).filter { it in 0 until size }
+            val rookCoords = preferredRows.flatMap { row ->
+                (0 until size)
+                    .filter { !isDarkSquare(row, it) }
+                    .sortedWith(compareByDescending<Int> { abs(it - centerCol) }.thenBy { it })
+                    .map { SquarePos(row, it) }
+            }
+            var rooksAdded = 0
+            for (pos in rookCoords) {
+                if (rooksAdded >= mods.extraRooks) break
+                if (assembled.none { it.row == pos.row && it.col == pos.col }) {
+                    assembled += CheckerPiece(
+                        id = idCounter++,
+                        row = pos.row,
+                        col = pos.col,
+                        owner = Player.RED,
+                        hasEmberCapture = mods.emberForAllPieces,
+                        chessType = ChessPieceType.ROOK,
+                    )
+                    rooksAdded++
+                }
+            }
+            // Fallback: upgrade non-king, non-chess back-rank RED pawns if board is packed
+            while (rooksAdded < mods.extraRooks) {
+                val upgradeIdx = assembled.indexOfLast {
+                    it.owner == Player.RED && !it.isKing && it.chessType == ChessPieceType.NONE
+                }
+                if (upgradeIdx == -1) break
+                assembled[upgradeIdx] = assembled[upgradeIdx].copy(chessType = ChessPieceType.ROOK)
+                rooksAdded++
+            }
+        }
+
+        // Spawn Boss NPC Chess Knights & Rooks on DARK's side if rolled on a boss floor
+        if (bossMods.extraKnights > 0) {
+            val preferredRows = listOf(2, 1, 3).filter { it in 0 until size }
+            val knightCoords = preferredRows.flatMap { row ->
+                (0 until size)
+                    .filter { !isDarkSquare(row, it) }
+                    .sortedWith(compareBy<Int> { abs(it - centerCol) }.thenBy { it })
+                    .map { SquarePos(row, it) }
+            }
+            var added = 0
+            for (pos in knightCoords) {
+                if (added >= bossMods.extraKnights) break
+                if (assembled.none { it.row == pos.row && it.col == pos.col }) {
+                    assembled += CheckerPiece(
+                        id = idCounter++,
+                        row = pos.row,
+                        col = pos.col,
+                        owner = Player.DARK,
+                        hasEmberCapture = bossMods.emberForAllPieces,
+                        chessType = ChessPieceType.KNIGHT,
+                    )
+                    added++
+                }
+            }
+        }
+        if (bossMods.extraRooks > 0) {
+            val preferredRows = listOf(0, 1, 2).filter { it in 0 until size }
+            val rookCoords = preferredRows.flatMap { row ->
+                (0 until size)
+                    .filter { !isDarkSquare(row, it) }
+                    .sortedWith(compareByDescending<Int> { abs(it - centerCol) }.thenBy { it })
+                    .map { SquarePos(row, it) }
+            }
+            var added = 0
+            for (pos in rookCoords) {
+                if (added >= bossMods.extraRooks) break
+                if (assembled.none { it.row == pos.row && it.col == pos.col }) {
+                    assembled += CheckerPiece(
+                        id = idCounter++,
+                        row = pos.row,
+                        col = pos.col,
+                        owner = Player.DARK,
+                        hasEmberCapture = bossMods.emberForAllPieces,
+                        chessType = ChessPieceType.ROOK,
+                    )
+                    added++
+                }
+            }
+        }
 
         // Apply opening smite barrage (leaving at least 1 enemy alive)
         if (mods.smiteOnStart > 0) {
@@ -238,25 +401,30 @@ object CheckersEngine {
         return assembled
     }
 
-    fun getFloorTitle(floor: Int): String = when (floor) {
-        1 -> "Crypt Acolyte"
-        2 -> "Iron Bellringer"
-        3 -> "Ash Confessor"
-        4 -> "Obsidian Knight"
-        5 -> "Candle Warden"
-        6 -> "Lantern Lancer"
-        7 -> "Vesper Sovereign"
-        else -> "Lord of the Crypt $floor"
+    fun getFloorTitle(floor: Int): String = when {
+        floor == 5 -> "BOSS • Iron Sovereign"
+        floor == 10 -> "BOSS • Hollow Archon"
+        floor == 15 -> "BOSS • Obsidian Emperor"
+        isBossFloor(floor) -> "BOSS • Dread Lord $floor"
+        floor == 1 -> "Crypt Acolyte"
+        floor == 2 -> "Iron Bellringer"
+        floor == 3 -> "Ash Confessor"
+        floor == 4 -> "Obsidian Knight"
+        floor == 6 -> "Candle Warden"
+        floor == 7 -> "Lantern Lancer"
+        floor == 8 -> "Vesper Sovereign"
+        floor == 9 -> "Ashen Inquisitor"
+        else -> "Crypt Warden $floor"
     }
 
-    fun getFloorAffixSummary(floor: Int): String = when {
-        floor <= 1 -> "Unwarded crypt guard"
-        floor == 2 -> "Foe: 2 Wardens"
-        floor == 3 -> "Foe: 3 Wardens • 1 Regent"
-        floor == 4 -> "Foe: 3 Wardens • 1 Regent • 2 Thorns"
-        floor == 5 -> "Foe: 4 Wardens • 2 Regents • Backstep"
-        floor == 6 -> "Foe: 5 Wardens • 2 Spectral Regents"
-        else -> "Foe: ${(floor - 1).coerceAtMost(8)} Wards • ${3.coerceAtMost(floor - 3)} Lancers • Pyre"
+    fun getFloorAffixSummary(floor: Int, bossModifierCount: Int = 0): String = when {
+        isBossFloor(floor) -> "BOSS • Rolled ${if (bossModifierCount > 0) bossModifierCount else RogueModifierCatalog.bossModifierCountFor(floor)} NPC Relics"
+        floor <= 2 -> "Unwarded crypt guard"
+        floor in 3..4 -> "Foe: 1 Warden"
+        floor in 6..7 -> "Foe: 2-3 Wardens • 1 Regent"
+        floor in 8..9 -> "Foe: 3 Wardens • 1-2 Regents • Backstep"
+        floor in 11..14 -> "Foe: 4-5 Wardens • 2 Regents • Thorns"
+        else -> "Foe: ${(5 + (floor - 15) / 3).coerceAtMost(8)} Wards • ${(2 + (floor - 13) / 4).coerceAtMost(4)} Regents • Pyre"
     }
 
     fun getLegalMoves(
@@ -307,12 +475,107 @@ object CheckersEngine {
         }
     }
 
+    private val ROOK_DIRS = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+    private val KNIGHT_JUMPS = listOf(
+        -2 to -1, -2 to 1,
+        -1 to -2, -1 to 2,
+        1 to -2, 1 to 2,
+        2 to -1, 2 to 1,
+    )
+
+    private fun knightPathSquares(fromRow: Int, fromCol: Int, dr: Int, dc: Int): List<Pair<Int, Int>> =
+        if (abs(dr) == 2) {
+            val stepR = dr / 2
+            listOf(
+                (fromRow + dr) to fromCol,
+                (fromRow + stepR) to (fromCol + dc),
+                (fromRow + stepR) to fromCol,
+                fromRow to (fromCol + dc),
+            )
+        } else {
+            val stepC = dc / 2
+            listOf(
+                fromRow to (fromCol + dc),
+                (fromRow + dr) to (fromCol + stepC),
+                fromRow to (fromCol + stepC),
+                (fromRow + dr) to fromCol,
+            )
+        }
+
     private fun collectCapturesForPiece(
         piece: CheckerPiece,
         occupied: Map<Int, CheckerPiece>,
         out: MutableList<CheckerMove>,
         boardSize: Int,
     ) {
+        when (piece.chessType) {
+            ChessPieceType.ROOK -> {
+                for ((dr, dc) in ROOK_DIRS) {
+                    var r = piece.row + dr
+                    var c = piece.col + dc
+                    var metEnemy: CheckerPiece? = null
+                    while (inBounds(r, c, boardSize)) {
+                        val occupant = occupied[r * boardSize + c]
+                        if (occupant == null) {
+                            if (metEnemy != null) {
+                                out += CheckerMove(
+                                    pieceId = piece.id,
+                                    fromRow = piece.row,
+                                    fromCol = piece.col,
+                                    toRow = r,
+                                    toCol = c,
+                                    capturedRow = metEnemy.row,
+                                    capturedCol = metEnemy.col,
+                                    capturedPieceId = metEnemy.id,
+                                )
+                            }
+                        } else if (occupant.owner == piece.owner) {
+                            break
+                        } else {
+                            if (metEnemy != null) break
+                            metEnemy = occupant
+                        }
+                        r += dr
+                        c += dc
+                    }
+                }
+                return
+            }
+            ChessPieceType.KNIGHT -> {
+                for ((dr, dc) in KNIGHT_JUMPS) {
+                    val landR = piece.row + dr
+                    val landC = piece.col + dc
+                    if (!inBounds(landR, landC, boardSize)) continue
+                    // Must have a blank spot at the end of the Knight's movement step
+                    if (occupied[landR * boardSize + landC] != null) continue
+                    val pathEnemies = knightPathSquares(piece.row, piece.col, dr, dc)
+                        .filter { (pr, pc) -> inBounds(pr, pc, boardSize) }
+                        .mapNotNull { (pr, pc) ->
+                            val occ = occupied[pr * boardSize + pc]
+                            if (occ != null && occ.owner != piece.owner) occ else null
+                        }
+                    if (pathEnemies.isNotEmpty()) {
+                        // Deterministically choose the best target along the step (King > unshielded)
+                        val target = pathEnemies.minBy { enemy ->
+                            (if (enemy.isKing) 0 else 10) + (if (enemy.shieldCharges == 0) 0 else 5)
+                        }
+                        out += CheckerMove(
+                            pieceId = piece.id,
+                            fromRow = piece.row,
+                            fromCol = piece.col,
+                            toRow = landR,
+                            toCol = landC,
+                            capturedRow = target.row,
+                            capturedCol = target.col,
+                            capturedPieceId = target.id,
+                        )
+                    }
+                }
+                return
+            }
+            ChessPieceType.NONE -> Unit
+        }
+
         val dirs = moveDirections(piece)
         if (piece.isKing && piece.hasFlyingKing) {
             for ((dr, dc) in dirs) {
@@ -375,6 +638,34 @@ object CheckersEngine {
         out: MutableList<CheckerMove>,
         boardSize: Int,
     ) {
+        when (piece.chessType) {
+            ChessPieceType.ROOK -> {
+                for ((dr, dc) in ROOK_DIRS) {
+                    var r = piece.row + dr
+                    var c = piece.col + dc
+                    while (inBounds(r, c, boardSize)) {
+                        if (occupied[r * boardSize + c] != null) break
+                        out += CheckerMove(piece.id, piece.row, piece.col, r, c)
+                        r += dr
+                        c += dc
+                    }
+                }
+                return
+            }
+            ChessPieceType.KNIGHT -> {
+                for ((dr, dc) in KNIGHT_JUMPS) {
+                    val toR = piece.row + dr
+                    val toC = piece.col + dc
+                    if (!inBounds(toR, toC, boardSize)) continue
+                    if (occupied[toR * boardSize + toC] == null) {
+                        out += CheckerMove(piece.id, piece.row, piece.col, toR, toC)
+                    }
+                }
+                return
+            }
+            ChessPieceType.NONE -> Unit
+        }
+
         val dirs = moveDirections(piece)
         if (piece.isKing && piece.hasFlyingKing) {
             for ((dr, dc) in dirs) {
@@ -457,7 +748,9 @@ object CheckersEngine {
         val playerCrownRow = mods.pawnPromotionRowShift.coerceIn(0, 2)
 
         if (!move.isCapture) {
-            val shouldCrown = !attacker.isKing && isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
+            val shouldCrown = attacker.chessType == ChessPieceType.NONE &&
+                !attacker.isKing &&
+                isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
             var moved = attacker.copy(
                 row = move.toRow,
                 col = move.toCol,
@@ -595,7 +888,9 @@ object CheckersEngine {
         }
 
         // Standard capture succeeds (or pierced straight through shield!)
-        val shouldCrown = !attacker.isKing && isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
+        val shouldCrown = attacker.chessType == ChessPieceType.NONE &&
+            !attacker.isKing &&
+            isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
         var movedAttacker = attacker.copy(
             row = move.toRow,
             col = move.toCol,

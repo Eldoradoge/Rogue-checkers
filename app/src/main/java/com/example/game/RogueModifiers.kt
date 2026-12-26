@@ -56,8 +56,10 @@ object RogueModifierCatalog {
         RogueModifier("aegis_soul_anchor", "Soul Anchor", "ANCHR", "Resurrect up to 2 fallen pieces each battle!", ModifierCategory.AEGIS, UpgradeRarity.RELIC, 1, ModifierEffect(reviveCount = 2)),
 
         // ============================================================
-        // ROYALTY — Crowning, Kings & Army Growth (16)
+        // ROYALTY — Crowning, Kings & Army Growth (18)
         // ============================================================
+        RogueModifier("roy_chess_knight", "Warhorse", "KNGHT", "Adds 1 Chess Knight per stack. Jumps in an L-shape and captures any enemy along its path when the landing square is empty.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 3, ModifierEffect(extraKnights = 1)),
+        RogueModifier("roy_chess_rook", "Citadel Rook", "ROOK", "Adds 1 Chess Rook per stack. Slides horizontally or vertically and captures the first enemy in line onto any empty square beyond it.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 3, ModifierEffect(extraRooks = 1)),
         RogueModifier("core_crown", "Royal Decree", "KING", "Crown 1 additional frontline piece as a King at match start.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 4, ModifierEffect(startKings = 1)),
         RogueModifier("core_reinforce", "Reinforcements", "+PAWN", "Deploy 1 bonus pawn on an open forward square each battle.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 3, ModifierEffect(extraPawns = 1)),
         RogueModifier("roy_dark_coronation", "Dark Coronation", "CORON", "Crowning strikes 1 enemy piece (breaks shield or destroys it!).", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(burnEnemyOnCrown = 1)),
@@ -156,6 +158,78 @@ object RogueModifierCatalog {
         val curseBonus = countCurseStacks(activeModifiers) * CURSE_MULTIPLIER_PER_STACK
         val boardBonus = AggregatedModifiers.from(activeModifiers).rewardBonusPct / 100.0
         return 1.0 + curseBonus + boardBonus
+    }
+
+    /**
+     * Number of modifiers rolled by the Boss NPC on boss floors (5, 10, 15, ...).
+     */
+    fun bossModifierCountFor(floor: Int): Int {
+        if (!CheckersEngine.isBossFloor(floor)) return 0
+        return ((floor / 5) + 1).coerceIn(2, 4)
+    }
+
+    /**
+     * Filters modifiers whose effects cleanly translate to an opposing Boss army.
+     */
+    private val bossEligible: List<RogueModifier> by lazy {
+        all.filter { mod ->
+            val e = mod.effect
+            mod.category != ModifierCategory.CURSE &&
+                mod.category != ModifierCategory.ARCANA &&
+                (
+                    e.extraShields > 0 ||
+                        e.shieldFrontRow ||
+                        e.backrankShields > 0 ||
+                        e.kingShields > 0 ||
+                        e.startKings > 0 ||
+                        e.startBackRankKings > 0 ||
+                        e.extraPawns > 0 ||
+                        e.extraKnights > 0 ||
+                        e.extraRooks > 0 ||
+                        e.thornTargets > 0 ||
+                        e.backRankThorns > 0 ||
+                        e.grantBackstep ||
+                        e.grantFlyingKing ||
+                        e.grantLeapFriendly ||
+                        e.grantEmberCapture ||
+                        e.emberForAllPieces
+                    )
+        }
+    }
+
+    /**
+     * Rolls a unique set of NPC modifiers for a Boss floor fight.
+     */
+    fun rollBossModifiers(floor: Int): Map<String, Int> {
+        val count = bossModifierCountFor(floor)
+        if (count <= 0 || bossEligible.isEmpty()) return emptyMap()
+        val pool = bossEligible.toMutableList()
+        val rolled = linkedMapOf<String, Int>()
+        repeat(count) {
+            if (pool.isEmpty()) return@repeat
+            val weighted = pool.map { mod ->
+                val tierBoost = when (mod.rarity) {
+                    UpgradeRarity.COMMON -> 0
+                    UpgradeRarity.RARE -> (floor / 5) * 3
+                    UpgradeRarity.EPIC -> (floor / 5) * 4
+                    UpgradeRarity.RELIC -> if (floor >= 10) (floor / 5) * 3 else 2
+                }
+                mod to (mod.rarity.weight + tierBoost)
+            }
+            val totalWeight = weighted.sumOf { it.second }.coerceAtLeast(1)
+            var pick = (0 until totalWeight).random()
+            var chosen = weighted.first().first
+            for ((m, w) in weighted) {
+                pick -= w
+                if (pick < 0) {
+                    chosen = m
+                    break
+                }
+            }
+            rolled[chosen.id] = 1
+            pool.remove(chosen)
+        }
+        return rolled
     }
 
     fun draftChoices(

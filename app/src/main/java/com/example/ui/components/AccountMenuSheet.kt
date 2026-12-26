@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +73,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -201,6 +203,8 @@ fun AccountMenuSheet(
     onOpenGrimoire: () -> Unit = {},
     onOpenEula: () -> Unit,
     onRequestResetProgress: () -> Unit,
+    isUpdatingAvatar: Boolean = false,
+    avatarStatusMessage: Pair<String, Boolean>? = null,
     graphicsQuality: GraphicsQuality = LocalGraphicsQuality.current,
     onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
 ) {
@@ -248,6 +252,20 @@ fun AccountMenuSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         AvatarArtwork(avatarBitmap = avatarBitmap, size = 80.dp)
+                        if (isUpdatingAvatar) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = BrassGoldBright,
+                                )
+                            }
+                        }
                     }
                     Surface(
                         shape = CircleShape,
@@ -300,6 +318,7 @@ fun AccountMenuSheet(
                 ) {
                     OutlinedButton(
                         onClick = onPickAvatar,
+                        enabled = !isUpdatingAvatar,
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
                         modifier = Modifier
@@ -308,11 +327,12 @@ fun AccountMenuSheet(
                     ) {
                         Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = BrassGoldBright, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Change Picture", color = BrassGoldBright)
+                        Text(if (isUpdatingAvatar) "Loading..." else "Change Picture", color = BrassGoldBright)
                     }
                     if (avatarBitmap != null) {
                         TextButton(
                             onClick = onResetAvatar,
+                            enabled = !isUpdatingAvatar,
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("account_reset_avatar_button"),
@@ -322,6 +342,18 @@ fun AccountMenuSheet(
                             Text("Use Crest")
                         }
                     }
+                }
+                if (avatarStatusMessage != null) {
+                    val (msg, isError) = avatarStatusMessage
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isError) BloodRose else EmeraldRelic,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .testTag("account_avatar_status_text"),
+                    )
                 }
 
                 // Compact profile summary chips
