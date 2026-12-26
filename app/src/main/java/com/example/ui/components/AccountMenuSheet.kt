@@ -551,7 +551,7 @@ fun AccountMenuSheet(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isLinked) "Google Cloud Linked" else "Device Cache Only",
+                                text = if (isLinked) "Google Drive Linked" else "Device Cache Only",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -601,7 +601,7 @@ fun AccountMenuSheet(
                     }
 
                     Text(
-                        text = "Your account file saves automatically on exit and loads on launch. When linked to Google, whichever save is newest (cloud or local) is loaded automatically.",
+                        text = "Saves automatically on exit and loads on launch. When linked with your permission, your Google email and private Google Drive app folder sync whichever save is newest (Drive or local).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -623,7 +623,7 @@ fun AccountMenuSheet(
                             Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (cloudSaveState.isSyncing) "Linking Google…" else "Link Google Account",
+                                text = if (cloudSaveState.isSyncing) "Linking Drive…" else "Link Google Drive",
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )

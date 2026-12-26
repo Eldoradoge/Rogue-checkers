@@ -1,64 +1,46 @@
 package com.example.data
 
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.util.Log
-import androidx.annotation.Keep
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.BuildConfig
-import com.example.R
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
+import com.google.android.gms.auth.api.identity.AuthorizationClient
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
+import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
-enum class OperationType(val value: String) {
-    CREATE("create"),
-    UPDATE("update"),
-    DELETE("delete"),
-    LIST("list"),
-    GET("get"),
-    WRITE("write"),
-}
+data class GoogleAccountIdentity(
+    val accountKey: String,
+    val email: String,
+)
 
-@Keep
-@IgnoreExtraProperties
 data class CloudSaveSnapshot(
-    val userId: String = "",
+    val accountKey: String = "",
     val savedAtMillis: Long = 0L,
     val displayName: String = "Tactician",
     val coins: Int = 0,
     val bestRogueFloor: Int = 0,
     val totalWins: Int = 0,
     val payloadJson: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val avatarBase64: String? = null,
 )
 
 data class CloudSaveState(
@@ -71,325 +53,415 @@ data class CloudSaveState(
     val isError: Boolean = false,
 )
 
+sealed interface DriveAuthStepResult {
+    data class Authorized(val accessToken: String) : DriveAuthStepResult
+    data class ResolutionRequired(val intentSender: android.content.IntentSender) : DriveAuthStepResult
+    data class Failed(val message: String) : DriveAuthStepResult
+}
+
+class DriveUnauthorizedException(message: String) : IOException(message)
+
 private tailrec fun Context?.findActivityForAuth(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivityForAuth()
     else -> null
 }
 
-fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
-    val causes = generateSequence(exception) { it.cause }
-    val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
-        ?: causes.firstOrNull { it !is CancellationException }
-        ?: exception
-
-    val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
-
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
-        }
-    } ?: emptyList()
-
-    val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
-    }
-
-    val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
-        put("operationType", operationType.value)
-        put("path", path)
-        put("authInfo", authInfoJson)
-    }
-
-    val jsonString = errorInfoJson.toString()
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
-    return jsonString
-}
-
 /**
- * Optional Google Account cloud save manager using Jetpack Credential Manager and Firestore.
- * Supports linking a Google account, switching accounts, uploading full account snapshots,
- * and newest-save-wins reconciliation against the local account cache file.
+ * Direct Google Account email + private Google Drive (`drive.appdata`) cloud save manager.
+ *
+ * Uses Google Identity `AuthorizationClient` (no Google Play Games Services or Firebase required).
+ * Every player who links their Google account gets their own private `rogue_checkers_save.json`
+ * inside their own Google Drive app-data folder, inaccessible to other users or apps.
+ *
+ * OAuth access tokens are kept strictly in memory and never persisted to disk.
  */
 class CloudSaveManager(private val appContext: Context) {
 
-    val isCloudConfigured: Boolean
-        get() = BuildConfig.GOOGLE_SERVICES_ENABLED &&
-            runCatching { FirebaseApp.getApps(appContext).isNotEmpty() }.getOrDefault(false)
+    private val authClient: AuthorizationClient
+        get() = Identity.getAuthorizationClient(appContext)
 
-    private val auth: FirebaseAuth get() = Firebase.auth
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
+        .build()
 
-    private val db: FirebaseFirestore by lazy {
-        FirebaseFirestore.getInstance(
-            appContext.getString(R.string.firestore_database_id),
+    @Volatile
+    private var cachedAccessToken: String? = null
+
+    @Volatile
+    private var cachedAccountEmail: String? = null
+
+    val currentAccessToken: String? get() = cachedAccessToken
+
+    fun hasCachedTokenFor(email: String?): Boolean {
+        val token = cachedAccessToken
+        return !token.isNullOrBlank() && (email.isNullOrBlank() || email.equals(cachedAccountEmail, ignoreCase = true))
+    }
+
+    fun cacheAuthorizedSession(token: String, email: String?) {
+        cachedAccessToken = token
+        if (!email.isNullOrBlank()) {
+            cachedAccountEmail = email
+        }
+    }
+
+    fun clearInMemoryToken() {
+        cachedAccessToken = null
+        cachedAccountEmail = null
+    }
+
+    fun buildScopes(): List<Scope> = listOf(
+        Scope(SCOPE_EMAIL),
+        Scope(SCOPE_DRIVE_APPDATA),
+    )
+
+    /**
+     * Launches the zero-permission system Google account chooser so users can pick which
+     * Google account to link or switch to.
+     */
+    fun buildAccountPickerIntent(currentEmail: String? = null): Intent {
+        val preselected = currentEmail?.takeIf { it.isNotBlank() }?.let { Account(it, GOOGLE_ACCOUNT_TYPE) }
+        return AccountManager.newChooseAccountIntent(
+            preselected,
+            null,
+            arrayOf(GOOGLE_ACCOUNT_TYPE),
+            null,
+            null,
+            null,
+            null,
         )
     }
 
-    val currentUser: FirebaseUser?
-        get() = if (isCloudConfigured) runCatching { auth.currentUser }.getOrNull() else null
-
-    private fun resolveWebClientId(context: Context): String? {
-        val resId = context.resources.getIdentifier(
-            "default_web_client_id",
-            "string",
-            context.packageName,
-        )
-        if (resId == 0) return null
-        return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
-
-    private fun requireUserId(): String {
-        if (!isCloudConfigured) {
-            throw IllegalStateException("Cloud save is not configured in this build.")
-        }
-        return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Please link a Google account before accessing cloud saves.")
-    }
-
-    private fun cloudSaveDoc(uid: String) =
-        db.collection("users").document(uid).collection("cloudSave").document("latest")
-
     /**
-     * Silent auto sign-in on startup for users who previously linked a Google account.
-     * Uses a single GetGoogleIdOption per Credential Manager request.
+     * Requests OAuth authorization for Google email + private Google Drive appDataFolder.
+     * - If the user already granted permission, returns [DriveAuthStepResult.Authorized] silently.
+     * - Otherwise returns [DriveAuthStepResult.ResolutionRequired] so the UI launches Google's
+     *   official permission prompt via `StartIntentSenderForResult`.
      */
-    fun attemptAutoSignIn(
+    fun authorizeDrive(
         context: Context,
-        scope: CoroutineScope,
-        onSignedIn: (FirebaseUser) -> Unit,
-        onUnavailable: () -> Unit,
+        accountEmail: String? = null,
+        onResult: (DriveAuthStepResult) -> Unit,
     ) {
-        if (!isCloudConfigured) {
-            onUnavailable()
-            return
+        val client = context.findActivityForAuth()?.let { Identity.getAuthorizationClient(it) } ?: authClient
+        val builder = AuthorizationRequest.builder()
+            .setRequestedScopes(buildScopes())
+        if (!accountEmail.isNullOrBlank()) {
+            builder.setAccount(Account(accountEmail, GOOGLE_ACCOUNT_TYPE))
         }
-        val existing = currentUser
-        if (existing != null) {
-            onSignedIn(existing)
-            return
-        }
-        val activity = context.findActivityForAuth() ?: run {
-            onUnavailable()
-            return
-        }
-        val clientId = resolveWebClientId(context) ?: run {
-            onUnavailable()
-            return
-        }
-        val credentialManager = CredentialManager.create(context)
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(true)
-            .setServerClientId(clientId)
-            .setAutoSelectEnabled(true)
-            .build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
-        scope.launch {
-            try {
-                val cred = credentialManager.getCredential(activity, request).credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                    val user = result.user
-                    if (user != null) onSignedIn(user) else onUnavailable()
-                } else {
-                    onUnavailable()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                onUnavailable()
-            }
-        }
-    }
 
-    /**
-     * Interactive Google Sign-In picker used for both "Link Google Account" and "Switch Account".
-     * Always uses GetSignInWithGoogleOption as the single option per GetCredentialRequest.
-     */
-    fun signInWithGoogle(
-        context: Context,
-        scope: CoroutineScope,
-        clearPreviousSelection: Boolean,
-        onSuccess: (FirebaseUser) -> Unit,
-        onCancelled: () -> Unit,
-        onError: (String) -> Unit,
-    ) {
-        if (!isCloudConfigured) {
-            onError("Google Cloud Save is unavailable in this build (google-services.json not included).")
-            return
-        }
-        val activity = context.findActivityForAuth() ?: run {
-            onError("Unable to launch Google Sign-In without an Activity context.")
-            return
-        }
-        val clientId = resolveWebClientId(context) ?: run {
-            onError("Google Sign-In configuration missing: default_web_client_id not found.")
-            return
-        }
-        val credentialManager = CredentialManager.create(context)
-        scope.launch {
-            try {
-                if (clearPreviousSelection) {
-                    try {
-                        credentialManager.clearCredentialState(ClearCredentialStateRequest())
-                    } catch (e: Exception) {
-                        Log.w("Auth", "Could not clear credential state before switch: ${e.message}")
-                    }
-                }
-                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-                val request = GetCredentialRequest.Builder()
-                    .addCredentialOption(signInOption)
-                    .build()
-                val cred = credentialManager.getCredential(activity, request).credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                    val user = result.user
-                    if (user != null) {
-                        onSuccess(user)
+        client.authorize(builder.build())
+            .addOnSuccessListener { result ->
+                if (result.hasResolution()) {
+                    val pending = result.pendingIntent
+                    if (pending != null) {
+                        onResult(DriveAuthStepResult.ResolutionRequired(pending.intentSender))
                     } else {
-                        onError("Google Sign-In returned no user account.")
+                        onResult(DriveAuthStepResult.Failed("Google permission prompt could not be opened."))
                     }
                 } else {
-                    onError("Unexpected credential type received.")
+                    val token = result.accessToken
+                    if (!token.isNullOrBlank()) {
+                        cacheAuthorizedSession(token, accountEmail)
+                        onResult(DriveAuthStepResult.Authorized(token))
+                    } else {
+                        onResult(DriveAuthStepResult.Failed("Google did not return an access token."))
+                    }
                 }
-            } catch (e: GetCredentialCancellationException) {
-                Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-                onCancelled()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("Auth", "Google Sign-In failed", e)
-                onError(e.localizedMessage ?: "Google Sign-In failed.")
             }
-        }
+            .addOnFailureListener { err ->
+                Log.w(TAG, "Google Drive authorization failed: ${err.message}", err)
+                onResult(
+                    DriveAuthStepResult.Failed(
+                        err.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Google authorization failed. Please check Play Services and try again.",
+                    ),
+                )
+            }
     }
 
-    fun signOut(
+    fun extractAuthorizationResult(context: Context, data: Intent?): Result<String> = runCatching {
+        val client = context.findActivityForAuth()?.let { Identity.getAuthorizationClient(it) } ?: authClient
+        val authResult: AuthorizationResult = client.getAuthorizationResultFromIntent(data)
+        val token = authResult.accessToken
+        check(!token.isNullOrBlank()) { "Google authorization did not grant an access token." }
+        cachedAccessToken = token
+        token
+    }
+
+    fun clearCachedServerToken(onComplete: () -> Unit = {}) {
+        val token = cachedAccessToken
+        clearInMemoryToken()
+        if (token.isNullOrBlank()) {
+            onComplete()
+            return
+        }
+        val request = ClearTokenRequest.builder().setToken(token).build()
+        authClient.clearToken(request)
+            .addOnCompleteListener { onComplete() }
+    }
+
+    fun revokeDriveAccess(
         context: Context,
-        scope: CoroutineScope,
+        accountEmail: String?,
         onComplete: () -> Unit,
     ) {
-        val credentialManager = CredentialManager.create(context)
-        scope.launch {
-            withContext(NonCancellable) {
-                try {
-                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
-                } catch (e: Exception) {
-                    Log.w("Auth", "Failed to clear credential state: ${e.message}")
-                } finally {
-                    if (isCloudConfigured) {
-                        runCatching { auth.signOut() }
-                    }
-                    onComplete()
-                }
+        val token = cachedAccessToken
+        clearInMemoryToken()
+        val client = context.findActivityForAuth()?.let { Identity.getAuthorizationClient(it) } ?: authClient
+
+        val doRevoke: () -> Unit = {
+            if (!accountEmail.isNullOrBlank()) {
+                val revokeReq = RevokeAccessRequest.builder()
+                    .setAccount(Account(accountEmail, GOOGLE_ACCOUNT_TYPE))
+                    .setScopes(buildScopes())
+                    .build()
+                client.revokeAccess(revokeReq)
+                    .addOnCompleteListener { onComplete() }
+            } else {
+                onComplete()
             }
+        }
+
+        if (!token.isNullOrBlank()) {
+            client.clearToken(ClearTokenRequest.builder().setToken(token).build())
+                .addOnCompleteListener { doRevoke() }
+        } else {
+            doRevoke()
         }
     }
 
-    suspend fun fetchAccountSave(expectedUid: String? = null): Result<CloudSaveSnapshot?> {
-        val uid = try {
-            requireUserId()
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
-        if (expectedUid != null && uid != expectedUid) {
-            return Result.failure(IllegalStateException("Signed-in account changed before fetch."))
-        }
-        val docRef = cloudSaveDoc(uid)
-        val docPath = docRef.path
-        return try {
-            val snap = docRef.get().await()
-            if (!snap.exists()) return Result.success(null)
-            val data = snap.data ?: return Result.success(null)
-            val parsed = CloudSaveSnapshot(
-                userId = data["userId"] as? String ?: uid,
-                savedAtMillis = (data["savedAtMillis"] as? Number)?.toLong() ?: 0L,
-                displayName = (data["displayName"] as? String)?.ifBlank { "Tactician" } ?: "Tactician",
-                coins = (data["coins"] as? Number)?.toInt() ?: 0,
-                bestRogueFloor = (data["bestRogueFloor"] as? Number)?.toInt() ?: 0,
-                totalWins = (data["totalWins"] as? Number)?.toInt() ?: 0,
-                payloadJson = data["payloadJson"] as? String ?: "",
-                createdAt = snap.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
-                updatedAt = snap.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
-            )
-            if (parsed.payloadJson.isBlank()) Result.success(null) else Result.success(parsed)
+    /**
+     * Fetches the authenticated Google user's verified email address and stable account ID (`sub`).
+     */
+    suspend fun fetchUserInfo(accessToken: String): Result<GoogleAccountIdentity> = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url(USERINFO_URL)
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.code == 401) {
+                    clearInMemoryToken()
+                    return@withContext Result.failure(DriveUnauthorizedException("Google session expired. Please re-link."))
+                }
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IOException(parseGoogleApiError(body, "Could not read Google account email (${response.code}).")))
+                }
+                val json = JSONObject(body)
+                val email = json.optString("email").trim()
+                val sub = json.optString("sub").trim()
+                val accountKey = when {
+                    sub.isNotBlank() -> "gdrive_$sub"
+                    email.isNotBlank() -> "gdrive_${email.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
+                    else -> error("Google account email was not returned. Make sure email permission is allowed.")
+                }
+                cachedAccountEmail = email.ifBlank { cachedAccountEmail }
+                Result.success(GoogleAccountIdentity(accountKey = accountKey, email = email))
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, docPath)
             Result.failure(e)
         }
     }
 
+    /**
+     * Reads `rogue_checkers_save.json` from the signed-in user's private Google Drive `appDataFolder`.
+     * Returns `Result.success(null)` if the user does not have a save file yet.
+     */
+    suspend fun fetchAccountSave(accessToken: String): Result<CloudSaveSnapshot?> = withContext(Dispatchers.IO) {
+        try {
+            val fileId = findSaveFileId(accessToken) ?: return@withContext Result.success(null)
+            val downloadUrl = "$DRIVE_FILES_URL/$fileId".toHttpUrl().newBuilder()
+                .addQueryParameter("alt", "media")
+                .build()
+
+            val request = Request.Builder()
+                .url(downloadUrl)
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.code == 401) {
+                    clearInMemoryToken()
+                    return@withContext Result.failure(DriveUnauthorizedException("Google Drive permission expired. Tap Sync Now to reconnect."))
+                }
+                if (response.code == 404) {
+                    return@withContext Result.success(null)
+                }
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IOException(parseGoogleApiError(body, "Could not download Drive save (${response.code}).")))
+                }
+                val root = JSONObject(body)
+                if (root.optString("format") != SAVE_FORMAT_ID) {
+                    return@withContext Result.success(null)
+                }
+                val payload = root.optString("payloadJson")
+                if (payload.isBlank()) return@withContext Result.success(null)
+
+                Result.success(
+                    CloudSaveSnapshot(
+                        accountKey = root.optString("accountKey"),
+                        savedAtMillis = root.optLong("savedAtMillis", 0L),
+                        displayName = root.optString("displayName").ifBlank { "Tactician" },
+                        coins = root.optInt("coins", 0),
+                        bestRogueFloor = root.optInt("bestRogueFloor", 0),
+                        totalWins = root.optInt("totalWins", 0),
+                        payloadJson = payload,
+                        avatarBase64 = root.optString("avatarBase64").takeIf { it.isNotBlank() },
+                    ),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Uploads (creates or updates) `rogue_checkers_save.json` in the signed-in user's private
+     * Google Drive `appDataFolder`.
+     */
     suspend fun uploadAccountSave(
+        accessToken: String,
+        accountKey: String,
         summary: AccountMetaSummary,
         payloadJson: String,
         savedAtMillis: Long,
-    ): Result<Long> {
-        val uid = try {
-            requireUserId()
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
-        val docRef = cloudSaveDoc(uid)
-        val docPath = docRef.path
-        if (payloadJson.isBlank() || payloadJson.length > MAX_PAYLOAD_CHARS) {
-            return Result.failure(IllegalStateException("Save snapshot exceeds cloud size limit."))
-        }
-        val safeName = summary.displayName.trim().ifBlank { "Tactician" }.take(40)
-        val safeCoins = summary.coins.coerceIn(0, 10_000_000)
-        val safeFloor = summary.bestRogueFloor.coerceIn(0, 1000)
-        val safeWins = summary.totalWins.coerceIn(0, 1_000_000)
-        val safeTimestamp = savedAtMillis.coerceAtLeast(0L)
-
-        return try {
-            val existingSnap = docRef.get().await()
-            if (existingSnap.exists()) {
-                docRef.update(
-                    mapOf(
-                        "savedAtMillis" to safeTimestamp,
-                        "displayName" to safeName,
-                        "coins" to safeCoins,
-                        "bestRogueFloor" to safeFloor,
-                        "totalWins" to safeWins,
-                        "payloadJson" to payloadJson,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "savedAtMillis" to safeTimestamp,
-                        "displayName" to safeName,
-                        "coins" to safeCoins,
-                        "bestRogueFloor" to safeFloor,
-                        "totalWins" to safeWins,
-                        "payloadJson" to payloadJson,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
+        avatarBase64: String? = null,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        try {
+            if (payloadJson.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Save snapshot is empty."))
             }
-            Result.success(safeTimestamp)
+            val safeTimestamp = savedAtMillis.coerceAtLeast(0L)
+            val safeName = summary.displayName.trim().ifBlank { "Tactician" }.take(40)
+            val saveEnvelope = JSONObject().apply {
+                put("format", SAVE_FORMAT_ID)
+                put("version", SAVE_FORMAT_VERSION)
+                put("accountKey", accountKey)
+                put("savedAtMillis", safeTimestamp)
+                put("displayName", safeName)
+                put("coins", summary.coins.coerceIn(0, 10_000_000))
+                put("bestRogueFloor", summary.bestRogueFloor.coerceIn(0, 1000))
+                put("totalWins", summary.totalWins.coerceIn(0, 1_000_000))
+                put("payloadJson", payloadJson)
+                if (!avatarBase64.isNullOrBlank() && avatarBase64.length <= MAX_AVATAR_BASE64_CHARS) {
+                    put("avatarBase64", avatarBase64)
+                }
+            }.toString()
+
+            val existingFileId = findSaveFileId(accessToken)
+            val jsonMediaType = "application/json; charset=UTF-8".toMediaType()
+
+            val request = if (existingFileId != null) {
+                val updateUrl = "$DRIVE_UPLOAD_URL/$existingFileId".toHttpUrl().newBuilder()
+                    .addQueryParameter("uploadType", "media")
+                    .build()
+                Request.Builder()
+                    .url(updateUrl)
+                    .header("Authorization", "Bearer $accessToken")
+                    .patch(saveEnvelope.toRequestBody(jsonMediaType))
+                    .build()
+            } else {
+                val metadataJson = JSONObject().apply {
+                    put("name", DRIVE_SAVE_FILE_NAME)
+                    put("mimeType", "application/json")
+                    put("parents", org.json.JSONArray().put("appDataFolder"))
+                }.toString()
+                val createUrl = DRIVE_UPLOAD_URL.toHttpUrl().newBuilder()
+                    .addQueryParameter("uploadType", "multipart")
+                    .build()
+                val multipart = MultipartBody.Builder()
+                    .setType("multipart/related".toMediaType())
+                    .addPart(metadataJson.toRequestBody(jsonMediaType))
+                    .addPart(saveEnvelope.toRequestBody(jsonMediaType))
+                    .build()
+                Request.Builder()
+                    .url(createUrl)
+                    .header("Authorization", "Bearer $accessToken")
+                    .post(multipart)
+                    .build()
+            }
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.code == 401) {
+                    clearInMemoryToken()
+                    return@withContext Result.failure(DriveUnauthorizedException("Google Drive permission expired. Tap Sync Now to reconnect."))
+                }
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IOException(parseGoogleApiError(body, "Could not upload Drive save (${response.code}).")))
+                }
+                Result.success(safeTimestamp)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
     }
 
-    private companion object {
-        const val MAX_PAYLOAD_CHARS = 450_000
+    private fun findSaveFileId(accessToken: String): String? {
+        val listUrl = DRIVE_FILES_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("spaces", "appDataFolder")
+            .addQueryParameter("q", "name = '$DRIVE_SAVE_FILE_NAME' and trashed = false")
+            .addQueryParameter("fields", "files(id,name,modifiedTime,size)")
+            .addQueryParameter("orderBy", "modifiedTime desc")
+            .addQueryParameter("pageSize", "10")
+            .build()
+
+        val request = Request.Builder()
+            .url(listUrl)
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+
+        httpClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (response.code == 401) {
+                clearInMemoryToken()
+                throw DriveUnauthorizedException("Google Drive permission expired. Tap Sync Now to reconnect.")
+            }
+            if (!response.isSuccessful) {
+                throw IOException(parseGoogleApiError(body, "Could not check Google Drive saves (${response.code})."))
+            }
+            val files = JSONObject(body).optJSONArray("files") ?: return null
+            if (files.length() == 0) return null
+            return files.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    private fun parseGoogleApiError(rawBody: String, fallback: String): String {
+        return runCatching {
+            val errObj = JSONObject(rawBody).optJSONObject("error") ?: return fallback
+            val msg = errObj.optString("message").trim()
+            if (msg.isNotBlank()) msg else fallback
+        }.getOrDefault(fallback)
+    }
+
+    companion object {
+        private const val TAG = "GoogleDriveCloudSave"
+        const val GOOGLE_ACCOUNT_TYPE = "com.google"
+        const val SCOPE_EMAIL = "https://www.googleapis.com/auth/userinfo.email"
+        const val SCOPE_DRIVE_APPDATA = "https://www.googleapis.com/auth/drive.appdata"
+
+        private const val USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
+        private const val DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+        private const val DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+
+        const val DRIVE_SAVE_FILE_NAME = "rogue_checkers_save.json"
+        private const val SAVE_FORMAT_ID = "rogue_checkers_gdrive_save"
+        private const val SAVE_FORMAT_VERSION = 1
+        private const val MAX_AVATAR_BASE64_CHARS = 280_000
     }
 }

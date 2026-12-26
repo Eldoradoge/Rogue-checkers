@@ -17,12 +17,6 @@ android {
     versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 12
     versionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "12.0"
 
-    val hasGoogleServices =
-      file("google-services.json").exists() ||
-      file("src/debug/google-services.json").exists() ||
-      file("src/release/google-services.json").exists()
-    buildConfigField("boolean", "GOOGLE_SERVICES_ENABLED", hasGoogleServices.toString())
-
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -91,21 +85,14 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-// Apply Google Services only when google-services.json is present (e.g. AI Studio, local dev,
-// or GitHub Actions with GOOGLE_SERVICES_JSON_BASE64 / GOOGLE_SERVICES_JSON secret).
-if (
-  file("google-services.json").exists() ||
-  file("src/debug/google-services.json").exists() ||
-  file("src/release/google-services.json").exists()
-) {
-  apply(plugin = libs.plugins.google.services.get().pluginId)
-}
+// Cloud saves use Google Account email + private Google Drive appDataFolder directly via
+// Google Identity AuthorizationClient (no Google Play Games Services or Firebase required).
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
-  implementation(platform(libs.firebase.bom))
+  // implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   // implementation(libs.androidx.camera.camera2)
@@ -129,11 +116,12 @@ dependencies {
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
-  implementation(libs.firebase.firestore)
-  implementation(libs.firebase.auth)
-  implementation(libs.androidx.credentials)
-  implementation(libs.androidx.credentials.play.services)
-  implementation(libs.googleid)
+  // implementation(libs.firebase.firestore)
+  // implementation(libs.firebase.auth)
+  // implementation(libs.androidx.credentials)
+  // implementation(libs.androidx.credentials.play.services)
+  // implementation(libs.googleid)
+  implementation(libs.play.services.auth)
   // implementation(libs.play.services.games.v2)
   // implementation(libs.firebase.appcheck.recaptcha)
   // implementation(libs.firebase.appcheck.debug)
@@ -141,7 +129,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
+  implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

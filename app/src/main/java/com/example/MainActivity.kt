@@ -11,8 +11,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -75,6 +80,7 @@ import com.example.data.AccountCacheManager
 import com.example.data.CloudSaveManager
 import com.example.data.CloudSaveState
 import com.example.data.ComboSkinStore
+import com.example.data.DriveAuthStepResult
 import com.example.data.LocalGameRepository
 import com.example.data.MusicTrackStore
 import com.example.data.SavedGameStore
@@ -279,151 +285,283 @@ private fun OfflineGameShell(
         ts
     }
 
-    val reconcileAccountSave: suspend (String, String?, Boolean, String?) -> Unit = { uid, email, isSwitchingAccount, previousKey ->
-        cloudSaveState = cloudSaveState.copy(isSyncing = true, statusMessage = "Checking cloud & local saves…", isError = false)
-        // Save the previous account before changing pointer when switching/linking
-        if (previousKey != null && previousKey != uid) {
-            AccountCacheManager.saveAccountCache(context, accountKey = previousKey, avatarStore = avatarStore)
-        }
-        AccountCacheManager.setActiveAccountMeta(
-            context = context,
-            accountKey = uid,
-            cloudLinkedUid = uid,
-            cloudLinkedEmail = email,
-        )
-        val localForUid = AccountCacheManager.loadAccountCacheSync(context, uid)
-        val cloudResult = cloudSaveManager.fetchAccountSave(expectedUid = uid)
-        val cloudSave = cloudResult.getOrNull()
+    var showDrivePermissionDialog by remember { mutableStateOf(false) }
+    var pendingAuthIsSwitching by remember { mutableStateOf(false) }
+    var pendingAuthPrevKey by remember { mutableStateOf<String?>(null) }
 
-        if (cloudResult.isFailure) {
-            val errMsg = cloudResult.exceptionOrNull()?.message ?: "Cloud unreachable — using local save."
-            if (isSwitchingAccount && localForUid != null) {
-                AccountCacheManager.restoreFromPayloadJsonSync(
-                    context = context,
-                    payloadJson = localForUid.payloadJson,
-                    avatarStore = avatarStore,
-                    avatarBase64 = localForUid.avatarBase64,
-                    savedAtMillis = localForUid.savedAtMillis,
-                )
-                reloadAllRuntimeState()
+    val reconcileAccountSave: suspend (String, String?, String, Boolean, String?) -> Unit =
+        reconcile@{ accessToken, fallbackEmail, accountKey, isSwitchingAccount, previousKey ->
+            cloudSaveState = cloudSaveState.copy(isSyncing = true, statusMessage = "Checking Google Drive & local saves…", isError = false)
+            val userInfoResult = cloudSaveManager.fetchUserInfo(accessToken)
+            val identity = userInfoResult.getOrNull()
+            val resolvedKey = identity?.accountKey ?: accountKey
+            val resolvedEmail = identity?.email?.takeIf { it.isNotBlank() } ?: fallbackEmail
+
+            if (userInfoResult.isFailure && identity == null && resolvedKey.isBlank()) {
+                val errMsg = userInfoResult.exceptionOrNull()?.message ?: "Could not verify Google email."
+                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = errMsg, isError = true)
+                snackbarHostState.showSnackbar(errMsg)
+                return@reconcile
             }
-            val localTs = localForUid?.savedAtMillis ?: saveLocalCacheNow(uid)
-            cloudSaveState = cloudSaveState.copy(
-                linkedUid = uid,
-                linkedEmail = email,
-                lastLocalSaveMillis = localTs,
-                isSyncing = false,
-                statusMessage = errMsg,
-                isError = true,
-            )
-            snackbarHostState.showSnackbar(errMsg)
-        } else if (cloudSave != null && (localForUid == null || cloudSave.savedAtMillis > localForUid.savedAtMillis)) {
-            // Cloud save is newest (or the only save for this account) -> load it!
-            AccountCacheManager.restoreFromPayloadJsonSync(
-                context = context,
-                payloadJson = cloudSave.payloadJson,
-                avatarStore = avatarStore,
-                avatarBase64 = localForUid?.avatarBase64,
-                savedAtMillis = cloudSave.savedAtMillis,
-            )
-            AccountCacheManager.saveAccountCache(
-                context = context,
-                accountKey = uid,
-                avatarStore = avatarStore,
-                savedAtMillis = cloudSave.savedAtMillis,
-                payloadJsonOverride = cloudSave.payloadJson,
-            )
-            AccountCacheManager.setLastCloudSaveMillis(context, cloudSave.savedAtMillis)
-            reloadAllRuntimeState()
-            val msg = "Loaded newest save from Google Cloud."
-            cloudSaveState = cloudSaveState.copy(
-                linkedUid = uid,
-                linkedEmail = email,
-                lastLocalSaveMillis = cloudSave.savedAtMillis,
-                lastCloudSaveMillis = cloudSave.savedAtMillis,
-                isSyncing = false,
-                statusMessage = msg,
-                isError = false,
-            )
-            snackbarHostState.showSnackbar(msg)
-        } else if (isSwitchingAccount && localForUid != null && (cloudSave == null || localForUid.savedAtMillis >= cloudSave.savedAtMillis)) {
-            // Local cache for this account is newest -> restore it and upload to cloud
-            AccountCacheManager.restoreFromPayloadJsonSync(
-                context = context,
-                payloadJson = localForUid.payloadJson,
-                avatarStore = avatarStore,
-                avatarBase64 = localForUid.avatarBase64,
-                savedAtMillis = localForUid.savedAtMillis,
-            )
-            reloadAllRuntimeState()
-            val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
-            val uploadRes = cloudSaveManager.uploadAccountSave(summary, localForUid.payloadJson, localForUid.savedAtMillis)
-            val cloudTs = uploadRes.getOrNull() ?: AccountCacheManager.getLastCloudSaveMillis(context)
-            if (uploadRes.isSuccess) AccountCacheManager.setLastCloudSaveMillis(context, cloudTs)
-            val msg = if (uploadRes.isSuccess) "Loaded newest local save & synced to Cloud." else "Loaded account's local save (cloud upload pending)."
-            cloudSaveState = cloudSaveState.copy(
-                linkedUid = uid,
-                linkedEmail = email,
-                lastLocalSaveMillis = localForUid.savedAtMillis,
-                lastCloudSaveMillis = cloudTs,
-                isSyncing = false,
-                statusMessage = msg,
-                isError = uploadRes.isFailure,
-            )
-            snackbarHostState.showSnackbar(msg)
-        } else {
-            // No newer cloud save: upload current local progress to cloud
-            val localPayload = AccountCacheManager.buildStoresPayloadJson(context)
-            val ts = if (localForUid != null && localForUid.savedAtMillis > AccountCacheManager.getLastLocalSaveMillis(context)) {
-                localForUid.savedAtMillis
-            } else {
-                System.currentTimeMillis()
+
+            // Save the previous account before changing active pointer when switching/linking
+            if (previousKey != null && previousKey != resolvedKey) {
+                AccountCacheManager.saveAccountCache(context, accountKey = previousKey, avatarStore = avatarStore)
             }
-            AccountCacheManager.saveAccountCache(context, accountKey = uid, avatarStore = avatarStore, savedAtMillis = ts, payloadJsonOverride = localPayload)
-            val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
-            val uploadRes = cloudSaveManager.uploadAccountSave(summary, localPayload, ts)
-            if (uploadRes.isSuccess) {
-                AccountCacheManager.setLastCloudSaveMillis(context, ts)
-                val msg = if (isSwitchingAccount) "No prior save found — current progress synced." else "Cloud save up to date."
+            AccountCacheManager.setActiveAccountMeta(
+                context = context,
+                accountKey = resolvedKey,
+                cloudLinkedUid = resolvedKey,
+                cloudLinkedEmail = resolvedEmail,
+            )
+            val localForAccount = AccountCacheManager.loadAccountCacheSync(context, resolvedKey)
+            val driveResult = cloudSaveManager.fetchAccountSave(accessToken)
+            val driveSave = driveResult.getOrNull()
+
+            if (driveResult.isFailure) {
+                val errMsg = driveResult.exceptionOrNull()?.message ?: "Google Drive unreachable — using local save."
+                if (isSwitchingAccount && localForAccount != null) {
+                    AccountCacheManager.restoreFromPayloadJsonSync(
+                        context = context,
+                        payloadJson = localForAccount.payloadJson,
+                        avatarStore = avatarStore,
+                        avatarBase64 = localForAccount.avatarBase64,
+                        savedAtMillis = localForAccount.savedAtMillis,
+                    )
+                    reloadAllRuntimeState()
+                }
+                val localTs = localForAccount?.savedAtMillis ?: saveLocalCacheNow(resolvedKey)
                 cloudSaveState = cloudSaveState.copy(
-                    linkedUid = uid,
-                    linkedEmail = email,
-                    lastLocalSaveMillis = ts,
-                    lastCloudSaveMillis = ts,
-                    isSyncing = false,
-                    statusMessage = msg,
-                    isError = false,
-                )
-            } else {
-                val errMsg = uploadRes.exceptionOrNull()?.message ?: "Could not upload to cloud."
-                cloudSaveState = cloudSaveState.copy(
-                    linkedUid = uid,
-                    linkedEmail = email,
-                    lastLocalSaveMillis = ts,
+                    linkedUid = resolvedKey,
+                    linkedEmail = resolvedEmail,
+                    lastLocalSaveMillis = localTs,
                     isSyncing = false,
                     statusMessage = errMsg,
                     isError = true,
                 )
+                snackbarHostState.showSnackbar(errMsg)
+            } else if (driveSave != null && (localForAccount == null || driveSave.savedAtMillis > localForAccount.savedAtMillis)) {
+                // Google Drive save is newest (or the only save for this account) -> load it!
+                val avatarToRestore = driveSave.avatarBase64 ?: localForAccount?.avatarBase64
+                AccountCacheManager.restoreFromPayloadJsonSync(
+                    context = context,
+                    payloadJson = driveSave.payloadJson,
+                    avatarStore = avatarStore,
+                    avatarBase64 = avatarToRestore,
+                    savedAtMillis = driveSave.savedAtMillis,
+                )
+                AccountCacheManager.saveAccountCache(
+                    context = context,
+                    accountKey = resolvedKey,
+                    avatarStore = avatarStore,
+                    savedAtMillis = driveSave.savedAtMillis,
+                    payloadJsonOverride = driveSave.payloadJson,
+                )
+                AccountCacheManager.setLastCloudSaveMillis(context, driveSave.savedAtMillis)
+                reloadAllRuntimeState()
+                val msg = "Loaded newest save from Google Drive."
+                cloudSaveState = cloudSaveState.copy(
+                    linkedUid = resolvedKey,
+                    linkedEmail = resolvedEmail,
+                    lastLocalSaveMillis = driveSave.savedAtMillis,
+                    lastCloudSaveMillis = driveSave.savedAtMillis,
+                    isSyncing = false,
+                    statusMessage = msg,
+                    isError = false,
+                )
+                snackbarHostState.showSnackbar(msg)
+            } else if (isSwitchingAccount && localForAccount != null && (driveSave == null || localForAccount.savedAtMillis >= driveSave.savedAtMillis)) {
+                // Local cache for this account is newest -> restore it and upload to Drive
+                AccountCacheManager.restoreFromPayloadJsonSync(
+                    context = context,
+                    payloadJson = localForAccount.payloadJson,
+                    avatarStore = avatarStore,
+                    avatarBase64 = localForAccount.avatarBase64,
+                    savedAtMillis = localForAccount.savedAtMillis,
+                )
+                reloadAllRuntimeState()
+                val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+                val uploadRes = cloudSaveManager.uploadAccountSave(
+                    accessToken = accessToken,
+                    accountKey = resolvedKey,
+                    summary = summary,
+                    payloadJson = localForAccount.payloadJson,
+                    savedAtMillis = localForAccount.savedAtMillis,
+                    avatarBase64 = localForAccount.avatarBase64,
+                )
+                val cloudTs = uploadRes.getOrNull() ?: AccountCacheManager.getLastCloudSaveMillis(context)
+                if (uploadRes.isSuccess) AccountCacheManager.setLastCloudSaveMillis(context, cloudTs)
+                val msg = if (uploadRes.isSuccess) {
+                    "Loaded newest local save & synced to Google Drive."
+                } else {
+                    "Loaded account's local save (Drive upload pending)."
+                }
+                cloudSaveState = cloudSaveState.copy(
+                    linkedUid = resolvedKey,
+                    linkedEmail = resolvedEmail,
+                    lastLocalSaveMillis = localForAccount.savedAtMillis,
+                    lastCloudSaveMillis = cloudTs,
+                    isSyncing = false,
+                    statusMessage = msg,
+                    isError = uploadRes.isFailure,
+                )
+                snackbarHostState.showSnackbar(msg)
+            } else {
+                // No newer Drive save: upload current local progress to the user's Google Drive
+                val localPayload = AccountCacheManager.buildStoresPayloadJson(context)
+                val avatarB64 = avatarStore.exportBase64()
+                val ts = if (localForAccount != null && localForAccount.savedAtMillis > AccountCacheManager.getLastLocalSaveMillis(context)) {
+                    localForAccount.savedAtMillis
+                } else {
+                    System.currentTimeMillis()
+                }
+                AccountCacheManager.saveAccountCache(
+                    context = context,
+                    accountKey = resolvedKey,
+                    avatarStore = avatarStore,
+                    savedAtMillis = ts,
+                    payloadJsonOverride = localPayload,
+                )
+                val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+                val uploadRes = cloudSaveManager.uploadAccountSave(
+                    accessToken = accessToken,
+                    accountKey = resolvedKey,
+                    summary = summary,
+                    payloadJson = localPayload,
+                    savedAtMillis = ts,
+                    avatarBase64 = avatarB64,
+                )
+                if (uploadRes.isSuccess) {
+                    AccountCacheManager.setLastCloudSaveMillis(context, ts)
+                    val msg = if (isSwitchingAccount) {
+                        "No prior Drive save found — current progress synced."
+                    } else {
+                        "Google Drive save up to date."
+                    }
+                    cloudSaveState = cloudSaveState.copy(
+                        linkedUid = resolvedKey,
+                        linkedEmail = resolvedEmail,
+                        lastLocalSaveMillis = ts,
+                        lastCloudSaveMillis = ts,
+                        isSyncing = false,
+                        statusMessage = msg,
+                        isError = false,
+                    )
+                    if (isSwitchingAccount) snackbarHostState.showSnackbar(msg)
+                } else {
+                    val errMsg = uploadRes.exceptionOrNull()?.message ?: "Could not upload to Google Drive."
+                    cloudSaveState = cloudSaveState.copy(
+                        linkedUid = resolvedKey,
+                        linkedEmail = resolvedEmail,
+                        lastLocalSaveMillis = ts,
+                        isSyncing = false,
+                        statusMessage = errMsg,
+                        isError = true,
+                    )
+                    snackbarHostState.showSnackbar(errMsg)
+                }
+            }
+        }
+
+    var pendingPickedEmail by remember { mutableStateOf<String?>(null) }
+
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) {
+            cloudSaveState = cloudSaveState.copy(
+                isSyncing = false,
+                statusMessage = "Google Drive permission cancelled.",
+                isError = false,
+            )
+            return@rememberLauncherForActivityResult
+        }
+        cloudSaveManager.extractAuthorizationResult(context, result.data)
+            .onSuccess { token ->
+                val email = pendingPickedEmail
+                cloudSaveManager.cacheAuthorizedSession(token, email)
+                val isSwitch = pendingAuthIsSwitching
+                val prevKey = pendingAuthPrevKey
+                scope.launch {
+                    val fallbackKey = if (isSwitch) "" else (AccountCacheManager.getLinkedCloudUid(context) ?: AccountCacheManager.getActiveAccountKey(context))
+                    reconcileAccountSave(token, email, fallbackKey, isSwitch, prevKey)
+                }
+            }
+            .onFailure { err ->
+                val msg = err.message ?: "Google Drive authorization failed."
+                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = true)
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
+    }
+
+    val startDriveAuthorization: (String?, Boolean, String?) -> Unit = { email, isSwitching, prevKey ->
+        pendingPickedEmail = email
+        pendingAuthIsSwitching = isSwitching
+        pendingAuthPrevKey = prevKey
+        cloudSaveState = cloudSaveState.copy(
+            isSyncing = true,
+            statusMessage = "Requesting Google email & Drive permission…",
+            isError = false,
+        )
+        cloudSaveManager.authorizeDrive(
+            context = context,
+            accountEmail = email,
+        ) { authStep ->
+            when (authStep) {
+                is DriveAuthStepResult.Authorized -> {
+                    scope.launch {
+                        val fallbackKey = if (isSwitching) "" else (AccountCacheManager.getLinkedCloudUid(context) ?: AccountCacheManager.getActiveAccountKey(context))
+                        reconcileAccountSave(authStep.accessToken, email, fallbackKey, isSwitching, prevKey)
+                    }
+                }
+                is DriveAuthStepResult.ResolutionRequired -> {
+                    runCatching {
+                        driveAuthLauncher.launch(IntentSenderRequest.Builder(authStep.intentSender).build())
+                    }.onFailure { err ->
+                        val msg = err.message ?: "Could not open Google permission dialog."
+                        cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = true)
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
+                }
+                is DriveAuthStepResult.Failed -> {
+                    cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = authStep.message, isError = true)
+                    scope.launch { snackbarHostState.showSnackbar(authStep.message) }
+                }
             }
         }
     }
 
-    // On startup, silently sign in & reconcile newest save (cloud vs local) only if previously linked
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) {
+            cloudSaveState = cloudSaveState.copy(
+                isSyncing = false,
+                statusMessage = "Account selection cancelled.",
+                isError = false,
+            )
+            return@rememberLauncherForActivityResult
+        }
+        val pickedEmail = result.data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+        startDriveAuthorization(pickedEmail, pendingAuthIsSwitching, pendingAuthPrevKey)
+    }
+
+    // On startup, silently authorize & reconcile newest save (Drive vs local) only if already granted
     LaunchedEffect(cloudSaveManager) {
         val prevLinkedUid = AccountCacheManager.getLinkedCloudUid(context)
+        val prevLinkedEmail = AccountCacheManager.getLinkedCloudEmail(context)
         if (!prevLinkedUid.isNullOrBlank()) {
-            cloudSaveManager.attemptAutoSignIn(
+            cloudSaveManager.authorizeDrive(
                 context = context,
-                scope = scope,
-                onSignedIn = { user ->
+                accountEmail = prevLinkedEmail,
+            ) { authStep ->
+                if (authStep is DriveAuthStepResult.Authorized) {
                     scope.launch {
-                        reconcileAccountSave(user.uid, user.email, false, null)
+                        reconcileAccountSave(authStep.accessToken, prevLinkedEmail, prevLinkedUid, false, null)
                     }
-                },
-                onUnavailable = {
-                    // Stay seamlessly on local cache until user manually re-links/syncs
-                },
-            )
+                }
+                // Never pop an unsolicited permission dialog on launch if consent is missing/revoked.
+            }
         }
     }
 
@@ -443,12 +581,23 @@ private fun OfflineGameShell(
                     musicManager.onHostPause()
                     val ts = saveLocalCacheNow(null)
                     val uid = AccountCacheManager.getLinkedCloudUid(context)
-                    if (!uid.isNullOrBlank() && cloudSaveManager.currentUser?.uid == uid) {
+                    val token = cloudSaveManager.currentAccessToken
+                    if (!uid.isNullOrBlank() && !token.isNullOrBlank()) {
                         val payload = AccountCacheManager.buildStoresPayloadJson(context)
                         val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+                        val avatarB64 = avatarStore.exportBase64()
                         scope.launch {
-                            cloudSaveManager.uploadAccountSave(summary, payload, ts)
-                                .onSuccess { AccountCacheManager.setLastCloudSaveMillis(context, ts) }
+                            cloudSaveManager.uploadAccountSave(
+                                accessToken = token,
+                                accountKey = uid,
+                                summary = summary,
+                                payloadJson = payload,
+                                savedAtMillis = ts,
+                                avatarBase64 = avatarB64,
+                            ).onSuccess {
+                                AccountCacheManager.setLastCloudSaveMillis(context, ts)
+                                cloudSaveState = cloudSaveState.copy(lastCloudSaveMillis = ts)
+                            }
                         }
                     }
                 }
@@ -534,67 +683,48 @@ private fun OfflineGameShell(
     }
 
     val onLinkGoogleAccount: () -> Unit = {
-        val prevKey = AccountCacheManager.getActiveAccountKey(context)
-        cloudSaveState = cloudSaveState.copy(isSyncing = true, statusMessage = "Opening Google Sign-In…", isError = false)
-        cloudSaveManager.signInWithGoogle(
-            context = context,
-            scope = scope,
-            clearPreviousSelection = false,
-            onSuccess = { user ->
-                scope.launch {
-                    reconcileAccountSave(user.uid, user.email, prevKey != user.uid && prevKey != AccountCacheManager.LOCAL_ACCOUNT_KEY, prevKey)
-                }
-            },
-            onCancelled = {
-                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = "Sign-in cancelled.", isError = false)
-            },
-            onError = { msg ->
-                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = true)
-                scope.launch { snackbarHostState.showSnackbar(msg) }
-            },
-        )
+        showDrivePermissionDialog = true
     }
 
     val onSwitchGoogleAccount: () -> Unit = {
         val prevKey = AccountCacheManager.getActiveAccountKey(context)
-        cloudSaveState = cloudSaveState.copy(isSyncing = true, statusMessage = "Choose a Google account…", isError = false)
-        cloudSaveManager.signInWithGoogle(
-            context = context,
-            scope = scope,
-            clearPreviousSelection = true,
-            onSuccess = { user ->
-                scope.launch {
-                    reconcileAccountSave(user.uid, user.email, true, prevKey)
-                }
-            },
-            onCancelled = {
-                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = "Account switch cancelled.", isError = false)
-            },
-            onError = { msg ->
-                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = true)
-                scope.launch { snackbarHostState.showSnackbar(msg) }
-            },
+        pendingAuthIsSwitching = true
+        pendingAuthPrevKey = prevKey
+        cloudSaveState = cloudSaveState.copy(
+            isSyncing = true,
+            statusMessage = "Choose a Google account…",
+            isError = false,
         )
+        runCatching {
+            accountPickerLauncher.launch(cloudSaveManager.buildAccountPickerIntent(cloudSaveState.linkedEmail))
+        }.onFailure {
+            // Fallback directly to Google's OAuth consent screen if system picker is unavailable
+            startDriveAuthorization(null, true, prevKey)
+        }
     }
 
     val onSyncCloudNow: () -> Unit = {
         val linkedUid = AccountCacheManager.getLinkedCloudUid(context)
-        val user = cloudSaveManager.currentUser
-        if (linkedUid.isNullOrBlank() || user == null || user.uid != linkedUid) {
-            onLinkGoogleAccount()
+        val linkedEmail = AccountCacheManager.getLinkedCloudEmail(context)
+        val token = cloudSaveManager.currentAccessToken
+        if (linkedUid.isNullOrBlank()) {
+            showDrivePermissionDialog = true
+        } else if (token.isNullOrBlank()) {
+            startDriveAuthorization(linkedEmail, false, null)
         } else {
             scope.launch {
-                saveLocalCacheNow(user.uid)
-                reconcileAccountSave(user.uid, user.email, false, null)
+                saveLocalCacheNow(linkedUid)
+                reconcileAccountSave(token, linkedEmail, linkedUid, false, null)
             }
         }
     }
 
     val onUnlinkGoogleAccount: () -> Unit = {
         val prevKey = AccountCacheManager.getActiveAccountKey(context)
+        val prevEmail = AccountCacheManager.getLinkedCloudEmail(context)
         saveLocalCacheNow(prevKey)
         saveLocalCacheNow(AccountCacheManager.LOCAL_ACCOUNT_KEY)
-        cloudSaveManager.signOut(context, scope) {
+        cloudSaveManager.revokeDriveAccess(context, prevEmail) {
             AccountCacheManager.setActiveAccountMeta(
                 context = context,
                 accountKey = AccountCacheManager.LOCAL_ACCOUNT_KEY,
@@ -610,8 +740,55 @@ private fun OfflineGameShell(
                 statusMessage = "Unlinked. Using device cache only.",
                 isError = false,
             )
-            scope.launch { snackbarHostState.showSnackbar("Unlinked Google account.") }
+            scope.launch { snackbarHostState.showSnackbar("Unlinked Google Drive account.") }
         }
+    }
+
+    if (showDrivePermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showDrivePermissionDialog = false },
+            containerColor = ObsidianSurface,
+            titleContentColor = BrassGoldBright,
+            title = { Text("Link Google Drive Save") },
+            text = {
+                Text(
+                    "Rogue Checkers will ask Google for permission to:\n\n" +
+                        "• View your Google email address to identify your save account.\n" +
+                        "• Store a private save file (rogue_checkers_save.json) in your own Google Drive app folder.\n\n" +
+                        "The app cannot view or edit any other files in your Drive, and you can unlink at any time.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDrivePermissionDialog = false
+                        val prevKey = AccountCacheManager.getActiveAccountKey(context)
+                        pendingAuthIsSwitching = prevKey != AccountCacheManager.LOCAL_ACCOUNT_KEY
+                        pendingAuthPrevKey = prevKey
+                        runCatching {
+                            accountPickerLauncher.launch(cloudSaveManager.buildAccountPickerIntent(null))
+                        }.onFailure {
+                            startDriveAuthorization(null, pendingAuthIsSwitching, prevKey)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrassGold,
+                        contentColor = ObsidianNight,
+                    ),
+                    modifier = Modifier.testTag("drive_permission_confirm_button"),
+                ) {
+                    Text("Allow & Link")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDrivePermissionDialog = false },
+                    modifier = Modifier.testTag("drive_permission_cancel_button"),
+                ) {
+                    Text("Not Now", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+        )
     }
 
     var isUpdatingAvatar by remember { mutableStateOf(false) }
