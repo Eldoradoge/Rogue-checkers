@@ -10,12 +10,14 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.BuildConfig
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -81,8 +83,7 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val auth = FirebaseAuth.getInstance()
-    val currentUser = auth.currentUser
+    val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
 
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
@@ -118,6 +119,10 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
  */
 class CloudSaveManager(private val appContext: Context) {
 
+    val isCloudConfigured: Boolean
+        get() = BuildConfig.GOOGLE_SERVICES_ENABLED &&
+            runCatching { FirebaseApp.getApps(appContext).isNotEmpty() }.getOrDefault(false)
+
     private val auth: FirebaseAuth get() = Firebase.auth
 
     private val db: FirebaseFirestore by lazy {
@@ -126,9 +131,23 @@ class CloudSaveManager(private val appContext: Context) {
         )
     }
 
-    val currentUser: FirebaseUser? get() = auth.currentUser
+    val currentUser: FirebaseUser?
+        get() = if (isCloudConfigured) runCatching { auth.currentUser }.getOrNull() else null
+
+    private fun resolveWebClientId(context: Context): String? {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName,
+        )
+        if (resId == 0) return null
+        return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
 
     private fun requireUserId(): String {
+        if (!isCloudConfigured) {
+            throw IllegalStateException("Cloud save is not configured in this build.")
+        }
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Please link a Google account before accessing cloud saves.")
     }
@@ -146,7 +165,11 @@ class CloudSaveManager(private val appContext: Context) {
         onSignedIn: (FirebaseUser) -> Unit,
         onUnavailable: () -> Unit,
     ) {
-        val existing = auth.currentUser
+        if (!isCloudConfigured) {
+            onUnavailable()
+            return
+        }
+        val existing = currentUser
         if (existing != null) {
             onSignedIn(existing)
             return
@@ -155,9 +178,7 @@ class CloudSaveManager(private val appContext: Context) {
             onUnavailable()
             return
         }
-        val clientId = try {
-            context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
+        val clientId = resolveWebClientId(context) ?: run {
             onUnavailable()
             return
         }
@@ -201,13 +222,15 @@ class CloudSaveManager(private val appContext: Context) {
         onCancelled: () -> Unit,
         onError: (String) -> Unit,
     ) {
+        if (!isCloudConfigured) {
+            onError("Google Cloud Save is unavailable in this build (google-services.json not included).")
+            return
+        }
         val activity = context.findActivityForAuth() ?: run {
             onError("Unable to launch Google Sign-In without an Activity context.")
             return
         }
-        val clientId = try {
-            context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
+        val clientId = resolveWebClientId(context) ?: run {
             onError("Google Sign-In configuration missing: default_web_client_id not found.")
             return
         }
@@ -263,7 +286,9 @@ class CloudSaveManager(private val appContext: Context) {
                 } catch (e: Exception) {
                     Log.w("Auth", "Failed to clear credential state: ${e.message}")
                 } finally {
-                    auth.signOut()
+                    if (isCloudConfigured) {
+                        runCatching { auth.signOut() }
+                    }
                     onComplete()
                 }
             }

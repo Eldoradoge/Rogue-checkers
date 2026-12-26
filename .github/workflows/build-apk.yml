@@ -114,6 +114,34 @@ jobs:
           echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
           echo "Debug keystore verified (SHA-256: $CERT_SHA256)."
 
+      - name: Restore Google Services config (if secret configured)
+        id: firebase
+        env:
+          GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${GOOGLE_SERVICES_B64:-}" ]; then
+            echo "Restoring app/google-services.json from GitHub Actions Secret 'GOOGLE_SERVICES_JSON_BASE64'..."
+            printf '%s' "$GOOGLE_SERVICES_B64" | tr -d '\r\n ' | base64 -d > app/google-services.json
+          elif [ -n "${GOOGLE_SERVICES_RAW:-}" ]; then
+            echo "Restoring app/google-services.json from GitHub Actions Secret 'GOOGLE_SERVICES_JSON'..."
+            printf '%s' "$GOOGLE_SERVICES_RAW" > app/google-services.json
+          fi
+
+          if [ -s app/google-services.json ]; then
+            if ! jq -e '.project_info.project_id and (.client | length > 0)' app/google-services.json >/dev/null 2>&1; then
+              echo "::error::app/google-services.json is not valid Firebase configuration JSON."
+              exit 1
+            fi
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Google Services config verified — Firebase & Google Cloud Save enabled."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::app/google-services.json not found. Building offline APK without Google Cloud Save. Add repository secret GOOGLE_SERVICES_JSON_BASE64 (or GOOGLE_SERVICES_JSON) to enable Firebase in CI builds."
+          fi
+
       - name: Compute auto-incremented version & assemble shrunk APK
         id: build
         env:
@@ -251,16 +279,23 @@ jobs:
           SHA256: ${{ steps.build.outputs.sha256 }}
           CERT_SHA256: ${{ steps.verify.outputs.apk_cert_sha256 }}
           SHORT_SHA: ${{ steps.build.outputs.short_sha }}
+          FIREBASE_ENABLED: ${{ steps.firebase.outputs.enabled }}
           TAG: latest-test
         shell: bash
         run: |
           set -euo pipefail
 
+          if [ "$FIREBASE_ENABLED" = "true" ]; then
+            EDITION_LABEL="Offline-First + Google Cloud Save"
+          else
+            EDITION_LABEL="Standalone Offline (add GOOGLE_SERVICES_JSON_BASE64 secret to enable Cloud Save)"
+          fi
+
           TITLE="Rogue Checkers v${VERSION_NAME} — Latest Test APK"
           NOTES="$(cat <<EOF
           Download **rogue-checkers-test.apk** on an Android device to install or update in place (allow **Install unknown apps** when prompted).
 
-          - **Edition:** Standalone Offline (no Google Sign-In or Firebase required)
+          - **Edition:** ${EDITION_LABEL}
           - **Version:** \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`)
           - **Commit:** \`${SHORT_SHA}\`
           - **Size:** \`${SIZE_MB} MB\` (\`${SIZE_BYTES}\` bytes)
@@ -337,7 +372,7 @@ jobs:
             echo "| Field | Value |"
             echo "| :--- | :--- |"
             echo "| **Status** | Published, Verified & Ready for In-Place Update |"
-            echo "| **Edition** | Standalone Offline (No Google / Firebase required) |"
+            echo "| **Edition** | ${EDITION_LABEL} |"
             echo "| **Version** | \`v${VERSION_NAME}\` (build \`${VERSION_CODE}\`) |"
             echo "| **Commit** | \`${SHORT_SHA}\` |"
             echo "| **APK Size** | \`${SIZE_MB} MB\` (\`${ASSET_SIZE}\` bytes) |"

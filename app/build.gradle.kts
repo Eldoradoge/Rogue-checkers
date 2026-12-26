@@ -3,7 +3,7 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
-  alias(libs.plugins.google.services)
+  alias(libs.plugins.google.services) apply false
 }
 
 android {
@@ -16,6 +16,12 @@ android {
     targetSdk = 37
     versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 12
     versionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "12.0"
+
+    val hasGoogleServices =
+      file("google-services.json").exists() ||
+      file("src/debug/google-services.json").exists() ||
+      file("src/release/google-services.json").exists()
+    buildConfigField("boolean", "GOOGLE_SERVICES_ENABLED", hasGoogleServices.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -85,7 +91,15 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-// Offline standalone edition: Google Services / Firebase / Play Games disabled.
+// Apply Google Services only when google-services.json is present (e.g. AI Studio, local dev,
+// or GitHub Actions with GOOGLE_SERVICES_JSON_BASE64 / GOOGLE_SERVICES_JSON secret).
+if (
+  file("google-services.json").exists() ||
+  file("src/debug/google-services.json").exists() ||
+  file("src/release/google-services.json").exists()
+) {
+  apply(plugin = libs.plugins.google.services.get().pluginId)
+}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
