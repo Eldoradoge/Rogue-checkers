@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 
 object EulaPreferences {
-    const val CURRENT_EULA_VERSION = 2
-    const val EFFECTIVE_DATE = "December 23, 2026"
+    const val CURRENT_EULA_VERSION = 3
+    const val EFFECTIVE_DATE = "December 26, 2026"
 
     private const val PREFS_NAME = "rogue_checkers_prefs"
     private const val KEY_ACCEPTED_VERSION = "eula_accepted_version"

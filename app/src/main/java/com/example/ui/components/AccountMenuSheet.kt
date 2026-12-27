@@ -723,7 +723,7 @@ fun AccountMenuSheet(
                 SettingActionRow(
                     icon = Icons.Filled.Gavel,
                     title = "EULA & Data Policy",
-                    subtitle = "Offline storage & legal notices",
+                    subtitle = "Local cache, Drive sync & legal notices",
                     tint = MaterialTheme.colorScheme.onSurface,
                     onClick = onOpenEula,
                     testTag = "account_eula_button",
@@ -741,7 +741,7 @@ fun AccountMenuSheet(
             }
 
             Text(
-                text = "Rogue Checkers v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Standalone Offline",
+                text = "Rogue Checkers v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Offline-First + Google Drive",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.CenterHorizontally),

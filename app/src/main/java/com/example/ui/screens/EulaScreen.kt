@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Gavel
@@ -194,7 +195,7 @@ fun EulaScreen(
             ) {
                 if (isGateMode) {
                     Text(
-                        text = "Before entering Rogue Checkers, please review and accept this End User License Agreement (EULA) and Data Disclosure. This edition runs 100% offline on your device with no accounts, servers, or internet access.",
+                        text = "Before entering Rogue Checkers, please review and accept this End User License Agreement (EULA) and Data Disclosure. You can play fully offline, or optionally link your Google account with your permission to sync saves in your own private Google Drive app folder.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -205,7 +206,7 @@ fun EulaScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PolicyBadge("100% OFFLINE", EmeraldRelic, Modifier.weight(1f))
+                    PolicyBadge("OFFLINE-FIRST", EmeraldRelic, Modifier.weight(1f))
                     PolicyBadge("NO ADS", EmeraldRelic, Modifier.weight(1f))
                     PolicyBadge("NO TRACKING", SapphireShield, Modifier.weight(1f))
                 }
@@ -213,22 +214,34 @@ fun EulaScreen(
                 EulaSectionCard(
                     icon = Icons.Filled.PhoneAndroid,
                     accent = EmeraldRelic,
-                    title = "1. Data Stored Only on Your Device",
+                    title = "1. Data Stored on Your Device",
                     items = listOf(
-                        "Zero Cloud Storage: Rogue Checkers does not use Google Sign-In, Firebase, Google Play Games Services, or any external servers. All progress stays strictly inside this app's private local storage.",
+                        "Automatic Per-Account Cache (cacheDir & filesDir/rogue_checkers_accounts): Automatically writes an account snapshot when closing or backgrounding the app and restores it on launch so progress and settings persist reliably.",
                         "Player Profile & Records (rogue_checkers_offline_v1): Stores your editable local display title, Sovereign coins, best Crypt Run score and floor, win/trial totals, unlocked and equipped board and piece skins, recent match history (up to 20 matches), and per-mode personal best scores.",
-                        "Saved Games in Progress (rogue_checkers_saves_v1): Stores one local save slot per game mode (board layout, piece abilities, turn, forced jump piece, last move highlight, scores, floor, captures, coins earned in the run, active modifiers, Altar of Relics draft options, rerolls, win streak, revives, undo stack, and save timestamp) so you can resume after closing the app.",
-                        "Achievements & Computer Progress (rogue_checkers_achievements_v1): Stores your earned trophy IDs and defeated computer difficulty tiers locally so secret animated skins, combo meters, and discs unlock offline.",
-                        "Cosmetic & Music Stores (rogue_checkers_combo_skins_v1 & rogue_checkers_music_tracks_v1): Stores unlocked and equipped combo meter skins and 16-bit gothic lo-fi music discs.",
-                        "Audio & Agreement Prefs (rogue_checkers_audio_prefs & rogue_checkers_prefs): Stores your background music on/off toggle, accepted EULA version, and acceptance timestamp.",
-                        "Audio Cache (cacheDir/sfx_v2): Stores procedurally generated WAV sound effects for your equipped board and piece themes, automatically pruned to the 4 most recent theme folders.",
+                        "Saved Games in Progress (rogue_checkers_saves_v1): Stores one local save slot per game mode (board layout, piece abilities, turn, forced jump piece, last move highlight, scores, floor, captures, coins earned, active modifiers, Altar of Relics draft options, rerolls, win streak, revives, undo stack, and save timestamp).",
+                        "Achievements, Skins & Audio Stores (rogue_checkers_achievements_v1, rogue_checkers_combo_skins_v1, rogue_checkers_music_tracks_v1, rogue_checkers_rival_voices_v1): Stores earned trophies, defeated computer tiers, unlocked/equipped combo meter skins, music discs, and rival voice selections.",
+                        "Settings & Agreement Prefs (rogue_checkers_audio_prefs & rogue_checkers_prefs): Stores music, sound, haptics, graphics quality, selected AI difficulty, active account metadata, save timestamps, accepted EULA version, and acceptance timestamp.",
+                        "Optional Profile Picture (account_avatar.jpg) & Audio Cache (cacheDir/sfx_v2): Stores any custom avatar image you choose via Android's Photo Picker (cropped locally to internal storage) and procedurally generated theme WAV sound effects.",
+                    ),
+                )
+
+                EulaSectionCard(
+                    icon = Icons.Filled.CloudSync,
+                    accent = SapphireShield,
+                    title = "2. Optional Google Account & Drive Cloud Save",
+                    items = listOf(
+                        "Strictly Opt-In: Linking a Google account is optional. You never need Google Play Games Services or an account to play Rogue Checkers.",
+                        "Permissions Requested Only When Linking: With your explicit confirmation, Rogue Checkers requests Google email access (userinfo.email) to identify your save account and private app-folder access (drive.appdata) in your own Google Drive.",
+                        "Private Per-User Save File: Progress (and optionally your profile picture) is stored as rogue_checkers_save.json inside your own private Google Drive appDataFolder. Rogue Checkers cannot view, modify, or delete any other files in your Drive, and no developer server stores your saves.",
+                        "Newest-Save-Wins Sync & Account Switching: When linked, launching or syncing compares your local cache and Drive save timestamps and loads whichever is newest. Switching accounts loads that account's save file if one exists.",
+                        "Token Security: OAuth access tokens are held strictly in memory while the app is open and are never written to disk. Unlinking revokes the app's Google Drive access while preserving your local cache.",
                     ),
                 )
 
                 EulaSectionCard(
                     icon = Icons.Filled.Computer,
                     accent = BrassGoldBright,
-                    title = "2. Built-In Computer Opponent",
+                    title = "3. Built-In Computer Opponent",
                     items = listOf(
                         "All single-player matches (Crypt Run and Trial vs Computer across Novice, Knight, and Inquisitor tiers) are played against a deterministic, on-device minimax game engine.",
                         "No cloud AI, generative models, or internet connection are used to choose moves or power gameplay.",
@@ -238,31 +251,33 @@ fun EulaScreen(
                 EulaSectionCard(
                     icon = Icons.Filled.Lock,
                     accent = SapphireShield,
-                    title = "3. Permissions & Privacy",
+                    title = "4. Permissions & Privacy",
                     items = listOf(
-                        "No Special Permissions: Rogue Checkers does not request INTERNET, location, camera, microphone, contacts, SMS, call logs, phone state, photos/media, external storage, or advertising ID.",
-                        "No Advertising or Analytics: This app contains zero ads, zero ad SDKs, zero analytics trackers, and never transmits or sells personal data.",
+                        "INTERNET Permission: Used solely to communicate with Google's official OAuth and Drive APIs if you choose to link and sync a Google Drive account.",
+                        "Zero-Permission Photo Picker: Optional account avatar uploads use Android's built-in Photo Picker; no broad storage or media permissions are requested.",
+                        "No Advertising, Analytics, or Data Sales: Rogue Checkers contains zero ads, zero ad SDKs, zero analytics trackers, and never transmits or sells personal data to third parties.",
                     ),
                 )
 
                 EulaSectionCard(
                     icon = Icons.Filled.Gavel,
                     accent = BrassGold,
-                    title = "4. License & Virtual Items",
+                    title = "5. License & Virtual Items",
                     items = listOf(
                         "License Grant: You are granted a limited, non-exclusive, non-transferable, revocable license to use Rogue Checkers for personal, non-commercial entertainment.",
                         "Virtual Items: Sovereigns (in-game coins), board skins, piece skins, combo meter skins, music discs, trophies, and roguelike modifiers have zero real-world monetary value and cannot be redeemed for cash.",
-                        "Display Title: Keep your local title appropriate if sharing screenshots.",
+                        "Display Title & Avatar: Keep your chosen title and picture appropriate if sharing screenshots.",
                     ),
                 )
 
                 EulaSectionCard(
                     icon = Icons.Filled.DeleteOutline,
                     accent = BloodRose,
-                    title = "5. Data Retention & Reset",
+                    title = "6. Data Retention, Reset & Revocation",
                     items = listOf(
                         "In-App Reset: Use Account → Reset Local Progress to permanently clear your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device.",
-                        "Device Storage: You may also clear all app data or uninstall the app at any time via Android Settings to erase every local file, including the EULA acceptance record and audio cache.",
+                        "Revoke Google Drive Access: Tap Account → Unlink Google Account inside the app to revoke Drive permissions immediately, or remove Rogue Checkers anytime from your Google Account security settings (and delete hidden app data in Google Drive settings if desired).",
+                        "Device Storage: Clear app data or uninstall the app via Android Settings at any time to erase every local file, cache snapshot, avatar, and EULA acceptance record.",
                         "Eligibility: Intended for general audiences (PG-13 / 13+ or with parental/guardian consent where required by local law).",
                     ),
                 )
@@ -270,7 +285,7 @@ fun EulaScreen(
                 EulaSectionCard(
                     icon = Icons.Filled.Shield,
                     accent = SapphireShield,
-                    title = "6. Warranty Disclaimer & Updates",
+                    title = "7. Warranty Disclaimer & Updates",
                     items = listOf(
                         "Rogue Checkers is provided \"as is\" without warranties of any kind to the maximum extent permitted by applicable law.",
                         "To the extent permitted by law, the developer is not liable for indirect or incidental damages, including loss of local scores, coins, or saved games.",
