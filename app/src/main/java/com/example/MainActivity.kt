@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -285,9 +286,9 @@ private fun OfflineGameShell(
         ts
     }
 
-    var showDrivePermissionDialog by remember { mutableStateOf(false) }
-    var pendingAuthIsSwitching by remember { mutableStateOf(false) }
-    var pendingAuthPrevKey by remember { mutableStateOf<String?>(null) }
+    var showDrivePermissionDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingAuthIsSwitching by rememberSaveable { mutableStateOf(false) }
+    var pendingAuthPrevKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val reconcileAccountSave: suspend (String, String?, String, Boolean, String?) -> Unit =
         reconcile@{ accessToken, fallbackEmail, accountKey, isSwitchingAccount, previousKey ->
@@ -463,20 +464,12 @@ private fun OfflineGameShell(
             }
         }
 
-    var pendingPickedEmail by remember { mutableStateOf<String?>(null) }
+    var pendingPickedEmail by rememberSaveable { mutableStateOf<String?>(null) }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) {
-            cloudSaveState = cloudSaveState.copy(
-                isSyncing = false,
-                statusMessage = "Google Drive permission cancelled.",
-                isError = false,
-            )
-            return@rememberLauncherForActivityResult
-        }
-        cloudSaveManager.extractAuthorizationResult(context, result.data)
+        cloudSaveManager.extractAuthorizationResult(context, result.data, result.resultCode)
             .onSuccess { token ->
                 val email = pendingPickedEmail
                 cloudSaveManager.cacheAuthorizedSession(token, email)
@@ -488,8 +481,18 @@ private fun OfflineGameShell(
                 }
             }
             .onFailure { err ->
-                val msg = err.message ?: "Google Drive authorization failed."
-                cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = true)
+                val raw = err.message ?: "Google Drive authorization failed."
+                val isCancel = raw == "USER_CANCELLED"
+                val msg = if (isCancel) {
+                    "Google Drive permission cancelled (result ${result.resultCode})."
+                } else {
+                    raw
+                }
+                cloudSaveState = cloudSaveState.copy(
+                    isSyncing = false,
+                    statusMessage = msg,
+                    isError = !isCancel,
+                )
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
     }
@@ -524,8 +527,10 @@ private fun OfflineGameShell(
                     }
                 }
                 is DriveAuthStepResult.Failed -> {
-                    cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = authStep.message, isError = true)
-                    scope.launch { snackbarHostState.showSnackbar(authStep.message) }
+                    val isCancel = authStep.message == "USER_CANCELLED"
+                    val msg = if (isCancel) "Google Drive permission cancelled." else authStep.message
+                    cloudSaveState = cloudSaveState.copy(isSyncing = false, statusMessage = msg, isError = !isCancel)
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
                 }
             }
         }
@@ -763,13 +768,9 @@ private fun OfflineGameShell(
                     onClick = {
                         showDrivePermissionDialog = false
                         val prevKey = AccountCacheManager.getActiveAccountKey(context)
-                        pendingAuthIsSwitching = prevKey != AccountCacheManager.LOCAL_ACCOUNT_KEY
-                        pendingAuthPrevKey = prevKey
-                        runCatching {
-                            accountPickerLauncher.launch(cloudSaveManager.buildAccountPickerIntent(null))
-                        }.onFailure {
-                            startDriveAuthorization(null, pendingAuthIsSwitching, prevKey)
-                        }
+                        val isSwitch = prevKey != AccountCacheManager.LOCAL_ACCOUNT_KEY
+                        // Launch Google's native account + permission sheet directly (single prompt, avoids AccountManager cancellation issues)
+                        startDriveAuthorization(null, isSwitch, prevKey)
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrassGold,

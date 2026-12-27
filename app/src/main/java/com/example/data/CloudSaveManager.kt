@@ -13,6 +13,8 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.auth.api.identity.RevokeAccessRequest
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -172,23 +174,60 @@ class CloudSaveManager(private val appContext: Context) {
                 }
             }
             .addOnFailureListener { err ->
-                Log.w(TAG, "Google Drive authorization failed: ${err.message}", err)
-                onResult(
-                    DriveAuthStepResult.Failed(
-                        err.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: "Google authorization failed. Please check Play Services and try again.",
-                    ),
-                )
+                val message = describeAuthException(err)
+                Log.w(TAG, "Google Drive authorization failed: $message", err)
+                onResult(DriveAuthStepResult.Failed(message))
             }
     }
 
-    fun extractAuthorizationResult(context: Context, data: Intent?): Result<String> = runCatching {
-        val client = context.findActivityForAuth()?.let { Identity.getAuthorizationClient(it) } ?: authClient
-        val authResult: AuthorizationResult = client.getAuthorizationResultFromIntent(data)
-        val token = authResult.accessToken
-        check(!token.isNullOrBlank()) { "Google authorization did not grant an access token." }
-        cachedAccessToken = token
-        token
+    fun extractAuthorizationResult(
+        context: Context,
+        data: Intent?,
+        resultCode: Int = Activity.RESULT_OK,
+    ): Result<String> {
+        if (data == null && resultCode != Activity.RESULT_OK) {
+            return Result.failure(IllegalStateException("USER_CANCELLED"))
+        }
+        return runCatching {
+            val client = context.findActivityForAuth()?.let { Identity.getAuthorizationClient(it) } ?: authClient
+            val authResult: AuthorizationResult = client.getAuthorizationResultFromIntent(data)
+            val token = authResult.accessToken
+            check(!token.isNullOrBlank()) { "Google authorization did not grant an access token." }
+            cachedAccessToken = token
+            token
+        }.recoverCatching { err ->
+            Log.w(TAG, "extractAuthorizationResult failed (resultCode=$resultCode, hasData=${data != null}): ${err.message}", err)
+            if (err is ApiException) {
+                throw IllegalStateException(describeAuthException(err), err)
+            }
+            if (resultCode != Activity.RESULT_OK) {
+                throw IllegalStateException("USER_CANCELLED", err)
+            }
+            throw err
+        }
+    }
+
+    private fun describeAuthException(err: Throwable): String {
+        if (err is ApiException) {
+            return when (err.statusCode) {
+                CommonStatusCodes.DEVELOPER_ERROR ->
+                    "Google OAuth setup mismatch (code 10). Verify package com.aistudio.roguecheckers.kxrqvn, SHA-1, and enabled Drive API in Google Cloud Console."
+                CommonStatusCodes.NETWORK_ERROR ->
+                    "Network error while contacting Google. Check your connection and try again."
+                CommonStatusCodes.CANCELED, 12501 ->
+                    "USER_CANCELLED"
+                12500 ->
+                    "Google sign-in failed (code 12500). If the OAuth consent screen is in Testing mode, add your email as a Test User or publish it to Production."
+                12502 ->
+                    "Google authorization is already in progress. Please wait a moment and try again."
+                CommonStatusCodes.SIGN_IN_REQUIRED ->
+                    "Please select a Google account to link Drive saves."
+                else ->
+                    "Google Drive auth failed (code ${err.statusCode}): ${err.localizedMessage ?: "unexpected error"}"
+            }
+        }
+        return err.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: "Google authorization failed. Please check Google Play Services and try again."
     }
 
     fun clearCachedServerToken(onComplete: () -> Unit = {}) {

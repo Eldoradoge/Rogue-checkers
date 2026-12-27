@@ -213,7 +213,7 @@ jobs:
             echo "Pinned ANDROID_SIGNING_SHA256 verified."
           fi
 
-          BADGING="$("$BT_DIR/aapt2" dump badging "$APK" | head -n 5)"
+          BADGING="$("$BT_DIR/aapt2" dump badging "$APK" | sed -n '1,5p')"
           printf '%s\n' "$BADGING"
           printf '%s\n' "$BADGING" | grep -q "name='${EXPECTED_PKG}'" || {
             echo "::error::Package ID mismatch; expected $EXPECTED_PKG."
