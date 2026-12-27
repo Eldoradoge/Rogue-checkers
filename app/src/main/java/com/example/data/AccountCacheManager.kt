@@ -60,6 +60,7 @@ object AccountCacheManager {
         "rogue_checkers_music_tracks_v1",
         "rogue_checkers_audio_prefs",
         "rogue_checkers_rival_voices_v1",
+        "rogue_checkers_rival_skins_v1",
     )
 
     private val PRESERVED_META_KEYS = setOf(

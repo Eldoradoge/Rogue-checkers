@@ -36,51 +36,155 @@ data class InstalledVoiceOption(
     val qualityLabel: String,
 )
 
+enum class RivalMood(val label: String) {
+    TEASING("Teasing"),
+    JEALOUS("Jealous"),
+    BLUSHING("Blushing"),
+    SMUG("Smug"),
+    DRAMATIC("Dramatic"),
+}
+
+enum class RivalUiTrigger {
+    ACTIVATE_YANDERE,
+    HOME_GREET,
+    PLAY_MODE_PICK,
+    SKINS_BROWSE,
+    RIVAL_EQUIP_PLAYER,
+    RIVAL_EQUIP_OPPONENT,
+    MENU_PEEK,
+    POKE_PLAYER,
+    POKE_OPPONENT,
+}
+
+data class RivalUiReactionEvent(
+    val speaker: RivalSpeaker,
+    val line: String,
+    val mood: RivalMood,
+    val trigger: RivalUiTrigger,
+    val id: Long = System.nanoTime(),
+)
+
+data class RivalCutInEvent(
+    val speaker: RivalSpeaker,
+    val text: String,
+    val badge: String,
+    val mood: RivalMood,
+    val id: Long = System.nanoTime(),
+)
+
 /**
- * Curated PG-13 anime-comedy rivalry banter where the player's pieces and
- * opponent's pieces playfully fight over the player's attention.
+ * Curated M18+ fantasy anime rivalry banter where the player's armored knight
+ * and opponent's armored knight playfully flirt, tease, and fight over the player's attention.
  * Written with lively punctuation and short beats for natural TTS intonation.
  */
 object RivalVoiceBank {
 
-    val unlockPlayerLine = "Oh! You found us! ... You're mine now!"
-    val unlockOpponentLine = "Wait a second! Excuse me, they belong with me!"
+    val unlockPlayerLine = "Oh! You finally came for me! ... Don't you dare look away now!"
+    val unlockOpponentLine = "Hold on! Excuse me, Commander... their eyes belong on me!"
 
     private val playerCaptureLines = listOf(
-        "Hey! Take that!",
-        "Mine! Back off!",
-        "Hands off... my player!",
-        "Stay away from them!",
-        "Gotcha! My turn now!",
-        "Nuh-uh, I'm not sharing!",
+        "Hey! Eyes on my sword—and me!",
+        "Mine! Back off from my Commander!",
+        "Hands off... they're watching me!",
+        "Stay back—I'm winning their favor tonight!",
+        "Gotcha! Did you see that move for me?",
+        "Nuh-uh, I'm not sharing this victory!",
     )
 
     private val playerComboLines = listOf(
-        "Look at me! Only me!",
-        "Take that... and that!",
-        "Nobody else gets a turn!",
-        "Stop trying to steal them!",
+        "Look at me! Only me, Commander!",
+        "Take that... and that! Still watching?",
+        "Nobody else gets to impress you!",
+        "Stop trying to steal their heart!",
     )
 
     private val playerHighComboLines = listOf(
-        "All mine! Every single move!",
-        "See how hard I'm fighting for you?",
-        "Just you and me... nobody else!",
+        "All mine! Every single move—just for you!",
+        "My armor's glowing just to make you blush!",
+        "Just you and me tonight... nobody else!",
     )
 
     private val opponentCaptureLines = listOf(
-        "Hmph! Nice try... mine now!",
-        "Back off! They're with me!",
-        "Oh please, you can't have them!",
-        "Too slow! Gotcha!",
+        "Hmph! Cute try... mine now, darling!",
+        "Back off! They're clearly rooting for me!",
+        "Oh please, you can't resist looking my way!",
+        "Too slow! I stole a piece—and your focus!",
         "Stop hogging their attention!",
-        "Oops... I took that one!",
+        "Oops... did that make your heart race?",
     )
 
     private val opponentRetortLines = listOf(
-        "Hey! That wasn't fair!",
-        "Don't celebrate yet!",
-        "They were totally looking at me!",
+        "Hey! That wasn't fair—stop flattering them!",
+        "Don't celebrate yet! Watch me next!",
+        "They were totally admiring my cape just now!",
+    )
+
+    private val yandereActivatePlayerLines = listOf(
+        "Oh... you switched everything just for us? My heart's racing!",
+        "Finally! Now every screen in this kingdom belongs to me!",
+    )
+
+    private val yandereActivateOpponentLines = listOf(
+        "Mmm, velvet rose? Good taste... you're definitely here for me.",
+        "Oh, turning on Yandere Mode? Careful—I don't let go easily!",
+    )
+
+    private val homeGreetPlayerLines = listOf(
+        "Welcome back! Admit it—you came straight to see me!",
+        "I waited right here in full armor... compliment me already!",
+        "Picking your next battle? Take me with you, Commander!",
+    )
+
+    private val homeGreetOpponentLines = listOf(
+        "Staring at the title screen? You were looking for me, weren't you?",
+        "Don't keep me waiting on the board tonight, darling!",
+        "One match... or ten? I'm fine keeping you all to myself.",
+    )
+
+    private val playModePlayerLines = listOf(
+        "Ooo, starting a match? Watch me shine for you!",
+        "I'll guard every square... just promise you'll watch me!",
+    )
+
+    private val playModeOpponentLines = listOf(
+        "Stepping onto my board again? How bold of you!",
+        "Don't blame me if I play a little recklessly to impress you.",
+    )
+
+    private val skinsBrowsePlayerLines = listOf(
+        "Shopping for outfits? You already love how this armor fits me!",
+        "Picking something flashy? Just don't replace me too fast!",
+    )
+
+    private val skinsBrowseOpponentLines = listOf(
+        "Ooh, browsing skins? Look closely at my side first!",
+        "If you unlock another knight, I'm going to be jealous...",
+    )
+
+    private val menuPeekPlayerLines = listOf(
+        "Hey! Why are you peeking at menus instead of me?",
+        "Checking stats? My favorite number is how often you tap me!",
+        "Adjusting settings? Just don't mute my voice, okay?",
+    )
+
+    private val menuPeekOpponentLines = listOf(
+        "Opening settings? Hoping to turn me down? Nice try!",
+        "Reading achievements? The best prize is already right here!",
+        "Looking away from the board already? Come back here!",
+    )
+
+    private val pokePlayerLines = listOf(
+        "H-hey! Right on my breastplate?! ...Do it again!",
+        "Eep! Careful where you poke, Commander... I'm blushing!",
+        "Keep tapping like that and I won't let you leave the screen!",
+        "You really like getting my attention, don't you?",
+    )
+
+    private val pokeOpponentLines = listOf(
+        "Oh my—tapping me directly? Bold move, sweetheart!",
+        "Hmph! Quit poking my armor unless you mean it!",
+        "Careful... keep poking and I'll claim you as my prize!",
+        "Mmm, blushing? Good. Now watch my next move.",
     )
 
     fun playerCaptureLine(combo: Int): String = when {
@@ -93,17 +197,69 @@ object RivalVoiceBank {
 
     fun opponentRetort(): String = opponentRetortLines.random(Random)
 
-    fun playerCrownLine(): String = "Crown me! ... They picked me!"
+    fun playerCrownLine(): String = "Crown me! ... Now bow to your favorite knight!"
 
-    fun opponentCrownLine(): String = "Watch out... I'm winning them over!"
+    fun opponentCrownLine(): String = "Oh, a crown? Now you really can't take your eyes off me!"
 
-    fun winLine(): String = "Yay, we win! ... They chose me!"
+    fun winLine(): String = "We won! Come closer—I earned my reward!"
 
-    fun loseLine(): String = "Ha! Told you they liked me better!"
+    fun loseLine(): String = "Ha! Told you they liked my style better!"
 
     fun storePreviewLines(): Pair<RivalVoiceCue, RivalVoiceCue> =
-        RivalVoiceCue(RivalSpeaker.PLAYER, "They're mine! Stop staring!", queueAfterCurrent = false) to
-            RivalVoiceCue(RivalSpeaker.OPPONENT, "In your dreams! ... Take that!", queueAfterCurrent = true)
+        RivalVoiceCue(RivalSpeaker.PLAYER, "Eyes on me! Stop staring at her!", queueAfterCurrent = false) to
+            RivalVoiceCue(RivalSpeaker.OPPONENT, "In your dreams! ... They're totally mine!", queueAfterCurrent = true)
+
+    fun uiReactionFor(trigger: RivalUiTrigger): RivalUiReactionEvent = when (trigger) {
+        RivalUiTrigger.ACTIVATE_YANDERE -> if (Random.nextBoolean()) {
+            RivalUiReactionEvent(RivalSpeaker.PLAYER, yandereActivatePlayerLines.random(Random), RivalMood.BLUSHING, trigger)
+        } else {
+            RivalUiReactionEvent(RivalSpeaker.OPPONENT, yandereActivateOpponentLines.random(Random), RivalMood.TEASING, trigger)
+        }
+        RivalUiTrigger.HOME_GREET -> if (Random.nextBoolean()) {
+            RivalUiReactionEvent(RivalSpeaker.PLAYER, homeGreetPlayerLines.random(Random), RivalMood.BLUSHING, trigger)
+        } else {
+            RivalUiReactionEvent(RivalSpeaker.OPPONENT, homeGreetOpponentLines.random(Random), RivalMood.TEASING, trigger)
+        }
+        RivalUiTrigger.PLAY_MODE_PICK -> if (Random.nextBoolean()) {
+            RivalUiReactionEvent(RivalSpeaker.PLAYER, playModePlayerLines.random(Random), RivalMood.DRAMATIC, trigger)
+        } else {
+            RivalUiReactionEvent(RivalSpeaker.OPPONENT, playModeOpponentLines.random(Random), RivalMood.SMUG, trigger)
+        }
+        RivalUiTrigger.SKINS_BROWSE -> if (Random.nextBoolean()) {
+            RivalUiReactionEvent(RivalSpeaker.PLAYER, skinsBrowsePlayerLines.random(Random), RivalMood.JEALOUS, trigger)
+        } else {
+            RivalUiReactionEvent(RivalSpeaker.OPPONENT, skinsBrowseOpponentLines.random(Random), RivalMood.TEASING, trigger)
+        }
+        RivalUiTrigger.RIVAL_EQUIP_PLAYER -> RivalUiReactionEvent(
+            RivalSpeaker.PLAYER,
+            "You picked me! I knew I was your favorite!",
+            RivalMood.BLUSHING,
+            trigger,
+        )
+        RivalUiTrigger.RIVAL_EQUIP_OPPONENT -> RivalUiReactionEvent(
+            RivalSpeaker.OPPONENT,
+            "Wise choice, Commander... now I have your full attention!",
+            RivalMood.SMUG,
+            trigger,
+        )
+        RivalUiTrigger.MENU_PEEK -> if (Random.nextBoolean()) {
+            RivalUiReactionEvent(RivalSpeaker.PLAYER, menuPeekPlayerLines.random(Random), RivalMood.JEALOUS, trigger)
+        } else {
+            RivalUiReactionEvent(RivalSpeaker.OPPONENT, menuPeekOpponentLines.random(Random), RivalMood.TEASING, trigger)
+        }
+        RivalUiTrigger.POKE_PLAYER -> RivalUiReactionEvent(
+            RivalSpeaker.PLAYER,
+            pokePlayerLines.random(Random),
+            RivalMood.BLUSHING,
+            trigger,
+        )
+        RivalUiTrigger.POKE_OPPONENT -> RivalUiReactionEvent(
+            RivalSpeaker.OPPONENT,
+            pokeOpponentLines.random(Random),
+            RivalMood.TEASING,
+            trigger,
+        )
+    }
 }
 
 /**

@@ -40,11 +40,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,9 +79,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.game.CheckersEngine
+import com.example.game.ConflictSeverity
+import com.example.game.DraftChoiceAnalysis
 import com.example.game.ModifierCategory
+import com.example.game.ModifierSynergies
 import com.example.game.RogueModifier
 import com.example.game.RogueModifierCatalog
+import com.example.game.SynergyResonance
 import com.example.game.UpgradeRarity
 import com.example.ui.GameUiState
 import com.example.ui.components.CoinPill
@@ -113,6 +121,16 @@ fun UpgradeDraftScreen(
     val haptics = LocalHapticFeedback.current
     var inspectedDraftMod by remember { mutableStateOf<RogueModifier?>(null) }
     var inspectedOwnedMod by remember { mutableStateOf<RogueModifier?>(null) }
+    var pendingConflictPick by remember { mutableStateOf<Pair<RogueModifier, DraftChoiceAnalysis>?>(null) }
+
+    val attemptBind: (RogueModifier) -> Unit = { mod ->
+        val analysis = ModifierSynergies.analyzeDraftChoice(state.activeModifiers, mod)
+        if (analysis.hasConflicts) {
+            pendingConflictPick = mod to analysis
+        } else {
+            onSelectUpgrade(mod)
+        }
+    }
 
     val ambientTransition = rememberInfiniteTransition(label = "altarAmbient")
     val ambientPhase by ambientTransition.animateFloat(
@@ -140,7 +158,10 @@ fun UpgradeDraftScreen(
             modifierItem = mod,
             currentStacks = state.activeModifiers[mod.id] ?: 0,
             onDismiss = { inspectedDraftMod = null },
-            onBind = { onSelectUpgrade(mod) },
+            onBind = {
+                inspectedDraftMod = null
+                attemptBind(mod)
+            },
         )
     }
 
@@ -151,6 +172,19 @@ fun UpgradeDraftScreen(
             currentStacks = state.activeModifiers[mod.id] ?: 0,
             onDismiss = { inspectedOwnedMod = null },
             onBind = null,
+        )
+    }
+
+    // Confirmation popup when a draft choice counters, weakens, or duplicates an existing modifier
+    pendingConflictPick?.let { (mod, analysis) ->
+        ModifierConflictDialog(
+            modifierItem = mod,
+            analysis = analysis,
+            onCancel = { pendingConflictPick = null },
+            onConfirm = {
+                pendingConflictPick = null
+                onSelectUpgrade(mod)
+            },
         )
     }
 
@@ -315,6 +349,23 @@ fun UpgradeDraftScreen(
                         )
                     }
                 }
+                val nextDiff = com.example.game.RoguelikeScaling.forFloor(nextFloor)
+                if (nextDiff.isAscended) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
+                        modifier = Modifier.testTag("draft_ascension_badge"),
+                    ) {
+                        Text(
+                            text = "${nextDiff.shortBadge} +${nextDiff.rewardBonusPct}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
             }
 
             // Clear gesture hint pill
@@ -355,11 +406,16 @@ fun UpgradeDraftScreen(
                     )
                 }
 
+                val analysis = remember(state.activeModifiers, mod.id) {
+                    ModifierSynergies.analyzeDraftChoice(state.activeModifiers, mod)
+                }
+
                 RelicDraftCard(
                     mod = mod,
                     currentStacks = state.activeModifiers[mod.id] ?: 0,
+                    analysis = analysis,
                     glowPulse = glowPulse,
-                    onBind = { onSelectUpgrade(mod) },
+                    onBind = { attemptBind(mod) },
                     onInspect = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         inspectedDraftMod = mod
@@ -490,6 +546,44 @@ fun UpgradeDraftScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        val activeSynergies = remember(state.activeModifiers) { state.activeSynergies() }
+                        if (activeSynergies.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .testTag("draft_active_synergies_row"),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                activeSynergies.forEach { syn ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = BrassGold.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, BrassGoldBright.copy(alpha = 0.72f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = BrassGoldBright,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                            Text(
+                                                text = syn.title.uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = BrassGoldBright,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -527,6 +621,7 @@ fun UpgradeDraftScreen(
 private fun RelicDraftCard(
     mod: RogueModifier,
     currentStacks: Int,
+    analysis: DraftChoiceAnalysis,
     glowPulse: Float,
     onBind: () -> Unit,
     onInspect: () -> Unit,
@@ -753,9 +848,207 @@ private fun RelicDraftCard(
                         }
                     }
                 }
+                if (analysis.hasNewSynergy || analysis.hasConflicts) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        analysis.newlyUnlockedSynergies.forEach { syn ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = BrassGold.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, BrassGoldBright.copy(alpha = 0.85f)),
+                                modifier = Modifier.testTag("synergy_badge_${mod.id}_${syn.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = "Synergy unlocked",
+                                        tint = BrassGoldBright,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = "SYNERGY: ${syn.shortLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = BrassGoldBright,
+                                    )
+                                }
+                            }
+                        }
+                        if (analysis.hasConflicts) {
+                            val hasCounter = analysis.conflicts.any { it.severity == ConflictSeverity.COUNTER }
+                            val warnColor = if (hasCounter) BloodRose else BrassGoldBright
+                            val warnLabel = if (hasCounter) "CONFLICT" else "CAUTION"
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = warnColor.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, warnColor.copy(alpha = 0.78f)),
+                                modifier = Modifier.testTag("conflict_badge_${mod.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Warning,
+                                        contentDescription = warnLabel,
+                                        tint = warnColor,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = warnLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = warnColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ModifierConflictDialog(
+    modifierItem: RogueModifier,
+    analysis: DraftChoiceAnalysis,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val hasCounter = analysis.conflicts.any { it.severity == ConflictSeverity.COUNTER }
+    val headerAccent = if (hasCounter) BloodRose else BrassGoldBright
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        modifier = Modifier.testTag("modifier_conflict_dialog"),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = "Modifier conflict warning",
+                tint = headerAccent,
+                modifier = Modifier.size(28.dp),
+            )
+        },
+        title = {
+            Text(
+                text = "Confirm Relic Pact",
+                style = MaterialTheme.typography.headlineSmall,
+                color = BrassGoldBright,
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Binding ${modifierItem.title} interacts with your current build:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                analysis.conflicts.forEach { warning ->
+                    val cardAccent = if (warning.severity == ConflictSeverity.COUNTER) BloodRose else BrassGoldBright
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = cardAccent.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = warning.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = cardAccent,
+                            )
+                            Text(
+                                text = warning.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                analysis.newlyUnlockedSynergies.forEach { syn ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BrassGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, BrassGoldBright.copy(alpha = 0.78f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = BrassGoldBright,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "SYNERGY: ${syn.title}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrassGoldBright,
+                                )
+                            }
+                            Text(
+                                text = syn.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Are you sure you want to bind ${modifierItem.title}?",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.testTag("conflict_cancel_button"),
+            ) {
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (hasCounter) BloodRose else BrassGold,
+                    contentColor = Color.Black,
+                ),
+                modifier = Modifier.testTag("conflict_confirm_button"),
+            ) {
+                Text("Bind Anyway", fontWeight = FontWeight.Bold)
+            }
+        },
+    )
 }
 
 fun categoryIcon(category: ModifierCategory): ImageVector = modifierCategoryIcon(category)

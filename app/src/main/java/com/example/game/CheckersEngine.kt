@@ -71,8 +71,10 @@ object CheckersEngine {
             }
         }
 
-        // Apply extra pawns for enemy (Curse pact + Boss modifier roll, row ahead of DARK's frontline)
-        val totalEnemyExtraPawns = (mods.enemyExtraPawn + bossMods.extraPawns).coerceAtMost(6)
+        val floorDiff = RoguelikeScaling.forFloor(floor)
+
+        // Apply extra pawns for enemy (Curse pact + Boss/Ascended modifier roll + post-50 floor scaling)
+        val totalEnemyExtraPawns = (mods.enemyExtraPawn + bossMods.extraPawns + floorDiff.enemyExtraPawns).coerceAtMost(8)
         val enemyExtraRow = 3
         val enemyExtraCoords = (0 until size)
             .filter { isDarkSquare(enemyExtraRow, it) }
@@ -106,12 +108,29 @@ object CheckersEngine {
         val redFrontlineIds = pieces.filter { it.owner == Player.RED }
             .sortedWith(compareBy<CheckerPiece> { it.row }.thenBy { abs(it.col - centerCol) })
             .map { it.id }
-        val redBackrankIds = pieces.filter { it.owner == Player.RED && it.row == size - 1 }
+        // Rear-guard fallback: if back-rank pawns were sacrificed, back-rank buffs transfer seamlessly
+        // to the surviving rear-most pieces instead of disappearing!
+        val redBackrankExact = pieces.filter { it.owner == Player.RED && it.row == size - 1 }
             .sortedBy { abs(it.col - centerCol) }
             .map { it.id }
+        val redBackrankIds = if (redBackrankExact.size >= 3 || mods.playerPawnSacrifice == 0) {
+            redBackrankExact.ifEmpty {
+                pieces.filter { it.owner == Player.RED }
+                    .sortedWith(compareByDescending<CheckerPiece> { it.row }.thenBy { abs(it.col - centerCol) })
+                    .take(4)
+                    .map { it.id }
+            }
+        } else {
+            pieces.filter { it.owner == Player.RED }
+                .sortedWith(compareByDescending<CheckerPiece> { it.row }.thenBy { abs(it.col - centerCol) })
+                .take(4)
+                .map { it.id }
+        }
         val redFrontRowIds = pieces.filter { it.owner == Player.RED && it.row == size - 3 }
             .map { it.id }
             .toSet()
+
+        val activeSynergies = ModifierSynergies.activeResonances(emptyMap(), mods)
 
         val crownedIds = buildSet {
             addAll(redFrontlineIds.take(mods.startKings))
@@ -136,15 +155,26 @@ object CheckersEngine {
                 shieldedCounts[targetId] = (shieldedCounts[targetId] ?: 0) + 1
             }
         }
-        if (mods.kingShields > 0 && crownedIds.isNotEmpty()) {
+        // Bloodforged Bastion Synergy: sacrificed pawns forge +2 wards & +1 Thorn Mail on rear-guard survivors!
+        if (SynergyResonance.BLOODFORGED_BASTION in activeSynergies && redBackrankIds.isNotEmpty()) {
+            for (i in 0 until 2) {
+                val targetId = redBackrankIds[i % redBackrankIds.size]
+                shieldedCounts[targetId] = (shieldedCounts[targetId] ?: 0) + 1
+            }
+        }
+        val bonusKingWard = mods.kingShields + if (SynergyResonance.SOVEREIGNS_DECREE in activeSynergies) 1 else 0
+        if (bonusKingWard > 0 && crownedIds.isNotEmpty()) {
             for (id in crownedIds) {
-                shieldedCounts[id] = (shieldedCounts[id] ?: 0) + mods.kingShields
+                shieldedCounts[id] = (shieldedCounts[id] ?: 0) + bonusKingWard
             }
         }
 
         val thornedIds = buildSet {
             addAll(redFrontlineIds.take(mods.thornTargets))
             addAll(redBackrankIds.take(mods.backRankThorns))
+            if (SynergyResonance.BLOODFORGED_BASTION in activeSynergies && redBackrankIds.isNotEmpty()) {
+                add(redBackrankIds.first())
+            }
         }
 
         // Apply enemy pawn removals (clamping enemy count >= 1)
@@ -172,31 +202,13 @@ object CheckersEngine {
             .map { it.id }
             .toSet()
 
-        val baseEnemyShieldCount = when {
-            floor <= 2 -> 0
-            floor in 3..4 -> 1
-            floor in 5..6 -> 2
-            floor in 7..9 -> 3
-            floor in 10..12 -> 4
-            floor in 13..15 -> 5
-            else -> (5 + (floor - 15) / 3).coerceAtMost(8)
-        }
-        val baseEnemyKingCount = when {
-            floor <= 4 -> 0
-            floor in 5..8 -> 1
-            floor in 9..13 -> 2
-            else -> (2 + (floor - 13) / 4).coerceAtMost(4)
-        }
-        val baseEnemyThornCount = when {
-            floor <= 5 -> 0
-            floor in 6..9 -> 1
-            floor in 10..13 -> 2
-            else -> (2 + (floor - 13) / 3).coerceAtMost(5)
-        }
-        val enemyBackstep = floor >= 9 || mods.enemyBackstepCurse || bossMods.grantBackstep
-        val enemyFlyingKing = floor >= 12 || mods.enemyFlyingCurse || bossMods.grantFlyingKing
-        val enemyLeapFriendly = bossMods.grantLeapFriendly
-        val enemyEmber = floor >= 15 || mods.enemyEmberCurse || bossMods.grantEmberCapture || bossMods.emberForAllPieces
+        val baseEnemyShieldCount = floorDiff.enemyShieldCount
+        val baseEnemyKingCount = floorDiff.enemyKingCount
+        val baseEnemyThornCount = floorDiff.enemyThornCount
+        val enemyBackstep = floorDiff.enemyBackstep || mods.enemyBackstepCurse || bossMods.grantBackstep
+        val enemyFlyingKing = floorDiff.enemyFlyingKing || mods.enemyFlyingCurse || bossMods.grantFlyingKing
+        val enemyLeapFriendly = floorDiff.enemyLeapFriendly || bossMods.grantLeapFriendly
+        val enemyEmber = floorDiff.enemyEmber || mods.enemyEmberCurse || bossMods.grantEmberCapture || bossMods.emberForAllPieces
 
         val finalEnemyShieldCount = (baseEnemyShieldCount + mods.enemyExtraShield + bossMods.extraShields - mods.enemyShieldStrip).coerceAtLeast(0)
         val finalEnemyKingCount = (baseEnemyKingCount + mods.enemyExtraKing + bossMods.startKings - mods.enemyKingDemote).coerceAtLeast(0)
@@ -233,7 +245,20 @@ object CheckersEngine {
             addAll(darkFrontlineIds.take(finalEnemyThornCount))
             addAll(darkBackrankIds.take(bossMods.backRankThorns))
         }
-        val enemyFrozenIds = darkFrontlineIds.take(mods.freezeOnStart).toSet()
+        // Shadow Ambush prioritizes enemy Kings first and freezes for 2 turns!
+        val enemyFreezeTargets = if (mods.freezeKingFirst) {
+            (darkFrontlineIds.filter { it in enemyKingIds } + darkFrontlineIds.filterNot { it in enemyKingIds })
+                .take(mods.freezeOnStart)
+        } else {
+            darkFrontlineIds.take(mods.freezeOnStart)
+        }
+        val enemyFrozenIds = enemyFreezeTargets.toSet()
+        val enemyFreezeDuration = if (mods.freezeKingFirst) 2 else 1
+
+        // Post-50 enemy opening chill + player Frost Reckoning curse (never freezes whole army)
+        val totalPlayerStartFrozen = (floorDiff.enemyOpeningFreeze + mods.playerStartFrozen)
+            .coerceAtMost((pieces.count { it.owner == Player.RED } - 3).coerceAtLeast(0))
+        val playerFrozenIds = redFrontlineIds.take(totalPlayerStartFrozen).toSet()
 
         val assembled = pieces.map { piece ->
             if (piece.owner == Player.RED) {
@@ -245,20 +270,25 @@ object CheckersEngine {
                     hasEmberCapture = mods.grantEmberCapture || mods.emberForAllPieces,
                     hasThornMail = piece.id in thornedIds,
                     hasLeapFriendly = mods.grantLeapFriendly,
+                    frozenTurns = if (piece.id in playerFrozenIds) 1 else 0,
                 )
             } else {
                 piece.copy(
                     isKing = piece.id in enemyKingIds,
-                    shieldCharges = enemyShieldCounts[piece.id] ?: 0,
+                    shieldCharges = (enemyShieldCounts[piece.id] ?: 0).coerceAtMost(4),
                     hasBackstep = enemyBackstep,
                     hasFlyingKing = enemyFlyingKing,
                     hasEmberCapture = enemyEmber,
                     hasThornMail = piece.id in enemyThornIds,
                     hasLeapFriendly = enemyLeapFriendly,
-                    frozenTurns = if (piece.id in enemyFrozenIds) 1 else 0,
+                    frozenTurns = if (piece.id in enemyFrozenIds) enemyFreezeDuration else 0,
                 )
             }
         }.toMutableList()
+
+        val phalanxActive = SynergyResonance.IMMORTAL_PHALANX in activeSynergies
+        val playerChessShields = mods.chessPieceShields + if (phalanxActive) 1 else 0
+        val playerChessVault = mods.grantLeapFriendly || phalanxActive
 
         // Spawn bonus Chess Knights (frontline light squares, center outward)
         if (mods.extraKnights > 0) {
@@ -278,7 +308,10 @@ object CheckersEngine {
                         row = pos.row,
                         col = pos.col,
                         owner = Player.RED,
+                        shieldCharges = playerChessShields,
+                        hasThornMail = mods.chessPieceThorns,
                         hasEmberCapture = mods.emberForAllPieces,
+                        hasLeapFriendly = playerChessVault,
                         chessType = ChessPieceType.KNIGHT,
                     )
                     knightsAdded++
@@ -290,7 +323,13 @@ object CheckersEngine {
                     it.owner == Player.RED && !it.isKing && it.chessType == ChessPieceType.NONE
                 }
                 if (upgradeIdx == -1) break
-                assembled[upgradeIdx] = assembled[upgradeIdx].copy(chessType = ChessPieceType.KNIGHT)
+                val cur = assembled[upgradeIdx]
+                assembled[upgradeIdx] = cur.copy(
+                    chessType = ChessPieceType.KNIGHT,
+                    shieldCharges = cur.shieldCharges + playerChessShields,
+                    hasThornMail = cur.hasThornMail || mods.chessPieceThorns,
+                    hasLeapFriendly = cur.hasLeapFriendly || playerChessVault,
+                )
                 knightsAdded++
             }
         }
@@ -313,7 +352,10 @@ object CheckersEngine {
                         row = pos.row,
                         col = pos.col,
                         owner = Player.RED,
+                        shieldCharges = playerChessShields,
+                        hasThornMail = mods.chessPieceThorns,
                         hasEmberCapture = mods.emberForAllPieces,
+                        hasLeapFriendly = playerChessVault,
                         chessType = ChessPieceType.ROOK,
                     )
                     rooksAdded++
@@ -325,13 +367,24 @@ object CheckersEngine {
                     it.owner == Player.RED && !it.isKing && it.chessType == ChessPieceType.NONE
                 }
                 if (upgradeIdx == -1) break
-                assembled[upgradeIdx] = assembled[upgradeIdx].copy(chessType = ChessPieceType.ROOK)
+                val cur = assembled[upgradeIdx]
+                assembled[upgradeIdx] = cur.copy(
+                    chessType = ChessPieceType.ROOK,
+                    shieldCharges = cur.shieldCharges + playerChessShields,
+                    hasThornMail = cur.hasThornMail || mods.chessPieceThorns,
+                    hasLeapFriendly = cur.hasLeapFriendly || playerChessVault,
+                )
                 rooksAdded++
             }
         }
 
-        // Spawn Boss NPC Chess Knights & Rooks on DARK's side if rolled on a boss floor
-        if (bossMods.extraKnights > 0) {
+        // Spawn Enemy Chess Knights & Rooks (Boss/Ascended roll + post-50 floor scaling + Curse pacts)
+        val totalEnemyKnights = (bossMods.extraKnights + floorDiff.enemyExtraKnights + mods.enemyExtraKnight).coerceAtMost(3)
+        val totalEnemyRooks = (bossMods.extraRooks + floorDiff.enemyExtraRooks + mods.enemyExtraRook).coerceAtMost(3)
+        val enemyChessShields = (bossMods.chessPieceShields + if (floorDiff.isAscended) 1 else 0).coerceAtMost(3)
+        val enemyChessThorns = bossMods.chessPieceThorns || (floorDiff.isBoss && floor >= 60)
+
+        if (totalEnemyKnights > 0) {
             val preferredRows = listOf(2, 1, 3).filter { it in 0 until size }
             val knightCoords = preferredRows.flatMap { row ->
                 (0 until size)
@@ -341,21 +394,23 @@ object CheckersEngine {
             }
             var added = 0
             for (pos in knightCoords) {
-                if (added >= bossMods.extraKnights) break
+                if (added >= totalEnemyKnights) break
                 if (assembled.none { it.row == pos.row && it.col == pos.col }) {
                     assembled += CheckerPiece(
                         id = idCounter++,
                         row = pos.row,
                         col = pos.col,
                         owner = Player.DARK,
-                        hasEmberCapture = bossMods.emberForAllPieces,
+                        shieldCharges = enemyChessShields,
+                        hasThornMail = enemyChessThorns,
+                        hasEmberCapture = bossMods.emberForAllPieces || floorDiff.enemyEmberAllPieces,
                         chessType = ChessPieceType.KNIGHT,
                     )
                     added++
                 }
             }
         }
-        if (bossMods.extraRooks > 0) {
+        if (totalEnemyRooks > 0) {
             val preferredRows = listOf(0, 1, 2).filter { it in 0 until size }
             val rookCoords = preferredRows.flatMap { row ->
                 (0 until size)
@@ -365,14 +420,16 @@ object CheckersEngine {
             }
             var added = 0
             for (pos in rookCoords) {
-                if (added >= bossMods.extraRooks) break
+                if (added >= totalEnemyRooks) break
                 if (assembled.none { it.row == pos.row && it.col == pos.col }) {
                     assembled += CheckerPiece(
                         id = idCounter++,
                         row = pos.row,
                         col = pos.col,
                         owner = Player.DARK,
-                        hasEmberCapture = bossMods.emberForAllPieces,
+                        shieldCharges = enemyChessShields,
+                        hasThornMail = enemyChessThorns,
+                        hasEmberCapture = bossMods.emberForAllPieces || floorDiff.enemyEmberAllPieces,
                         chessType = ChessPieceType.ROOK,
                     )
                     added++
@@ -401,31 +458,10 @@ object CheckersEngine {
         return assembled
     }
 
-    fun getFloorTitle(floor: Int): String = when {
-        floor == 5 -> "BOSS • Iron Sovereign"
-        floor == 10 -> "BOSS • Hollow Archon"
-        floor == 15 -> "BOSS • Obsidian Emperor"
-        isBossFloor(floor) -> "BOSS • Dread Lord $floor"
-        floor == 1 -> "Crypt Acolyte"
-        floor == 2 -> "Iron Bellringer"
-        floor == 3 -> "Ash Confessor"
-        floor == 4 -> "Obsidian Knight"
-        floor == 6 -> "Candle Warden"
-        floor == 7 -> "Lantern Lancer"
-        floor == 8 -> "Vesper Sovereign"
-        floor == 9 -> "Ashen Inquisitor"
-        else -> "Crypt Warden $floor"
-    }
+    fun getFloorTitle(floor: Int): String = RoguelikeScaling.floorTitle(floor)
 
-    fun getFloorAffixSummary(floor: Int, bossModifierCount: Int = 0): String = when {
-        isBossFloor(floor) -> "BOSS • Rolled ${if (bossModifierCount > 0) bossModifierCount else RogueModifierCatalog.bossModifierCountFor(floor)} NPC Relics"
-        floor <= 2 -> "Unwarded crypt guard"
-        floor in 3..4 -> "Foe: 1 Warden"
-        floor in 6..7 -> "Foe: 2-3 Wardens • 1 Regent"
-        floor in 8..9 -> "Foe: 3 Wardens • 1-2 Regents • Backstep"
-        floor in 11..14 -> "Foe: 4-5 Wardens • 2 Regents • Thorns"
-        else -> "Foe: ${(5 + (floor - 15) / 3).coerceAtMost(8)} Wards • ${(2 + (floor - 13) / 4).coerceAtMost(4)} Regents • Pyre"
-    }
+    fun getFloorAffixSummary(floor: Int, bossModifierCount: Int = 0): String =
+        RoguelikeScaling.floorAffixSummary(floor, bossModifierCount)
 
     fun getLegalMoves(
         board: List<CheckerPiece>,
@@ -715,7 +751,11 @@ object CheckersEngine {
         isMultiJumpContinuation: Boolean = false,
         emitEffects: Boolean = true,
         boardSize: Int = BOARD_SIZE,
+        floor: Int = 1,
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
+        enemyCapturesSoFar: Int = 0,
     ): MoveOutcome {
+        val floorDiff = if (floor > 1) RoguelikeScaling.forFloor(floor) else null
         val nextBoard = board.toMutableList()
         val attackerIndex = nextBoard.indexOfFirst { it.id == move.pieceId }
         if (attackerIndex == -1) {
@@ -746,11 +786,12 @@ object CheckersEngine {
         var kingCaptureReviveTriggered = false
 
         val playerCrownRow = mods.pawnPromotionRowShift.coerceIn(0, 2)
+        val enemyCrownRowShift = floorDiff?.enemyPromotionRowShift ?: 0
 
         if (!move.isCapture) {
             val shouldCrown = attacker.chessType == ChessPieceType.NONE &&
                 !attacker.isKing &&
-                isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
+                isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize, enemyCrownRowShift)
             var moved = attacker.copy(
                 row = move.toRow,
                 col = move.toCol,
@@ -763,22 +804,31 @@ object CheckersEngine {
                     hasThornMail = moved.hasThornMail || mods.thornOnCrown,
                 )
                 bonusScore += 150
+            } else if (shouldCrown && attacker.owner == Player.DARK && floorDiff?.enemyCrownWard == true) {
+                moved = moved.copy(shieldCharges = (moved.shieldCharges + 1).coerceAtMost(3))
             }
             nextBoard[attackerIndex] = moved
             if (shouldCrown) {
+                val crownSynergies = ModifierSynergies.activeResonances(emptyMap(), mods)
                 effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.CROWNED, Color(0xFFF0C66B), label = "REGENT!"))
                 if (attacker.owner == Player.RED) {
                     if (mods.shieldOnCrown > 0) {
                         effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "+WARD!"))
                     }
+                    if (mods.wardAllKingsOnCrown) {
+                        applyWardToAllKings(nextBoard, Player.RED, effects)
+                    }
                     if (mods.spawnPawnOnCrown > 0) {
                         summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects, boardSize = boardSize)
                     }
-                    if (mods.burnEnemyOnCrown > 0) {
-                        val smiteRes = applyCrownSmite(nextBoard, mods.burnEnemyOnCrown, effects)
+                    val totalCrownSmites = mods.burnEnemyOnCrown + if (SynergyResonance.SOVEREIGNS_DECREE in crownSynergies) 1 else 0
+                    if (totalCrownSmites > 0) {
+                        val smiteRes = applyCrownSmite(nextBoard, totalCrownSmites, effects, label = if (mods.burnEnemyOnCrown == 0) "DECREE!" else "SMITE!")
                         crownSmiteCount = smiteRes.first
                         bonusScore += smiteRes.second
                     }
+                } else if (floorDiff?.enemyCrownSummon == true && nextBoard.count { it.owner == Player.DARK } < 14) {
+                    summonEnemyPawn(nextBoard, floorDiff, bossMods, effects, boardSize)
                 }
             }
             return MoveOutcome(
@@ -821,12 +871,19 @@ object CheckersEngine {
         }
         val target = nextBoard[targetIndex]
 
-        // Armor Piercer ignores enemy shield charges completely when RED attacks!
-        val pierceBypass = attacker.owner == Player.RED && mods.pierceShield && target.shieldCharges > 0
+        // Carapace: post-50 Boss Kings & Chess pieces resist single-hit Pierce by losing 2 wards instead of instant-slay!
+        val targetHasCarapace = target.owner == Player.DARK &&
+            floorDiff?.enemyBossCarapace == true &&
+            (target.isKing || target.chessType != ChessPieceType.NONE) &&
+            target.shieldCharges > 1
+        // Armor Piercer ignores enemy shield charges completely when RED attacks (cracks 2 vs Carapace)!
+        val pierceBypass = attacker.owner == Player.RED && mods.pierceShield && target.shieldCharges > 0 && !targetHasCarapace
+        val pierceCarapaceCrack = attacker.owner == Player.RED && mods.pierceShield && targetHasCarapace
 
-        // Shield blocks capture unless pierced: defender loses 1 charge, attacker stays put, turn ends!
+        // Shield blocks capture unless pierced: defender loses 1 charge (or 2 with Pierce vs Carapace), attacker stays put, turn ends!
         if (target.shieldCharges > 0 && !pierceBypass) {
-            var updatedTarget = target.copy(shieldCharges = target.shieldCharges - 1)
+            val shieldLoss = if (pierceCarapaceCrack) 2 else 1
+            var updatedTarget = target.copy(shieldCharges = (target.shieldCharges - shieldLoss).coerceAtLeast(0))
             var bonusScore = if (attacker.owner == Player.RED) 40 else 0
             var emberKills = 0
 
@@ -857,10 +914,27 @@ object CheckersEngine {
             }
 
             nextBoard[targetIndex] = updatedTarget
-            effects?.add(BoardEffect(nextEffectId(), target.row, target.col, EffectType.SHIELD_BREAK, Color(0xFF63A8E8), label = "WARDED!"))
+            effects?.add(
+                BoardEffect(
+                    nextEffectId(),
+                    target.row,
+                    target.col,
+                    EffectType.SHIELD_BREAK,
+                    Color(0xFF63A8E8),
+                    label = if (pierceCarapaceCrack) "CARAPACE -2!" else "WARDED!",
+                ),
+            )
+
+            // Tempest Shield: defending ward blast hits an adjacent enemy!
+            var enemyCaptured = 0
+            if (target.owner == Player.RED && mods.emberOnDefendBlock) {
+                val blastRes = applyAdjacentEmberBlast(nextBoard, target.row, target.col, Player.RED, 1, effects, label = "TEMPEST!")
+                emberKills += blastRes.first
+                enemyCaptured += blastRes.first
+                bonusScore += blastRes.second
+            }
 
             // Shatter Blast: cracking an enemy shield blasts an adjacent enemy
-            var enemyCaptured = 0
             if (attacker.owner == Player.RED && mods.emberOnShieldBreak) {
                 val blastRes = applyAdjacentEmberBlast(nextBoard, target.row, target.col, attacker.owner, 1, effects)
                 emberKills += blastRes.first
@@ -890,7 +964,7 @@ object CheckersEngine {
         // Standard capture succeeds (or pierced straight through shield!)
         val shouldCrown = attacker.chessType == ChessPieceType.NONE &&
             !attacker.isKing &&
-            isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize)
+            isCrownRow(attacker.owner, move.toRow, playerCrownRow, boardSize, enemyCrownRowShift)
         var movedAttacker = attacker.copy(
             row = move.toRow,
             col = move.toCol,
@@ -908,6 +982,8 @@ object CheckersEngine {
                 shieldCharges = movedAttacker.shieldCharges + mods.shieldOnCrown,
                 hasThornMail = movedAttacker.hasThornMail || mods.thornOnCrown,
             )
+        } else if (shouldCrown && attacker.owner == Player.DARK && floorDiff?.enemyCrownWard == true) {
+            movedAttacker = movedAttacker.copy(shieldCharges = (movedAttacker.shieldCharges + 1).coerceAtMost(3))
         }
         if (isMultiJumpContinuation && attacker.owner == Player.RED) {
             if (mods.fortifyOnMultiJump > 0) {
@@ -923,11 +999,99 @@ object CheckersEngine {
         nextBoard.removeAt(targetIndex)
         effects?.add(BoardEffect(nextEffectId(), target.row, target.col, EffectType.CAPTURE, Color(0xFFD84359)))
 
+        val activeSynergies = ModifierSynergies.activeResonances(emptyMap(), mods)
         var enemyCaptured = if (target.owner == Player.DARK) 1 else 0
         var playerLost = if (target.owner == Player.RED) 1 else 0
         var bonusScore = if (attacker.owner == Player.RED) {
             120 + (if (shouldCrown) 150 else 0)
         } else 0
+
+        // Eclipse Piercer Synergy: piercing a ward blasts 1 adjacent enemy too!
+        if (pierceBypass && SynergyResonance.ECLIPSE_PIERCER in activeSynergies) {
+            val blastRes = applyAdjacentEmberBlast(nextBoard, target.row, target.col, Player.RED, 1, effects, label = "ECLIPSE!")
+            enemyCaptured += blastRes.first
+            bonusScore += blastRes.second
+        }
+
+        // Glacial Execution Synergy: capturing a frozen foe detonates an Ember blast!
+        if (attacker.owner == Player.RED && target.frozenTurns > 0 && SynergyResonance.GLACIAL_EXECUTION in activeSynergies) {
+            val blastRes = applyAdjacentEmberBlast(nextBoard, target.row, target.col, Player.RED, 1, effects, label = "GLACIAL!")
+            enemyCaptured += blastRes.first
+            bonusScore += blastRes.second
+        }
+
+        // Phantom Tempest Synergy: multi-jump grants +1 ward and freezes 1 adjacent foe!
+        if (isMultiJumpContinuation && attacker.owner == Player.RED && SynergyResonance.PHANTOM_TEMPEST in activeSynergies) {
+            val attIdxNow = nextBoard.indexOfFirst { it.id == movedAttacker.id }
+            if (attIdxNow != -1) {
+                movedAttacker = nextBoard[attIdxNow].copy(shieldCharges = nextBoard[attIdxNow].shieldCharges + 1)
+                nextBoard[attIdxNow] = movedAttacker
+                effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "PHANTOM!"))
+            }
+            val chillTarget = nextBoard
+                .filter { it.owner == Player.DARK && it.frozenTurns == 0 && abs(it.row - move.toRow) <= 2 && abs(it.col - move.toCol) <= 2 }
+                .minByOrNull { abs(it.row - move.toRow) + abs(it.col - move.toCol) }
+            if (chillTarget != null) {
+                val fIdx = nextBoard.indexOfFirst { it.id == chillTarget.id }
+                if (fIdx != -1) {
+                    nextBoard[fIdx] = chillTarget.copy(frozenTurns = 1)
+                    frozenCount++
+                    effects?.add(BoardEffect(nextEffectId(), chillTarget.row, chillTarget.col, EffectType.SHIELD_BREAK, Color(0xFF7DD3FC), label = "CHILL!"))
+                }
+            }
+        }
+
+        // Solar Lance: King captures smite an enemy anywhere on the board
+        if (attacker.owner == Player.RED && attacker.isKing && mods.kingCaptureSmite > 0) {
+            val smiteRes = applyCrownSmite(nextBoard, mods.kingCaptureSmite, effects, label = "LANCE!")
+            crownSmiteCount += smiteRes.first
+            enemyCaptured += smiteRes.first
+            bonusScore += smiteRes.second
+        }
+
+        // Giant Slayer: capturing an enemy King or Chess piece blasts 1 adjacent foe & grants +1 ward
+        if (attacker.owner == Player.RED && mods.slayEliteBlast && (target.isKing || target.chessType != ChessPieceType.NONE)) {
+            val attIdxNow = nextBoard.indexOfFirst { it.id == movedAttacker.id }
+            if (attIdxNow != -1) {
+                movedAttacker = nextBoard[attIdxNow].copy(shieldCharges = nextBoard[attIdxNow].shieldCharges + 1)
+                nextBoard[attIdxNow] = movedAttacker
+                effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "SLAY+!"))
+            }
+            val blastRes = applyAdjacentEmberBlast(nextBoard, move.toRow, move.toCol, Player.RED, 1, effects, label = "SLAY!")
+            enemyCaptured += blastRes.first
+            bonusScore += blastRes.second
+        }
+
+        // Rime Shatter: capturing a frozen enemy triggers a smite bolt against another foe!
+        if (attacker.owner == Player.RED && mods.smiteOnFrozenCapture && target.frozenTurns > 0) {
+            val smiteRes = applyCrownSmite(nextBoard, 1, effects, label = "RIME!")
+            crownSmiteCount += smiteRes.first
+            enemyCaptured += smiteRes.first
+            bonusScore += smiteRes.second
+        }
+
+        // Shockwave Leap: multi-jump continuation blasts 1 adjacent enemy!
+        if (isMultiJumpContinuation && attacker.owner == Player.RED && mods.emberOnMultiJump) {
+            val blastRes = applyAdjacentEmberBlast(nextBoard, move.toRow, move.toCol, Player.RED, 1, effects, label = "SHOCK!")
+            enemyCaptured += blastRes.first
+            bonusScore += blastRes.second
+        }
+
+        // Chronos Bell: multi-jump continuation freezes adjacent foe(s)!
+        if (isMultiJumpContinuation && attacker.owner == Player.RED && mods.freezeOnMultiJump > 0) {
+            val nearby = nextBoard
+                .filter { it.owner == Player.DARK && it.frozenTurns == 0 && abs(it.row - move.toRow) <= 2 && abs(it.col - move.toCol) <= 2 }
+                .sortedBy { abs(it.row - move.toRow) + abs(it.col - move.toCol) }
+                .take(mods.freezeOnMultiJump)
+            for (foe in nearby) {
+                val fIdx = nextBoard.indexOfFirst { it.id == foe.id }
+                if (fIdx != -1) {
+                    nextBoard[fIdx] = foe.copy(frozenTurns = 1)
+                    frozenCount++
+                    effects?.add(BoardEffect(nextEffectId(), foe.row, foe.col, EffectType.SHIELD_BREAK, Color(0xFF7DD3FC), label = "FROZEN!"))
+                }
+            }
+        }
 
         if (isMultiJumpContinuation && attacker.owner == Player.RED && mods.chainSmiteCount > 0) {
             val smiteRes = applyCrownSmite(nextBoard, mods.chainSmiteCount, effects, label = "ZAP!")
@@ -942,6 +1106,9 @@ object CheckersEngine {
                 if (mods.shieldOnCrown > 0) {
                     effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "+WARD!"))
                 }
+                if (mods.wardAllKingsOnCrown) {
+                    applyWardToAllKings(nextBoard, Player.RED, effects)
+                }
                 if (mods.spawnPawnOnCrown > 0) {
                     summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects, boardSize = boardSize)
                 }
@@ -950,6 +1117,53 @@ object CheckersEngine {
                     crownSmiteCount += smiteRes.first
                     enemyCaptured += smiteRes.first
                     bonusScore += smiteRes.second
+                }
+            } else if (floorDiff?.enemyCrownSummon == true && nextBoard.count { it.owner == Player.DARK } < 14) {
+                summonEnemyPawn(nextBoard, floorDiff, bossMods, effects, boardSize)
+            }
+        }
+
+        // Royal Levy: slaying an enemy King immediately crowns your furthest-forward pawn!
+        if (attacker.owner == Player.RED && target.isKing && mods.crownOnKingSlay) {
+            val candidatePawn = nextBoard
+                .filter { it.owner == Player.RED && !it.isKing && it.chessType == ChessPieceType.NONE }
+                .minByOrNull { it.row }
+            if (candidatePawn != null) {
+                val pIdx = nextBoard.indexOfFirst { it.id == candidatePawn.id }
+                if (pIdx != -1) {
+                    nextBoard[pIdx] = candidatePawn.copy(isKing = true)
+                    effects?.add(BoardEffect(nextEffectId(), candidatePawn.row, candidatePawn.col, EffectType.CROWNED, Color(0xFFF0C66B), label = "LEVY!"))
+                }
+            }
+        }
+
+        // Post-50 Enemy Ward Regen every N DARK captures
+        if (attacker.owner == Player.DARK && floorDiff != null && floorDiff.enemyWardRegenEvery > 0) {
+            val darkCapNow = enemyCapturesSoFar + 1
+            if (darkCapNow % floorDiff.enemyWardRegenEvery == 0) {
+                val idxNow = nextBoard.indexOfFirst { it.id == movedAttacker.id }
+                if (idxNow != -1 && nextBoard[idxNow].shieldCharges < 3) {
+                    movedAttacker = nextBoard[idxNow].copy(shieldCharges = nextBoard[idxNow].shieldCharges + 1)
+                    nextBoard[idxNow] = movedAttacker
+                    effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFFA97AE8), label = "REGEN!"))
+                }
+            }
+        }
+
+        // Post-50 Enemy Frost Touch on King capture (capped so player is never stun-locked!)
+        val enemyHasFrost = floorDiff?.enemyFrostOnKingCapture == true || bossMods.freezeOnCapture > 0
+        if (attacker.owner == Player.DARK && attacker.isKing && enemyHasFrost) {
+            val alreadyFrozenPlayerCount = nextBoard.count { it.owner == Player.RED && it.frozenTurns > 0 }
+            if (alreadyFrozenPlayerCount < 2) {
+                val nearbyPlayer = nextBoard
+                    .filter { it.owner == Player.RED && it.frozenTurns == 0 && abs(it.row - move.toRow) <= 2 && abs(it.col - move.toCol) <= 2 }
+                    .minByOrNull { abs(it.row - move.toRow) + abs(it.col - move.toCol) }
+                if (nearbyPlayer != null) {
+                    val fIdx = nextBoard.indexOfFirst { it.id == nearbyPlayer.id }
+                    if (fIdx != -1) {
+                        nextBoard[fIdx] = nearbyPlayer.copy(frozenTurns = 1)
+                        effects?.add(BoardEffect(nextEffectId(), nearbyPlayer.row, nearbyPlayer.col, EffectType.SHIELD_BREAK, Color(0xFF7DD3FC), label = "CHILL!"))
+                    }
                 }
             }
         }
@@ -1002,11 +1216,25 @@ object CheckersEngine {
 
         // Ember Capture (Splash Blast) for Kings, or all pieces when emberForAllPieces is active
         var emberKills = 0
+        val enemyAllEmber = floorDiff?.enemyEmberAllPieces == true || bossMods.emberForAllPieces
         val canEmber = movedAttacker.hasEmberCapture &&
-            (attacker.isKing || (attacker.owner == Player.RED && mods.emberForAllPieces))
+            (attacker.isKing || (attacker.owner == Player.RED && mods.emberForAllPieces) || (attacker.owner == Player.DARK && enemyAllEmber))
         if (canEmber) {
-            val maxTargets = if (attacker.owner == Player.RED) mods.emberRange.coerceAtLeast(1) else 1
-            val blastRes = applyAdjacentEmberBlast(nextBoard, move.toRow, move.toCol, attacker.owner, maxTargets, effects)
+            val infernalActive = attacker.owner == Player.RED && SynergyResonance.INFERNAL_PYRE in activeSynergies
+            val maxTargets = if (attacker.owner == Player.RED) {
+                (mods.emberRange.coerceAtLeast(1) + if (infernalActive) 1 else 0)
+            } else 1
+            val shieldCrack = if (infernalActive) 2 else 1
+            val blastRes = applyAdjacentEmberBlast(
+                nextBoard,
+                move.toRow,
+                move.toCol,
+                attacker.owner,
+                maxTargets,
+                effects,
+                label = if (infernalActive) "INFERNO!" else "PYRE!",
+                shieldDamage = shieldCrack,
+            )
             emberKills = blastRes.first
             enemyCaptured += if (attacker.owner == Player.RED) blastRes.first else 0
             playerLost += if (attacker.owner == Player.DARK) blastRes.first else 0
@@ -1037,6 +1265,12 @@ object CheckersEngine {
                     if (movedAttacker.owner == Player.DARK) enemyCaptured++ else playerLost++
                 }
                 effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.THORN_STRIKE, Color(0xFFD84359), label = "THORNS!"))
+            }
+            // Thornstorm Citadel Synergy: RED Thorn Mail retaliation also blasts 1 adjacent enemy!
+            if (target.owner == Player.RED && SynergyResonance.THORNSTORM_CITADEL in activeSynergies) {
+                val blastRes = applyAdjacentEmberBlast(nextBoard, move.toRow, move.toCol, Player.RED, 1, effects, label = "BRAMBLE!")
+                enemyCaptured += blastRes.first
+                bonusScore += blastRes.second
             }
         }
 
@@ -1091,6 +1325,7 @@ object CheckersEngine {
         label: String = "RAISED!",
         boardSize: Int = BOARD_SIZE,
     ): Int {
+        val legionActive = SynergyResonance.LEGION_RISING in ModifierSynergies.activeResonances(emptyMap(), mods)
         var raised = 0
         repeat(count) {
             val openSquare = findOpenBackRankSquare(board, Player.RED, boardSize) ?: return raised
@@ -1099,14 +1334,24 @@ object CheckersEngine {
                 row = openSquare.row,
                 col = openSquare.col,
                 owner = Player.RED,
-                shieldCharges = if (mods.extraShields > 0) 1 else 0,
+                shieldCharges = (if (mods.extraShields > 0) 1 else 0) + (if (legionActive) 1 else 0),
                 hasBackstep = mods.grantBackstep,
                 hasFlyingKing = mods.grantFlyingKing,
                 hasEmberCapture = mods.grantEmberCapture || mods.emberForAllPieces,
+                hasThornMail = legionActive,
                 hasLeapFriendly = mods.grantLeapFriendly,
             )
             raised++
-            effects?.add(BoardEffect(nextEffectId(), openSquare.row, openSquare.col, EffectType.REVIVE, Color(0xFF2EA878), label = label))
+            effects?.add(
+                BoardEffect(
+                    nextEffectId(),
+                    openSquare.row,
+                    openSquare.col,
+                    EffectType.REVIVE,
+                    Color(0xFF2EA878),
+                    label = if (legionActive) "LEGION!" else label,
+                ),
+            )
         }
         return raised
     }
@@ -1119,6 +1364,7 @@ object CheckersEngine {
         maxTargets: Int,
         effects: MutableList<BoardEffect>?,
         label: String = "PYRE!",
+        shieldDamage: Int = 1,
     ): Pair<Int, Int> {
         var kills = 0
         var score = 0
@@ -1130,8 +1376,9 @@ object CheckersEngine {
             val adjIdx = board.indexOfFirst { it.id == adjacentEnemy.id }
             if (adjIdx != -1) {
                 if (adjacentEnemy.shieldCharges > 0) {
-                    board[adjIdx] = adjacentEnemy.copy(shieldCharges = adjacentEnemy.shieldCharges - 1)
-                    effects?.add(BoardEffect(nextEffectId(), adjacentEnemy.row, adjacentEnemy.col, EffectType.SHIELD_BREAK, Color(0xFF63A8E8), label = "CRACK!"))
+                    val left = (adjacentEnemy.shieldCharges - shieldDamage).coerceAtLeast(0)
+                    board[adjIdx] = adjacentEnemy.copy(shieldCharges = left)
+                    effects?.add(BoardEffect(nextEffectId(), adjacentEnemy.row, adjacentEnemy.col, EffectType.SHIELD_BREAK, Color(0xFF63A8E8), label = if (shieldDamage > 1) "CRACK -$shieldDamage!" else "CRACK!"))
                 } else {
                     board.removeAt(adjIdx)
                     kills++
@@ -1193,13 +1440,51 @@ object CheckersEngine {
         return null
     }
 
+    private fun applyWardToAllKings(
+        board: MutableList<CheckerPiece>,
+        owner: Player,
+        effects: MutableList<BoardEffect>?,
+    ) {
+        for (i in board.indices) {
+            val p = board[i]
+            if (p.owner == owner && p.isKing) {
+                board[i] = p.copy(shieldCharges = (p.shieldCharges + 1).coerceAtMost(4))
+                effects?.add(BoardEffect(nextEffectId(), p.row, p.col, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "OATH!"))
+            }
+        }
+    }
+
+    private fun summonEnemyPawn(
+        board: MutableList<CheckerPiece>,
+        floorDiff: FloorDifficulty,
+        bossMods: AggregatedModifiers,
+        effects: MutableList<BoardEffect>?,
+        boardSize: Int,
+    ) {
+        val openSquare = findOpenBackRankSquare(board, Player.DARK, boardSize) ?: return
+        board += CheckerPiece(
+            id = nextRevivedPieceId++,
+            row = openSquare.row,
+            col = openSquare.col,
+            owner = Player.DARK,
+            shieldCharges = if (floorDiff.isAscended) 1 else 0,
+            hasBackstep = floorDiff.enemyBackstep || bossMods.grantBackstep,
+            hasFlyingKing = floorDiff.enemyFlyingKing || bossMods.grantFlyingKing,
+            hasEmberCapture = floorDiff.enemyEmber || bossMods.grantEmberCapture || bossMods.emberForAllPieces,
+            hasLeapFriendly = floorDiff.enemyLeapFriendly || bossMods.grantLeapFriendly,
+        )
+        effects?.add(BoardEffect(nextEffectId(), openSquare.row, openSquare.col, EffectType.REVIVE, Color(0xFFA97AE8), label = "REINFORCE!"))
+    }
+
     private fun isCrownRow(
         owner: Player,
         row: Int,
         playerCrownRow: Int = 0,
         boardSize: Int = BOARD_SIZE,
+        enemyCrownRowShift: Int = 0,
     ): Boolean =
-        (owner == Player.RED && row <= playerCrownRow) || (owner == Player.DARK && row == boardSize - 1)
+        (owner == Player.RED && row <= playerCrownRow) ||
+            (owner == Player.DARK && row >= (boardSize - 1 - enemyCrownRowShift.coerceIn(0, 1)))
 
     fun evaluateWinner(
         board: List<CheckerPiece>,

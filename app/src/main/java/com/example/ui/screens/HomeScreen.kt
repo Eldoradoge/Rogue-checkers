@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SavedGameSnapshot
 import com.example.data.UserProfile
+import com.example.game.AccountFrame
+import com.example.game.AccountFrameCatalog
 import com.example.game.GameMode
 import com.example.game.RogueModifierCatalog
 import com.example.ui.GraphicsQuality
@@ -119,6 +121,12 @@ fun HomeScreen(
     onToggleHaptics: () -> Unit = {},
     graphicsQuality: GraphicsQuality = LocalGraphicsQuality.current,
     onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
+    yandereModeActive: Boolean = false,
+    uiFlirtEnabled: Boolean = true,
+    onToggleYandereMode: (Boolean) -> Unit = {},
+    onToggleUiFlirt: (Boolean) -> Unit = {},
+    onMenuPeekReaction: () -> Unit = {},
+    accountFrame: AccountFrame = AccountFrameCatalog.getFrame(AccountFrameCatalog.DEFAULT_FRAME_ID),
     modifier: Modifier = Modifier,
 ) {
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -153,6 +161,10 @@ fun HomeScreen(
             onToggleMusic = onToggleMusic,
             onToggleSound = onToggleSound,
             onToggleHaptics = onToggleHaptics,
+            yandereModeActive = yandereModeActive,
+            uiFlirtEnabled = uiFlirtEnabled,
+            onToggleYandereMode = onToggleYandereMode,
+            onToggleUiFlirt = onToggleUiFlirt,
             onLinkGoogleAccount = onLinkGoogleAccount,
             onSwitchGoogleAccount = onSwitchGoogleAccount,
             onSyncCloudNow = onSyncCloudNow,
@@ -177,6 +189,7 @@ fun HomeScreen(
             },
             graphicsQuality = graphicsQuality,
             onSetGraphicsQuality = onSetGraphicsQuality,
+            accountFrame = accountFrame,
         )
     }
 
@@ -353,7 +366,11 @@ fun HomeScreen(
                     CoinPill(coins = profile.coins)
                     AccountAvatarButton(
                         avatarBitmap = avatarBitmap,
-                        onClick = { showAccountSheet = true },
+                        accountFrame = accountFrame,
+                        onClick = {
+                            showAccountSheet = true
+                            onMenuPeekReaction()
+                        },
                     )
                 }
             }

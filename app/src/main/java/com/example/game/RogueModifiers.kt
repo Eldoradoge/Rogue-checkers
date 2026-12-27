@@ -32,6 +32,10 @@ object RogueModifierCatalog {
         RogueModifier("blade_cinder_wave", "Cinder Wave", "CINDR", "Ember blasts hit +1 extra adjacent enemy and trigger on shield breaks.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 1, ModifierEffect(grantEmberCapture = true, emberRange = 1, emberOnShieldBreak = true)),
         RogueModifier("blade_crimson_spite", "Crimson Spite", "SPITE", "When an enemy slays your piece, it detonates and hits 1 adjacent foe!", ModifierCategory.BLADE, UpgradeRarity.RARE, 1, ModifierEffect(martyrExplode = true)),
         RogueModifier("blade_momentum_spikes", "Momentum Spikes", "SPIKE", "Completing a multi-jump equips your jumping piece with Thorn Mail.", ModifierCategory.BLADE, UpgradeRarity.COMMON, 1, ModifierEffect(thornOnMultiJump = true)),
+        RogueModifier("blade_solar_lance", "Solar Lance", "LANCE", "Whenever your Kings capture, smite 1 enemy anywhere on the board.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(kingCaptureSmite = 1)),
+        RogueModifier("blade_shockwave_leap", "Shockwave Leap", "SHOCK", "Multi-jump continuations blast 1 adjacent enemy around your landing square.", ModifierCategory.BLADE, UpgradeRarity.RELIC, 1, ModifierEffect(emberOnMultiJump = true)),
+        RogueModifier("blade_giant_slayer", "Giant Slayer", "SLAY", "Slaying an enemy King or Chess piece blasts 1 adjacent foe and grants +1 ward.", ModifierCategory.BLADE, UpgradeRarity.RARE, 2, ModifierEffect(slayEliteBlast = true)),
+        RogueModifier("blade_siege_breaker", "Siege Breaker", "SIEGE", "Strip 2 enemy starting shields and 1 enemy Thorn Mail before Turn 1.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyShieldStrip = 2, enemyThornStrip = 1)),
 
         // ============================================================
         // AEGIS — Defense, Wards, Thorns & Survival (18)
@@ -54,6 +58,10 @@ object RogueModifierCatalog {
         RogueModifier("aegis_frost_ward", "Glacial Ward", "FWARD", "Whenever your shield blocks an attack, freeze the attacker for 1 turn!", ModifierCategory.AEGIS, UpgradeRarity.RARE, 1, ModifierEffect(freezeOnShieldBreak = true)),
         RogueModifier("aegis_chain_fortify", "Battle Hymn", "HYMN", "Multi-jump continuations grant +1 shield charge to your jumper.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 2, ModifierEffect(fortifyOnMultiJump = 1)),
         RogueModifier("aegis_soul_anchor", "Soul Anchor", "ANCHR", "Resurrect up to 2 fallen pieces each battle!", ModifierCategory.AEGIS, UpgradeRarity.RELIC, 1, ModifierEffect(reviveCount = 2)),
+        RogueModifier("aegis_paladin_oath", "Paladin's Oath", "OATH", "Whenever you crown a piece, ALL your Kings gain +1 shield charge.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(wardAllKingsOnCrown = true)),
+        RogueModifier("aegis_mirror_spikes", "Mirror Spikes", "MIRSP", "Equip 2 back-rank guardians with Thorn Mail AND +1 shield charge each.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 2, ModifierEffect(backRankThorns = 2, backrankShields = 2)),
+        RogueModifier("aegis_tempest_shield", "Tempest Shield", "TMPS", "Whenever your ward absorbs an attack, blast 1 adjacent enemy!", ModifierCategory.AEGIS, UpgradeRarity.RELIC, 1, ModifierEffect(emberOnDefendBlock = true)),
+        RogueModifier("aegis_phalanx", "Steel Phalanx", "PHLNX", "Every starting Chess Knight and Rook begins with +2 shield charges.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(chessPieceShields = 2)),
 
         // ============================================================
         // ROYALTY — Crowning, Kings & Army Growth (18)
@@ -76,6 +84,10 @@ object RogueModifierCatalog {
         RogueModifier("roy_regicide_grace", "Regicide Grace", "REGIC", "Slaying an enemy King immediately resurrects 1 fallen pawn!", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 1, ModifierEffect(kingCaptureRevive = true)),
         RogueModifier("roy_pale_sovereign", "Pale Sovereign", "PALE", "Demote 1 starting enemy King and grant your Kings +1 shield.", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(enemyKingDemote = 1, kingShields = 1)),
         RogueModifier("roy_iron_guard", "Iron Guard", "IGURD", "Add 1 starting King and 2 back-rank shield wards.", ModifierCategory.ROYALTY, UpgradeRarity.COMMON, 2, ModifierEffect(startKings = 1, backrankShields = 2)),
+        RogueModifier("roy_knight_vanguard", "Lancer Cohort", "LNCER", "Adds 1 Chess Knight outfitted with +1 shield and Thorn Mail.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(extraKnights = 1, chessPieceShields = 1, chessPieceThorns = true)),
+        RogueModifier("roy_rook_bastion", "Fortress Bastion", "FORT", "Adds 1 Chess Rook and fortifies your back rank with +2 shields.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(extraRooks = 1, backrankShields = 2)),
+        RogueModifier("roy_regent_command", "Regent's Command", "CMND", "Your Chess Knights & Rooks gain Thorn Mail and ALL pieces deal Ember Blast!", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(chessPieceThorns = true, grantEmberCapture = true, emberForAllPieces = true)),
+        RogueModifier("roy_royal_levy", "Royal Levy", "LEVY", "Slaying an enemy King immediately crowns your furthest-forward pawn!", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(crownOnKingSlay = true)),
 
         // ============================================================
         // SHADOW — Mobility, Vaulting & Frostbite Control (15)
@@ -95,6 +107,10 @@ object RogueModifierCatalog {
         RogueModifier("shdw_dispel_sigil", "Dispel Sigil", "DISPL", "Cracking an enemy King's shield demotes it back to a pawn!", ModifierCategory.SHADOW, UpgradeRarity.RARE, 1, ModifierEffect(demoteOnShieldBreak = true)),
         RogueModifier("shdw_night_stalker", "Night Stalker", "STALK", "Demote 1 enemy King and strip 1 enemy Thorn Mail piece.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(enemyKingDemote = 1, enemyThornStrip = 1)),
         RogueModifier("shdw_ghost_return", "Ghostly Return", "GHOST", "Resurrect 1 fallen piece and gain +1 free Altar reroll.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 2, ModifierEffect(reviveCount = 1, draftRerolls = 1)),
+        RogueModifier("shdw_shadow_step", "Shadow Ambush", "AMBS", "Freeze 1 enemy King (or frontline foe) for 2 turns at battle start.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 2, ModifierEffect(freezeOnStart = 1, freezeKingFirst = true)),
+        RogueModifier("shdw_rime_shatter", "Rime Shatter", "RIME", "Capturing a frozen enemy triggers a smite bolt against another foe!", ModifierCategory.SHADOW, UpgradeRarity.RELIC, 1, ModifierEffect(smiteOnFrozenCapture = true)),
+        RogueModifier("shdw_silent_blade", "Silent Blade", "SILNT", "Demote 1 enemy King, freeze 1 frontline foe, and strip 1 Thorn Mail.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(enemyKingDemote = 1, freezeOnStart = 1, enemyThornStrip = 1)),
+        RogueModifier("shdw_wraith_stride", "Wraith Stride", "WRTHS", "Gain Backstep pawns, Ally Vault, and freeze 1 adjacent foe on every capture.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(grantBackstep = true, grantLeapFriendly = true, freezeOnCapture = 1)),
 
         // ============================================================
         // ARCANA — Altar Mastery, Fate & Summoning (15)
@@ -114,6 +130,10 @@ object RogueModifierCatalog {
         RogueModifier("arc_crown_forge", "Crown Forge", "FORGE", "Crowning grants +1 shield, Thorn Mail, and spawns 1 pawn.", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 1, ModifierEffect(shieldOnCrown = 1, thornOnCrown = true, spawnPawnOnCrown = 1)),
         RogueModifier("arc_reaper_scythe", "Reaper's Scythe", "SCYTH", "Slaying an enemy King revives 1 pawn and strips 1 enemy ward.", ModifierCategory.ARCANA, UpgradeRarity.RARE, 1, ModifierEffect(kingCaptureRevive = true, enemyShieldStrip = 1)),
         RogueModifier("arc_vigilant_eye", "Vigilant Eye", "VIGIL", "Freeze 1 foe on start, strip 1 enemy ward, and +1 back ward.", ModifierCategory.ARCANA, UpgradeRarity.COMMON, 2, ModifierEffect(freezeOnStart = 1, enemyShieldStrip = 1, backrankShields = 1)),
+        RogueModifier("arc_twin_sigil", "Twin Sigil", "TWINS", "Reveal +1 extra Altar choice, +2 free rerolls, and -20¢ refresh cost.", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 1, ModifierEffect(altarExtraChoices = 1, draftRerolls = 2, rerollCostDiscount = 20)),
+        RogueModifier("arc_blood_tithe", "Phoenix Tithe", "PHNX", "Every 4th capture raises a back-rank pawn AND grants your captor +1 ward.", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 1, ModifierEffect(spawnPawnOnCaptureEvery = 4, shieldOnCaptureEvery = 4)),
+        RogueModifier("arc_chronos_bell", "Chronos Bell", "CHRN", "Multi-jump continuations freeze 1 adjacent enemy and unleash a Chain Smite.", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 2, ModifierEffect(freezeOnMultiJump = 1, chainSmiteCount = 1)),
+        RogueModifier("arc_ascendant_seal", "Ascendant Seal", "ASCND", "Apex relic: +1 King, +2 wards, +1 opening smite, and +15% Score & Coins!", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 5, ModifierEffect(startKings = 1, extraShields = 2, smiteOnStart = 1, rewardBonusPct = 15)),
 
         // ============================================================
         // CURSE — High-Risk Pacts (+25% Score & Coin Multiplier each!) (16)
@@ -133,7 +153,11 @@ object RogueModifierCatalog {
         RogueModifier("curse_ashen_oath", "Ashen Oath", "AOATH", "Curse (+25% mult): Foe Kings deal Pyre; fire 2 opening smites!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 1, ModifierEffect(enemyEmberCurse = true, smiteOnStart = 2)),
         RogueModifier("curse_crimson_debt", "Crimson Debt", "CDEBT", "Curse (+25% mult): Foe gains 2 wards, steal shields & chain smite!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyExtraShield = 2, vampireStealShield = true, chainSmiteCount = 1)),
         RogueModifier("curse_throne_of_thorns", "Throne of Thorns", "TTHRN", "Curse (+25% mult): Foe gains 1 King & 1 Thorn; early crown + spawn!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 1, ModifierEffect(enemyExtraKing = 1, enemyExtraThorn = 1, pawnPromotionRowShift = 1, spawnPawnOnCrown = 1)),
-        RogueModifier("curse_grim_gambit", "Grim Gambit", "GAMBT", "Curse (+25% mult): Foe gains 1 extra pawn & 1 ward (pure multiplier pact!).", ModifierCategory.CURSE, UpgradeRarity.COMMON, 3, ModifierEffect(enemyExtraPawn = 1, enemyExtraShield = 1)),
+        RogueModifier("curse_grim_gambit", "Grim Gambit", "GAMBT", "Curse (+25% mult): Foe gains 1 extra pawn & 1 ward (pure multiplier pact!).", ModifierCategory.CURSE, UpgradeRarity.COMMON, 5, ModifierEffect(enemyExtraPawn = 1, enemyExtraShield = 1)),
+        RogueModifier("curse_obsidian_crown", "Obsidian Crown", "OCRN", "Curse (+25% mult): Foe gains 1 Knight & 1 ward; gain 1 Knight & +2 Kings!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 2, ModifierEffect(enemyExtraKnight = 1, enemyExtraShield = 1, extraKnights = 1, startKings = 2)),
+        RogueModifier("curse_citadel_siege", "Citadel Siege", "CSGE", "Curse (+25% mult): Foe gains 1 Rook & 1 King; gain 1 Rook & Pierce Ward!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 2, ModifierEffect(enemyExtraRook = 1, enemyExtraKing = 1, extraRooks = 1, pierceShield = true)),
+        RogueModifier("curse_frost_reckoning", "Frost Reckoning", "FRECK", "Curse (+25% mult): 1 own pawn starts frozen; freeze 3 foes & fire 2 smites!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(playerStartFrozen = 1, freezeOnStart = 3, smiteOnStart = 2)),
+        RogueModifier("curse_abyssal_pact", "Abyssal Pact", "ABYSS", "Curse (+25% mult): Foe gains +1 Pawn, +1 King, +2 Wards; All-Piece Pyre, Pierce & +1 Revive!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 5, ModifierEffect(enemyExtraPawn = 1, enemyExtraKing = 1, enemyExtraShield = 2, grantEmberCapture = true, emberForAllPieces = true, pierceShield = true, reviveCount = 1)),
     )
 
     private val byId: Map<String, RogueModifier> = all.associateBy { it.id }
@@ -154,22 +178,26 @@ object RogueModifierCatalog {
         (CheckersEngine.BOARD_SIZE + AggregatedModifiers.from(activeModifiers).extraBoardColumns)
             .coerceIn(CheckersEngine.BOARD_SIZE, CheckersEngine.MAX_BOARD_SIZE)
 
-    fun totalRewardMultiplier(activeModifiers: Map<String, Int>): Double {
+    fun totalRewardMultiplier(activeModifiers: Map<String, Int>, floor: Int = 1): Double {
         val curseBonus = countCurseStacks(activeModifiers) * CURSE_MULTIPLIER_PER_STACK
         val boardBonus = AggregatedModifiers.from(activeModifiers).rewardBonusPct / 100.0
-        return 1.0 + curseBonus + boardBonus
+        val ascensionBonus = RoguelikeScaling.ascensionRewardBonusPct(floor) / 100.0
+        val synergyBonus = if (countCurseStacks(activeModifiers) >= 3) {
+            ModifierSynergies.CURSED_ASCENDANCY_BONUS_PCT / 100.0
+        } else {
+            0.0
+        }
+        return 1.0 + curseBonus + boardBonus + ascensionBonus + synergyBonus
     }
 
     /**
-     * Number of modifiers rolled by the Boss NPC on boss floors (5, 10, 15, ...).
+     * Number of modifiers rolled by the Boss (or post-50 Ascended Elite) NPC on a floor.
      */
-    fun bossModifierCountFor(floor: Int): Int {
-        if (!CheckersEngine.isBossFloor(floor)) return 0
-        return ((floor / 5) + 1).coerceIn(2, 4)
-    }
+    fun bossModifierCountFor(floor: Int): Int =
+        RoguelikeScaling.forFloor(floor).enemyAffixCount
 
     /**
-     * Filters modifiers whose effects cleanly translate to an opposing Boss army.
+     * Filters modifiers whose effects cleanly translate to an opposing Boss or Ascended army.
      */
     private val bossEligible: List<RogueModifier> by lazy {
         all.filter { mod ->
@@ -192,29 +220,40 @@ object RogueModifierCatalog {
                         e.grantFlyingKing ||
                         e.grantLeapFriendly ||
                         e.grantEmberCapture ||
-                        e.emberForAllPieces
+                        e.emberForAllPieces ||
+                        e.chessPieceShields > 0 ||
+                        e.chessPieceThorns ||
+                        e.freezeOnCapture > 0
                     )
         }
     }
 
     /**
-     * Rolls a unique set of NPC modifiers for a Boss floor fight.
+     * Rolls a set of NPC modifiers for a Boss floor OR post-50 Ascended floor fight.
+     * Supports stacking modifier ranks on deep Ascension III / Paragon floors!
      */
     fun rollBossModifiers(floor: Int): Map<String, Int> {
-        val count = bossModifierCountFor(floor)
-        if (count <= 0 || bossEligible.isEmpty()) return emptyMap()
-        val pool = bossEligible.toMutableList()
+        val diff = RoguelikeScaling.forFloor(floor)
+        val totalSlots = diff.enemyAffixCount
+        if (totalSlots <= 0 || bossEligible.isEmpty()) return emptyMap()
+        val maxStack = diff.maxAffixStack
         val rolled = linkedMapOf<String, Int>()
-        repeat(count) {
-            if (pool.isEmpty()) return@repeat
-            val weighted = pool.map { mod ->
+        repeat(totalSlots) {
+            val candidates = bossEligible.filter { mod ->
+                val cur = rolled[mod.id] ?: 0
+                val isStackable = mod.maxStacks > 1 || mod.effect.extraShields > 0 || mod.effect.thornTargets > 0 || mod.effect.startKings > 0 || mod.effect.extraPawns > 0 || mod.effect.extraKnights > 0 || mod.effect.extraRooks > 0 || mod.effect.freezeOnCapture > 0
+                cur == 0 || (isStackable && cur < maxStack)
+            }
+            if (candidates.isEmpty()) return@repeat
+            val weighted = candidates.map { mod ->
                 val tierBoost = when (mod.rarity) {
                     UpgradeRarity.COMMON -> 0
                     UpgradeRarity.RARE -> (floor / 5) * 3
                     UpgradeRarity.EPIC -> (floor / 5) * 4
                     UpgradeRarity.RELIC -> if (floor >= 10) (floor / 5) * 3 else 2
                 }
-                mod to (mod.rarity.weight + tierBoost)
+                val alreadyPickedPenalty = if ((rolled[mod.id] ?: 0) > 0) 0.55 else 1.0
+                mod to ((mod.rarity.weight + tierBoost) * alreadyPickedPenalty).toInt().coerceAtLeast(1)
             }
             val totalWeight = weighted.sumOf { it.second }.coerceAtLeast(1)
             var pick = (0 until totalWeight).random()
@@ -226,8 +265,7 @@ object RogueModifierCatalog {
                     break
                 }
             }
-            rolled[chosen.id] = 1
-            pool.remove(chosen)
+            rolled[chosen.id] = (rolled[chosen.id] ?: 0) + 1
         }
         return rolled
     }
@@ -238,9 +276,19 @@ object RogueModifierCatalog {
         count: Int = 3,
         excludeIds: Set<String> = emptySet(),
     ): List<RogueModifier> {
-        val eligible = all.filter { mod ->
+        val unmaxed = all.filter { mod ->
             (activeModifiers[mod.id] ?: 0) < mod.maxStacks
-        }.ifEmpty { all }
+        }
+        // When every modifier is maxed (very deep post-50 runs), never offer dead 1-stack booleans!
+        val eligible = unmaxed.ifEmpty {
+            all.filter { mod ->
+                mod.maxStacks > 1 ||
+                    mod.effect.extraShields > 0 ||
+                    mod.effect.reviveCount > 0 ||
+                    mod.effect.rewardBonusPct > 0 ||
+                    mod.category == ModifierCategory.CURSE
+            }.ifEmpty { all }
+        }
 
         // Prefer fresh choices when rerolling if enough eligible modifiers exist.
         val preferredPool = eligible.filterNot { it.id in excludeIds }
@@ -256,7 +304,9 @@ object RogueModifierCatalog {
                     UpgradeRarity.EPIC -> (floor * 4).coerceAtLeast(2)
                     UpgradeRarity.RELIC -> if (floor >= 2) floor * 3 else 2
                 }
-                mod to (mod.rarity.weight + floorBoost)
+                val cursePost40Boost = if (floor >= 40 && mod.category == ModifierCategory.CURSE) 16 else 0
+                val apexPost50Boost = if (floor >= 50 && mod.maxStacks >= 3) 12 else 0
+                mod to (mod.rarity.weight + floorBoost + cursePost40Boost + apexPost50Boost)
             }
             val totalWeight = weighted.sumOf { it.second }.coerceAtLeast(1)
             var pick = (0 until totalWeight).random()

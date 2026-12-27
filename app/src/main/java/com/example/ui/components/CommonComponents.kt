@@ -59,8 +59,15 @@ import com.example.ui.LocalGraphicsQuality
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
 import com.example.ui.theme.BurnishedCrimson
+import com.example.ui.theme.EclipseMagenta
+import com.example.ui.theme.LocalYandereMode
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.RoyalArmorGold
+import com.example.ui.theme.SakuraBlush
+import com.example.ui.theme.SakuraRose
+import com.example.ui.theme.VelvetPlumOutline
+import com.example.ui.theme.VelvetPlumVoid
 
 /**
  * Subtle ambient candlelight and oxblood radial glow layered over the crypt void.
@@ -68,8 +75,17 @@ import com.example.ui.theme.ObsidianOutline
 @Composable
 fun Modifier.gothicCryptBackdrop(): Modifier {
     val quality = LocalGraphicsQuality.current
+    val yandere = LocalYandereMode.current
     return this.drawBehind {
-        drawRect(ObsidianNight)
+        if (yandere) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(VelvetPlumVoid, Color(0xFF260D21), VelvetPlumVoid),
+                ),
+            )
+        } else {
+            drawRect(ObsidianNight)
+        }
         if (quality == GraphicsQuality.LOW) return@drawBehind
 
         val glowScale = when (quality) {
@@ -78,32 +94,47 @@ fun Modifier.gothicCryptBackdrop(): Modifier {
             GraphicsQuality.HIGH -> 1.0f
             GraphicsQuality.ULTRA -> 1.32f
         }
+        val topLeftGlow = if (yandere) SakuraRose else BurnishedCrimson
+        val rightGlow = if (yandere) EclipseMagenta else BrassGold
+        val shaftColor = if (yandere) SakuraBlush else BrassGoldBright
+        val bottomRim = if (yandere) RoyalArmorGold.copy(alpha = 0.09f) else Color(0xFF3E4E7A).copy(alpha = 0.08f)
+
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(BurnishedCrimson.copy(alpha = 0.14f * glowScale), Color.Transparent),
+                colors = listOf(topLeftGlow.copy(alpha = (if (yandere) 0.22f else 0.14f) * glowScale), Color.Transparent),
                 center = Offset(size.width * 0.15f, size.height * 0.10f),
-                radius = size.width * 0.9f,
+                radius = size.width * 0.95f,
             ),
             center = Offset(size.width * 0.15f, size.height * 0.10f),
-            radius = size.width * 0.9f,
+            radius = size.width * 0.95f,
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(BrassGold.copy(alpha = 0.10f * glowScale), Color.Transparent),
+                colors = listOf(rightGlow.copy(alpha = (if (yandere) 0.18f else 0.10f) * glowScale), Color.Transparent),
                 center = Offset(size.width * 0.88f, size.height * 0.22f),
-                radius = size.width * 0.8f,
+                radius = size.width * 0.85f,
             ),
             center = Offset(size.width * 0.88f, size.height * 0.22f),
-            radius = size.width * 0.8f,
+            radius = size.width * 0.85f,
         )
+        if (yandere) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(SakuraRose.copy(alpha = 0.14f * glowScale), Color.Transparent),
+                    center = Offset(size.width * 0.50f, size.height * 0.92f),
+                    radius = size.width * 0.9f,
+                ),
+                center = Offset(size.width * 0.50f, size.height * 0.92f),
+                radius = size.width * 0.9f,
+            )
+        }
         if (quality.enableSpecularBloom) {
-            // Subtle volumetric cathedral diagonal light shaft + cool bottom rim
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        BrassGoldBright.copy(alpha = 0.08f),
+                        shaftColor.copy(alpha = 0.085f),
                         Color.Transparent,
-                        Color(0xFF3E4E7A).copy(alpha = 0.08f),
+                        bottomRim,
                     ),
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height),
@@ -120,16 +151,15 @@ fun Modifier.gothicCryptBackdrop(): Modifier {
                 path = shaft,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        BrassGoldBright.copy(alpha = 0.055f),
-                        BrassGold.copy(alpha = 0.015f),
+                        shaftColor.copy(alpha = 0.06f),
+                        rightGlow.copy(alpha = 0.018f),
                         Color.Transparent,
                     ),
                 ),
             )
-            // Soft cinematic depth vignette around screen edges
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f)),
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = if (yandere) 0.28f else 0.34f)),
                     center = Offset(size.width / 2f, size.height * 0.44f),
                     radius = size.maxDimension * 0.68f,
                 ),
@@ -194,6 +224,13 @@ fun GothicFrameCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val quality = LocalGraphicsQuality.current
+    val yandere = LocalYandereMode.current
+    val resolvedBorder = if (yandere && borderColor == ObsidianOutline.copy(alpha = 0.7f)) {
+        VelvetPlumOutline.copy(alpha = 0.85f)
+    } else borderColor
+    val resolvedInner = if (yandere && innerLineColor == BrassGold.copy(alpha = 0.22f)) {
+        SakuraRose.copy(alpha = 0.30f)
+    } else innerLineColor
     val elevation = when (quality) {
         GraphicsQuality.LOW -> 0.dp
         GraphicsQuality.MEDIUM -> 4.dp
@@ -202,11 +239,11 @@ fun GothicFrameCard(
     }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(if (yandere) 14.dp else 10.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             width = if (quality.enable25DDepth) 1.25.dp else 1.dp,
-            color = if (quality.enable25DDepth) borderColor.copy(alpha = 0.92f) else borderColor,
+            color = if (quality.enable25DDepth) resolvedBorder.copy(alpha = 0.92f) else resolvedBorder,
         ),
         shadowElevation = elevation,
     ) {
@@ -233,7 +270,7 @@ fun GothicFrameCard(
                     .padding(3.dp)
                     .then(
                         if (quality >= GraphicsQuality.MEDIUM) {
-                            Modifier.border(0.75.dp, innerLineColor, RoundedCornerShape(7.dp))
+                            Modifier.border(0.75.dp, resolvedInner, RoundedCornerShape(if (yandere) 10.dp else 7.dp))
                         } else Modifier,
                     )
                     .padding(14.dp),

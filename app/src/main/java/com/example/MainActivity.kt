@@ -74,13 +74,16 @@ import com.example.audio.RivalVoiceManager
 import com.example.audio.SoundEffectsManager
 import com.example.data.AccountAvatarStore
 import com.example.data.AccountCacheManager
+import com.example.data.AccountFrameStore
 import com.example.data.CloudSaveManager
 import com.example.data.CloudSaveState
 import com.example.data.ComboSkinStore
 import com.example.data.LocalGameRepository
 import com.example.data.MusicTrackStore
+import com.example.data.RivalSkinStore
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
+import com.example.game.RivalSkinCatalog
 import com.example.legal.EulaPreferences
 import com.example.ui.AppScreen
 import com.example.ui.GraphicsQuality
@@ -88,7 +91,11 @@ import com.example.ui.HapticCue
 import com.example.ui.LocalGraphicsQuality
 import com.example.ui.RogueCheckersViewModel
 import com.example.ui.UiState
+import com.example.ui.components.RivalBattleCutInOverlay
+import com.example.ui.components.RivalCompanionOverlay
+import com.example.ui.components.YandereAmbientBackdrop
 import com.example.ui.screens.AchievementsScreen
+import com.example.ui.screens.AgeGateScreen
 import com.example.ui.screens.EulaScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.GrimoireScreen
@@ -101,6 +108,8 @@ import com.example.ui.theme.BrassGoldBright
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.RogueCheckersTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -157,7 +166,21 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
 @Composable
 private fun AppContent() {
     val context = LocalContext.current
+    var ageConfirmed by remember(context) { mutableStateOf(EulaPreferences.isAgeConfirmed(context)) }
     var eulaAccepted by remember(context) { mutableStateOf(EulaPreferences.isEulaAccepted(context)) }
+
+    if (!ageConfirmed) {
+        AgeGateScreen(
+            onConfirm18Plus = {
+                EulaPreferences.confirmAge18Plus(context)
+                ageConfirmed = true
+            },
+            onExit = {
+                context.findActivity()?.finishAffinity()
+            },
+        )
+        return
+    }
 
     if (!eulaAccepted) {
         EulaScreen(
@@ -205,6 +228,9 @@ private fun OfflineGameShell(
                     musicTrackStore = MusicTrackStore(app, currentUserId),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
+                    rivalSkinStore = RivalSkinStore,
+                    appContext = app.applicationContext,
+                    accountFrameStore = AccountFrameStore(app, currentUserId),
                 ).apply {
                     setMusicEnabled(savedMusic)
                     setSoundEnabled(savedSound)
@@ -374,6 +400,33 @@ private fun OfflineGameShell(
         }
     }
 
+    var pendingRivalPortraitSkinId by remember { mutableStateOf<String?>(null) }
+    val handlePickedRivalPortrait: (Uri?) -> Unit = { uri ->
+        val skinId = pendingRivalPortraitSkinId
+        pendingRivalPortraitSkinId = null
+        if (uri != null && skinId != null) {
+            scope.launch {
+                val savedPath = withContext(Dispatchers.IO) {
+                    RivalSkinStore.importCustomPortrait(context, skinId, uri)
+                }
+                if (savedPath != null) {
+                    vm.refreshCustomPortraitPaths()
+                    snackbarHostState.showSnackbar("Custom rival portrait saved.")
+                } else {
+                    snackbarHostState.showSnackbar("Could not load selected image.")
+                }
+            }
+        }
+    }
+    val pickRivalPortraitLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = handlePickedRivalPortrait,
+    )
+    val fallbackPickRivalPortraitLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = handlePickedRivalPortrait,
+    )
+
     val createCloudSaveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -524,6 +577,11 @@ private fun OfflineGameShell(
     val achievementProgress by vm.achievementProgress.collectAsStateWithLifecycle()
     val comboSkinState by vm.comboSkinState.collectAsStateWithLifecycle()
     val musicTrackState by vm.musicTrackState.collectAsStateWithLifecycle()
+    val accountFrameState by vm.accountFrameState.collectAsStateWithLifecycle()
+    val rivalSkinState by vm.rivalSkinState.collectAsStateWithLifecycle()
+    val activeCutIn by vm.activeCutIn.collectAsStateWithLifecycle()
+    val activeBattleTransition by vm.activeBattleTransition.collectAsStateWithLifecycle()
+    val activeUiReaction by vm.activeUiReaction.collectAsStateWithLifecycle()
     var previewingMusicId by remember { mutableStateOf<String?>(null) }
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
     val soundEnabled by vm.soundEnabled.collectAsStateWithLifecycle()
@@ -705,7 +763,26 @@ private fun OfflineGameShell(
         }
     }
 
+    val yandereModeActive = rivalSkinState.yandereModeEnabled ||
+        profile.equippedBoardSkin == "yandere_heart" ||
+        profile.equippedPieceSkin == "yandere_heart_pieces" ||
+        comboSkinState.equippedId == "combo_yandere_heart"
+    val playerRivalSkin = remember(rivalSkinState.equippedPlayerRivalId) {
+        RivalSkinCatalog.getPlayerRival(rivalSkinState.equippedPlayerRivalId)
+    }
+    val opponentRivalSkin = remember(rivalSkinState.equippedOpponentRivalId) {
+        RivalSkinCatalog.getOpponentRival(rivalSkinState.equippedOpponentRivalId)
+    }
+
+    LaunchedEffect(yandereModeActive) {
+        if (yandereModeActive && screen == AppScreen.HOME) {
+            vm.emitUiReaction(com.example.audio.RivalUiTrigger.HOME_GREET, force = false, speak = false)
+        }
+    }
+
+    RogueCheckersTheme(yandereMode = yandereModeActive) {
     CompositionLocalProvider(LocalGraphicsQuality provides graphicsQuality) {
+    Box(modifier = Modifier.fillMaxSize()) {
     if (screen == AppScreen.GAME) {
         Box(modifier = Modifier.fillMaxSize()) {
             GameScreen(
@@ -730,7 +807,19 @@ private fun OfflineGameShell(
                 onProceedUpgradeDraft = vm::proceedToUpgradeDraft,
                 onReturnHome = { vm.navigateTo(AppScreen.HOME) },
                 activeTalkingCue = activeTalkingCue,
+                activeCutIn = activeCutIn,
+                rivalSkinState = rivalSkinState,
+                yandereModeActive = yandereModeActive,
+                onPokeRival = vm::pokeRival,
+                onDismissCutIn = vm::dismissCutIn,
+                activeBattleTransition = activeBattleTransition,
+                onDismissBattleTransition = vm::dismissBattleTransition,
+                onToggleBattleTransitions = vm::setBattleTransitionsEnabled,
+                onToggleYandereMode = vm::setYandereModeEnabled,
+                onSelectCutInMode = vm::setCutInDisplayMode,
+                onToggleUiFlirt = vm::setUiFlirtEnabled,
             )
+            YandereAmbientBackdrop()
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
@@ -739,19 +828,22 @@ private fun OfflineGameShell(
                     .padding(16.dp),
             )
         }
-        return@CompositionLocalProvider
+        return@Box
     }
 
     if (screen == AppScreen.UPGRADE_DRAFT) {
-        UpgradeDraftScreen(
-            state = gameState,
-            playerCoins = profile.coins,
-            onSelectUpgrade = vm::selectUpgradeAndAdvanceFloor,
-            onReroll = vm::rerollUpgradeDraft,
-            onPaidReroll = vm::paidRerollUpgradeDraft,
-            onBackHome = { vm.navigateTo(AppScreen.HOME) },
-        )
-        return@CompositionLocalProvider
+        Box(modifier = Modifier.fillMaxSize()) {
+            UpgradeDraftScreen(
+                state = gameState,
+                playerCoins = profile.coins,
+                onSelectUpgrade = vm::selectUpgradeAndAdvanceFloor,
+                onReroll = vm::rerollUpgradeDraft,
+                onPaidReroll = vm::paidRerollUpgradeDraft,
+                onBackHome = { vm.navigateTo(AppScreen.HOME) },
+            )
+            YandereAmbientBackdrop()
+        }
+        return@Box
     }
 
     if (screen == AppScreen.ACHIEVEMENTS) {
@@ -761,6 +853,7 @@ private fun OfflineGameShell(
                 onBack = { vm.navigateBack() },
                 onOpenReliquary = { vm.navigateTo(AppScreen.SKINS) },
             )
+            YandereAmbientBackdrop()
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
@@ -769,21 +862,27 @@ private fun OfflineGameShell(
                     .padding(16.dp),
             )
         }
-        return@CompositionLocalProvider
+        return@Box
     }
 
     if (screen == AppScreen.GRIMOIRE) {
-        GrimoireScreen(onBack = { vm.navigateBack() })
-        return@CompositionLocalProvider
+        Box(modifier = Modifier.fillMaxSize()) {
+            GrimoireScreen(onBack = { vm.navigateBack() })
+            YandereAmbientBackdrop()
+        }
+        return@Box
     }
 
     if (screen == AppScreen.EULA) {
-        EulaScreen(
-            isGateMode = false,
-            acceptedAtMillis = EulaPreferences.acceptedTimestampMillis(context),
-            onBack = { vm.navigateBack() },
-        )
-        return@CompositionLocalProvider
+        Box(modifier = Modifier.fillMaxSize()) {
+            EulaScreen(
+                isGateMode = false,
+                acceptedAtMillis = EulaPreferences.acceptedTimestampMillis(context),
+                onBack = { vm.navigateBack() },
+            )
+            YandereAmbientBackdrop()
+        }
+        return@Box
     }
 
     if (screen == AppScreen.SKINS || screen == AppScreen.LEADERBOARD) {
@@ -800,13 +899,13 @@ private fun OfflineGameShell(
         )
 
         Scaffold(
-            containerColor = ObsidianNight,
+            containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (!useNavRail) {
                     NavigationBar(
-                        containerColor = ObsidianSurface,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp,
                     ) {
                         navItems.forEach { (dest, label, icons) ->
@@ -822,9 +921,9 @@ private fun OfflineGameShell(
                                 },
                                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ObsidianNight,
-                                    selectedTextColor = BrassGoldBright,
-                                    indicatorColor = BrassGold,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
@@ -842,7 +941,7 @@ private fun OfflineGameShell(
             ) {
                 if (useNavRail) {
                     NavigationRail(
-                        containerColor = ObsidianSurface,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         header = { },
                     ) {
                         navItems.forEach { (dest, label, icons) ->
@@ -858,9 +957,9 @@ private fun OfflineGameShell(
                                 },
                                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ObsidianNight,
-                                    selectedTextColor = BrassGoldBright,
-                                    indicatorColor = BrassGold,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
@@ -933,17 +1032,50 @@ private fun OfflineGameShell(
                             onToggleHaptics = onToggleHaptics,
                             graphicsQuality = graphicsQuality,
                             onSetGraphicsQuality = onSetGraphicsQuality,
+                            yandereModeActive = yandereModeActive,
+                            uiFlirtEnabled = rivalSkinState.uiFlirtEnabled,
+                            onToggleYandereMode = vm::setYandereModeEnabled,
+                            onToggleUiFlirt = vm::setUiFlirtEnabled,
+                            onMenuPeekReaction = {
+                                vm.emitUiReaction(com.example.audio.RivalUiTrigger.MENU_PEEK)
+                            },
+                            accountFrame = com.example.game.AccountFrameCatalog.getFrame(accountFrameState.equippedId),
                         )
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,
                             comboSkinState = comboSkinState,
                             musicTrackState = musicTrackState,
+                            accountFrameState = accountFrameState,
+                            avatarBitmap = avatarBitmap,
+                            rivalSkinState = rivalSkinState,
+                            yandereModeActive = yandereModeActive,
                             unlockedAchievementIds = achievementProgress.unlockedIds,
                             previewingMusicId = previewingMusicId,
                             onSelectBoardSkin = vm::purchaseOrEquipBoardSkin,
                             onSelectPieceSkin = vm::purchaseOrEquipPieceSkin,
                             onSelectComboSkin = vm::purchaseOrEquipComboSkin,
                             onSelectMusicTrack = vm::purchaseOrEquipMusicTrack,
+                            onSelectAccountFrame = vm::purchaseOrEquipAccountFrame,
+                            onToggleYandereMode = vm::setYandereModeEnabled,
+                            onSelectCutInMode = vm::setCutInDisplayMode,
+                            onToggleUiFlirt = vm::setUiFlirtEnabled,
+                            onSelectRivalSkin = vm::purchaseOrEquipRivalSkin,
+                            onPickCustomRivalPortrait = { skin ->
+                                pendingRivalPortraitSkinId = skin.id
+                                runCatching {
+                                    pickRivalPortraitLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                }.onFailure {
+                                    runCatching { fallbackPickRivalPortraitLauncher.launch("image/*") }
+                                }
+                            },
+                            onResetCustomRivalPortrait = { skin ->
+                                RivalSkinStore.clearCustomPortrait(context, skin.id)
+                                vm.refreshCustomPortraitPaths()
+                                scope.launch { snackbarHostState.showSnackbar("Reset ${skin.name} portrait.") }
+                            },
+                            onPreviewRivalCutIn = vm::previewRivalCutIn,
                             onPreviewSound = { bId, pId ->
                                 if (soundEnabled) soundManager.previewCombo(bId, pId)
                             },
@@ -977,9 +1109,35 @@ private fun OfflineGameShell(
                         }
                         else -> Unit
                     }
+                    YandereAmbientBackdrop()
+                    if (screen == AppScreen.SKINS) {
+                        RivalBattleCutInOverlay(
+                            cutIn = activeCutIn,
+                            playerSkin = playerRivalSkin,
+                            opponentSkin = opponentRivalSkin,
+                            playerCustomPath = rivalSkinState.customPortraitPaths[playerRivalSkin.id],
+                            opponentCustomPath = rivalSkinState.customPortraitPaths[opponentRivalSkin.id],
+                            onDismiss = vm::dismissCutIn,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                        )
+                    }
+                    RivalCompanionOverlay(
+                        reaction = activeUiReaction,
+                        playerSkin = playerRivalSkin,
+                        opponentSkin = opponentRivalSkin,
+                        playerCustomPath = rivalSkinState.customPortraitPaths[playerRivalSkin.id],
+                        opponentCustomPath = rivalSkinState.customPortraitPaths[opponentRivalSkin.id],
+                        onPokeSpeaker = vm::pokeRival,
+                        onDismiss = vm::dismissUiReaction,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
             }
         }
+    }
+    }
     }
     }
 }

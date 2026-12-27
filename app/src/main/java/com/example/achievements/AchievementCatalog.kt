@@ -20,7 +20,14 @@ data class AchievementDef(
     val rewardBoardSkinId: String? = null,
     val rewardPieceSkinId: String? = null,
     val rewardComboSkinId: String? = null,
-    val isSecretReward: Boolean = rewardBoardSkinId != null || rewardPieceSkinId != null || rewardComboSkinId != null,
+    val rewardFrameId: String? = null,
+    val rewardMusicTrackId: String? = null,
+    val isSecretReward: Boolean =
+        rewardBoardSkinId != null ||
+            rewardPieceSkinId != null ||
+            rewardComboSkinId != null ||
+            rewardFrameId != null ||
+            rewardMusicTrackId != null,
 )
 
 object AchievementCatalog {
@@ -65,6 +72,82 @@ object AchievementCatalog {
             category = AchievementCategory.ROGUELIKE,
             rewardBoardSkinId = "ember_sanctuary",
         ),
+        AchievementDef(
+            id = "rogue_floor_25",
+            title = "Dusk Breaker",
+            description = "Clear Floor 25 in Crypt Run. Unlocks the Dusk Breaker account frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_dusk_breaker",
+        ),
+        AchievementDef(
+            id = "rogue_floor_50",
+            title = "Crypt Monarch",
+            description = "Defeat the Floor 50 Boss and unlock Ascension tiers. Unlocks the Crypt Monarch frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_crypt_monarch",
+        ),
+        AchievementDef(
+            id = "rogue_asc_1",
+            title = "Risen Conqueror",
+            description = "Clear Floor 55 inside Ascension I: Risen Sanctum.",
+            category = AchievementCategory.ROGUELIKE,
+        ),
+        AchievementDef(
+            id = "rogue_asc_2",
+            title = "Eclipse Vanquisher",
+            description = "Clear Floor 70 inside Ascension II: Eclipse Citadel. Unlocks the Eclipse Corona frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_eclipse_citadel",
+        ),
+        AchievementDef(
+            id = "rogue_asc_3",
+            title = "Abyssal Legend",
+            description = "Clear Floor 85 inside Ascension III: Crimson Abyss. Unlocks the Abyssal Thorns frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_crimson_abyss",
+        ),
+        AchievementDef(
+            id = "rogue_floor_100",
+            title = "Eternity Sovereign",
+            description = "Clear Floor 100 in the Paragon Eternity Throne. Unlocks the hidden Eternity Prism frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_eternity_prism",
+        ),
+        AchievementDef(
+            id = "rogue_score_25000",
+            title = "Phoenix Ascendant",
+            description = "Score 25,000+ points in a single Crypt Run. Unlocks the hidden Phoenix Halo frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_phoenix_halo",
+        ),
+        AchievementDef(
+            id = "rogue_score_100000",
+            title = "Crown of Scores",
+            description = "Score 100,000+ points in a single Crypt Run. Unlocks the Eternal Crown of Eternity disc.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardMusicTrackId = "music_eternity_throne",
+        ),
+        AchievementDef(
+            id = "synergy_master",
+            title = "Resonance Sovereign",
+            description = "Clear a Crypt Run floor with 3 or more active Modifier Synergies. Unlocks the Devoted Velvet frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_yandere_velvet",
+        ),
+        AchievementDef(
+            id = "curse_pact_5",
+            title = "Oath of Ruin",
+            description = "Clear a Crypt Run floor with 5+ Curse stacks bound. Unlocks the Eternal Crimson Abyss board.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardBoardSkinId = "crimson_abyss",
+        ),
+        AchievementDef(
+            id = "capture_100_career",
+            title = "Century Reaper",
+            description = "Claim 100+ total enemy captures in a single Crypt Run. Unlocks the Ascendant Eclipse Citadel combo meter.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardComboSkinId = "combo_eclipse_citadel",
+        ),
 
         // Single Player vs Computer
         AchievementDef(
@@ -89,9 +172,10 @@ object AchievementCatalog {
         AchievementDef(
             id = "ai_trifecta",
             title = "Automaton Slayer",
-            description = "Defeat Novice, Knight, and Inquisitor Computer opponents. Unlocks a hidden animated piece set.",
+            description = "Defeat Novice, Knight, and Inquisitor Computer opponents. Unlocks animated pieces & the Storm Sovereign frame.",
             category = AchievementCategory.SINGLE_PLAYER,
             rewardPieceSkinId = "storm_leviathan",
+            rewardFrameId = "frame_storm_sovereign",
         ),
 
         // Match Mastery
@@ -105,8 +189,9 @@ object AchievementCatalog {
         AchievementDef(
             id = "veteran_10",
             title = "Seasoned Tactician",
-            description = "Win 10 matches across Crypt Run or vs Computer modes.",
+            description = "Win 10 matches across Crypt Run or vs Computer modes. Unlocks the Sovereign Laurel frame.",
             category = AchievementCategory.MASTERY,
+            rewardFrameId = "frame_sovereign_laurel",
         ),
         AchievementDef(
             id = "combo_3_chain",

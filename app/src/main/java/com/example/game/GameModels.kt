@@ -98,6 +98,20 @@ data class ModifierEffect(
     val rewardBonusPct: Int = 0,
     val extraKnights: Int = 0,
     val extraRooks: Int = 0,
+    val kingCaptureSmite: Int = 0,
+    val emberOnMultiJump: Boolean = false,
+    val slayEliteBlast: Boolean = false,
+    val wardAllKingsOnCrown: Boolean = false,
+    val emberOnDefendBlock: Boolean = false,
+    val chessPieceShields: Int = 0,
+    val chessPieceThorns: Boolean = false,
+    val crownOnKingSlay: Boolean = false,
+    val freezeKingFirst: Boolean = false,
+    val smiteOnFrozenCapture: Boolean = false,
+    val freezeOnMultiJump: Int = 0,
+    val enemyExtraKnight: Int = 0,
+    val enemyExtraRook: Int = 0,
+    val playerStartFrozen: Int = 0,
 )
 
 data class RogueModifier(
@@ -168,6 +182,20 @@ data class AggregatedModifiers(
     val rewardBonusPct: Int = 0,
     val extraKnights: Int = 0,
     val extraRooks: Int = 0,
+    val kingCaptureSmite: Int = 0,
+    val emberOnMultiJump: Boolean = false,
+    val slayEliteBlast: Boolean = false,
+    val wardAllKingsOnCrown: Boolean = false,
+    val emberOnDefendBlock: Boolean = false,
+    val chessPieceShields: Int = 0,
+    val chessPieceThorns: Boolean = false,
+    val crownOnKingSlay: Boolean = false,
+    val freezeKingFirst: Boolean = false,
+    val smiteOnFrozenCapture: Boolean = false,
+    val freezeOnMultiJump: Int = 0,
+    val enemyExtraKnight: Int = 0,
+    val enemyExtraRook: Int = 0,
+    val playerStartFrozen: Int = 0,
 ) {
     companion object {
         fun from(active: Map<String, Int>): AggregatedModifiers {
@@ -227,6 +255,20 @@ data class AggregatedModifiers(
             var rewardBonusPct = 0
             var extraKnights = 0
             var extraRooks = 0
+            var kingCaptureSmite = 0
+            var emberOnMultiJump = false
+            var slayEliteBlast = false
+            var wardAllKingsOnCrown = false
+            var emberOnDefendBlock = false
+            var chessPieceShields = 0
+            var chessPieceThorns = false
+            var crownOnKingSlay = false
+            var freezeKingFirst = false
+            var smiteOnFrozenCapture = false
+            var freezeOnMultiJump = 0
+            var enemyExtraKnight = 0
+            var enemyExtraRook = 0
+            var playerStartFrozen = 0
 
             for ((id, stacks) in active) {
                 if (stacks <= 0) continue
@@ -294,6 +336,20 @@ data class AggregatedModifiers(
                 rewardBonusPct += e.rewardBonusPct * stacks
                 extraKnights += e.extraKnights * stacks
                 extraRooks += e.extraRooks * stacks
+                kingCaptureSmite += e.kingCaptureSmite * stacks
+                if (e.emberOnMultiJump) emberOnMultiJump = true
+                if (e.slayEliteBlast) slayEliteBlast = true
+                if (e.wardAllKingsOnCrown) wardAllKingsOnCrown = true
+                if (e.emberOnDefendBlock) emberOnDefendBlock = true
+                chessPieceShields += e.chessPieceShields * stacks
+                if (e.chessPieceThorns) chessPieceThorns = true
+                if (e.crownOnKingSlay) crownOnKingSlay = true
+                if (e.freezeKingFirst) freezeKingFirst = true
+                if (e.smiteOnFrozenCapture) smiteOnFrozenCapture = true
+                freezeOnMultiJump += e.freezeOnMultiJump * stacks
+                enemyExtraKnight += e.enemyExtraKnight * stacks
+                enemyExtraRook += e.enemyExtraRook * stacks
+                playerStartFrozen += e.playerStartFrozen * stacks
             }
 
             return AggregatedModifiers(
@@ -353,6 +409,20 @@ data class AggregatedModifiers(
                 rewardBonusPct = rewardBonusPct.coerceAtLeast(0),
                 extraKnights = extraKnights.coerceIn(0, 3),
                 extraRooks = extraRooks.coerceIn(0, 3),
+                kingCaptureSmite = kingCaptureSmite.coerceAtMost(3),
+                emberOnMultiJump = emberOnMultiJump,
+                slayEliteBlast = slayEliteBlast,
+                wardAllKingsOnCrown = wardAllKingsOnCrown,
+                emberOnDefendBlock = emberOnDefendBlock,
+                chessPieceShields = chessPieceShields.coerceAtMost(4),
+                chessPieceThorns = chessPieceThorns,
+                crownOnKingSlay = crownOnKingSlay,
+                freezeKingFirst = freezeKingFirst,
+                smiteOnFrozenCapture = smiteOnFrozenCapture,
+                freezeOnMultiJump = freezeOnMultiJump.coerceAtMost(2),
+                enemyExtraKnight = enemyExtraKnight.coerceAtMost(3),
+                enemyExtraRook = enemyExtraRook.coerceAtMost(3),
+                playerStartFrozen = playerStartFrozen.coerceAtMost(2),
             )
         }
     }
@@ -441,6 +511,8 @@ enum class SkinTier(val label: String, val accentColor: Color) {
     MASTERWORK("Masterwork", Color(0xFF63A8E8)),
     LEGENDARY("Legendary", Color(0xFFF0C66B)),
     MYTHIC("Mythic", Color(0xFFE84370)),
+    ASCENDANT("Ascendant", Color(0xFF38BDF8)),
+    ETERNAL("Eternal", Color(0xFFFF7AD9)),
 }
 
 enum class BoardSkinStyle {
@@ -540,4 +612,6 @@ data class GameOutcomeInfo(
     val boardSize: Int = CheckersEngine.BOARD_SIZE,
     val totalMultiplier: Double = 1.0,
     val aiConcededReason: String? = null,
+    val ascensionBonusPct: Int = 0,
+    val ascensionLabel: String = "",
 )

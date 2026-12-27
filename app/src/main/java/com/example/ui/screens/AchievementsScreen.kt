@@ -56,8 +56,10 @@ import com.example.achievements.AchievementCatalog
 import com.example.achievements.AchievementCategory
 import com.example.achievements.AchievementDef
 import com.example.achievements.AchievementProgress
+import com.example.game.AccountFrameCatalog
 import com.example.game.ComboSkinCatalog
 import com.example.game.GameMode
+import com.example.game.MusicTrackCatalog
 import com.example.game.SkinCatalog
 import com.example.ui.components.GothicDivider
 import com.example.ui.components.GothicFrameCard
@@ -72,7 +74,7 @@ private enum class AchievementFilter(val label: String) {
     ROGUELIKE("Crypt Run"),
     SINGLE_PLAYER("Single Player"),
     MASTERY("Mastery"),
-    SECRET_SKINS("Secret Skins"),
+    SECRET_SKINS("Rewards"),
 }
 
 @Composable
@@ -226,7 +228,7 @@ fun AchievementsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Secret Skins: $secretUnlocked / $secretTotal",
+                            text = "Rewards: $secretUnlocked / $secretTotal",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = BrassGoldBright,
@@ -295,18 +297,15 @@ private fun AchievementCard(
         AchievementCategory.MASTERY -> BrassGoldBright
     }
 
-    val rewardName = when {
-        achievement.rewardBoardSkinId != null -> SkinCatalog.getBoardSkin(achievement.rewardBoardSkinId).name
-        achievement.rewardPieceSkinId != null -> SkinCatalog.getPieceSkin(achievement.rewardPieceSkinId).name
-        achievement.rewardComboSkinId != null -> ComboSkinCatalog.getComboSkin(achievement.rewardComboSkinId).name
-        else -> null
+    val rewardLabels = buildList {
+        achievement.rewardBoardSkinId?.let { add(SkinCatalog.getBoardSkin(it).name to "Animated Board") }
+        achievement.rewardPieceSkinId?.let { add(SkinCatalog.getPieceSkin(it).name to "Animated Pieces") }
+        achievement.rewardComboSkinId?.let { add(ComboSkinCatalog.getComboSkin(it).name to "Combo Meter") }
+        achievement.rewardFrameId?.let { add(AccountFrameCatalog.getFrame(it).name to "Account Frame") }
+        achievement.rewardMusicTrackId?.let { add(MusicTrackCatalog.getTrack(it).title to "Music Disc") }
     }
-    val rewardKind = when {
-        achievement.rewardBoardSkinId != null -> "Animated Board"
-        achievement.rewardPieceSkinId != null -> "Animated Pieces"
-        achievement.rewardComboSkinId != null -> "Animated Combo Meter"
-        else -> ""
-    }
+    val rewardName = rewardLabels.takeIf { it.isNotEmpty() }?.joinToString(" + ") { "${it.first} (${it.second})" }
+    val rewardKind = rewardLabels.firstOrNull()?.second ?: ""
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -458,7 +457,7 @@ private fun AchievementCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = if (isUnlocked) "Unlocked: $rewardName ($rewardKind)" else "Secret Reward: Hidden $rewardKind",
+                                text = if (isUnlocked) "Unlocked: $rewardName" else "Reward: $rewardKind",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isUnlocked) BrassGoldBright else Color(0xFFD0A8FF),

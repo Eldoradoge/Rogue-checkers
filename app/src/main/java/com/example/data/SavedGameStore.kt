@@ -55,9 +55,11 @@ data class SavedGameSnapshot(
             "Floor $floor cleared • Pick next relic • $modifierCount bound"
         mode == GameMode.ROGUELIKE -> {
             val turnLabel = if (turn == Player.RED) "Your turn" else "Enemy turn"
+            val ascBadge = com.example.game.RoguelikeScaling.forFloor(floor).shortBadge
+            val ascTag = if (ascBadge.isNotEmpty()) " $ascBadge" else ""
             val bossTag = if (CheckersEngine.isBossFloor(floor)) " BOSS" else ""
             val sizeTag = if (boardSize > CheckersEngine.BOARD_SIZE) " • ${boardSize}×${boardSize}" else ""
-            "Floor $floor$bossTag$sizeTag • $turnLabel • $redCount vs $darkCount"
+            "Floor $floor$ascTag$bossTag$sizeTag • $turnLabel • $redCount vs $darkCount"
         }
         mode == GameMode.LOCAL_PVP -> {
             val turnLabel = if (turn == Player.RED) "Crimson's turn" else "Dark's turn"

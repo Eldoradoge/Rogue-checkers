@@ -481,12 +481,26 @@ fun modifierStatTags(
     if (effect.rerollCostDiscount > 0) tags.add("-${effect.rerollCostDiscount}¢ Refresh" to false)
     if (effect.extraBoardColumns > 0) tags.add("+${effect.extraBoardColumns} Col/Row" to false)
     if (effect.rewardBonusPct > 0) tags.add("+${effect.rewardBonusPct}% Score & Coins" to false)
+    if (effect.kingCaptureSmite > 0) tags.add("King Smite ${effect.kingCaptureSmite}" to false)
+    if (effect.emberOnMultiJump) tags.add("Chain Blast" to false)
+    if (effect.slayEliteBlast) tags.add("Elite Blast+Ward" to false)
+    if (effect.wardAllKingsOnCrown) tags.add("Crown All Kings" to false)
+    if (effect.emberOnDefendBlock) tags.add("Defend Blast" to false)
+    if (effect.chessPieceShields > 0) tags.add("Chess +${effect.chessPieceShields} Ward" to false)
+    if (effect.chessPieceThorns) tags.add("Chess Thorns" to false)
+    if (effect.crownOnKingSlay) tags.add("Regicide Crown" to false)
+    if (effect.freezeKingFirst) tags.add("Chill King 2T" to false)
+    if (effect.smiteOnFrozenCapture) tags.add("Rime Smite" to false)
+    if (effect.freezeOnMultiJump > 0) tags.add("Chain Freeze ${effect.freezeOnMultiJump}" to false)
     // Curse / tradeoff tags shown in crimson
     if (effect.playerPawnSacrifice > 0) tags.add("-${effect.playerPawnSacrifice} Own Pawn" to true)
     if (effect.enemyExtraShield > 0) tags.add("+${effect.enemyExtraShield} Foe Ward" to true)
     if (effect.enemyExtraKing > 0) tags.add("+${effect.enemyExtraKing} Foe King" to true)
     if (effect.enemyExtraPawn > 0) tags.add("+${effect.enemyExtraPawn} Foe Pawn" to true)
     if (effect.enemyExtraThorn > 0) tags.add("+${effect.enemyExtraThorn} Foe Thorns" to true)
+    if (effect.enemyExtraKnight > 0) tags.add("+${effect.enemyExtraKnight} Foe Knight" to true)
+    if (effect.enemyExtraRook > 0) tags.add("+${effect.enemyExtraRook} Foe Rook" to true)
+    if (effect.playerStartFrozen > 0) tags.add("Start Frozen ${effect.playerStartFrozen}" to true)
     if (effect.enemyBackstepCurse) tags.add("Foe Backstep" to true)
     if (effect.enemyFlyingCurse) tags.add("Foe Flying King" to true)
     if (effect.enemyEmberCurse) tags.add("Foe Ember" to true)
@@ -844,8 +858,85 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
     if (e.rewardBonusPct > 0) {
         items += MechanicEntry(
             label = "+${e.rewardBonusPct}% Score & Coins Bonus",
-            explanation = "Each stack permanently adds +${e.rewardBonusPct}% to your Score and Sovereign payouts at the end of every battle (stacking up to +125% at Rank 5, and combining additively with Curse multipliers).",
+            explanation = "Each stack permanently adds +${e.rewardBonusPct}% to your Score and Sovereign payouts at the end of every battle (combining additively with Curse and Ascension multipliers).",
             accent = royalGold,
+        )
+    }
+    if (e.kingCaptureSmite > 0) {
+        items += MechanicEntry(
+            label = "King Capture Smite (${e.kingCaptureSmite})",
+            explanation = "Whenever one of your Kings captures an enemy piece, ${e.kingCaptureSmite} smite bolt${if (e.kingCaptureSmite > 1) "s strike" else " strikes"} a foe anywhere on the board.",
+            accent = bladeRed,
+        )
+    }
+    if (e.emberOnMultiJump) {
+        items += MechanicEntry(
+            label = "Shockwave Leap",
+            explanation = "Every multi-jump continuation detonates an Ember blast hitting 1 adjacent enemy around your landing square.",
+            accent = bladeRed,
+        )
+    }
+    if (e.slayEliteBlast) {
+        items += MechanicEntry(
+            label = "Giant Slayer Burst",
+            explanation = "Capturing an enemy King or Chess piece blasts 1 adjacent foe and grants your attacker +1 shield charge.",
+            accent = bladeRed,
+        )
+    }
+    if (e.wardAllKingsOnCrown) {
+        items += MechanicEntry(
+            label = "Paladin's Oath",
+            explanation = "Whenever any pawn is crowned, ALL of your Kings gain +1 shield charge (up to 4 max per King).",
+            accent = aegisBlue,
+        )
+    }
+    if (e.emberOnDefendBlock) {
+        items += MechanicEntry(
+            label = "Tempest Shield",
+            explanation = "When your ward absorbs an enemy capture, it blasts 1 adjacent enemy piece.",
+            accent = aegisBlue,
+        )
+    }
+    if (e.chessPieceShields > 0) {
+        items += MechanicEntry(
+            label = "Chess Armor (+${e.chessPieceShields} Ward)",
+            explanation = "Every starting Chess Knight and Rook begins each battle with +${e.chessPieceShields} shield charge${if (e.chessPieceShields > 1) "s" else ""}.",
+            accent = aegisBlue,
+        )
+    }
+    if (e.chessPieceThorns) {
+        items += MechanicEntry(
+            label = "Chess Thorn Mail",
+            explanation = "Every starting Chess Knight and Rook equips Thorn Mail spikes that retaliate against attackers.",
+            accent = royalGold,
+        )
+    }
+    if (e.crownOnKingSlay) {
+        items += MechanicEntry(
+            label = "Royal Levy",
+            explanation = "Whenever you slay an enemy King, your furthest-forward pawn is immediately promoted into a King!",
+            accent = royalGold,
+        )
+    }
+    if (e.freezeKingFirst) {
+        items += MechanicEntry(
+            label = "Priority King Chill (2 Turns)",
+            explanation = "Opening freezes target enemy Kings first and lock them solid for 2 full turns.",
+            accent = shadowGreen,
+        )
+    }
+    if (e.smiteOnFrozenCapture) {
+        items += MechanicEntry(
+            label = "Rime Shatter",
+            explanation = "Capturing a frozen enemy triggers a smite bolt against another enemy piece on the board.",
+            accent = shadowGreen,
+        )
+    }
+    if (e.freezeOnMultiJump > 0) {
+        items += MechanicEntry(
+            label = "Chain Freeze (${e.freezeOnMultiJump})",
+            explanation = "Multi-jump continuations freeze up to ${e.freezeOnMultiJump} nearby enemy piece${if (e.freezeOnMultiJump > 1) "s" else ""} for 1 turn.",
+            accent = arcanaCyan,
         )
     }
     // Tradeoffs / Curses
@@ -885,6 +976,30 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
         items += MechanicEntry(
             label = "Curse: Enemy Gains +${e.enemyExtraThorn} Thorn Mail",
             explanation = "Outfits ${e.enemyExtraThorn} enemy piece${if (e.enemyExtraThorn > 1) "s" else ""} with iron spikes that retaliate when captured.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
+    if (e.enemyExtraKnight > 0) {
+        items += MechanicEntry(
+            label = "Curse: Enemy Gains +${e.enemyExtraKnight} Knight${if (e.enemyExtraKnight > 1) "s" else ""}",
+            explanation = "Deploys ${e.enemyExtraKnight} opposing Chess Knight${if (e.enemyExtraKnight > 1) "s" else ""} onto the enemy frontline.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
+    if (e.enemyExtraRook > 0) {
+        items += MechanicEntry(
+            label = "Curse: Enemy Gains +${e.enemyExtraRook} Rook${if (e.enemyExtraRook > 1) "s" else ""}",
+            explanation = "Deploys ${e.enemyExtraRook} opposing Chess Rook${if (e.enemyExtraRook > 1) "s" else ""} onto the enemy back rank.",
+            accent = BloodRose,
+            isPenalty = true,
+        )
+    }
+    if (e.playerStartFrozen > 0) {
+        items += MechanicEntry(
+            label = "Curse: ${e.playerStartFrozen} Own Pawn Starts Frozen",
+            explanation = "Freezes ${e.playerStartFrozen} of your frontline pawn${if (e.playerStartFrozen > 1) "s" else ""} for Turn 1 in exchange for powerful counter-effects.",
             accent = BloodRose,
             isPenalty = true,
         )

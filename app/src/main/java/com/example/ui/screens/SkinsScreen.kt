@@ -19,13 +19,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Adjust
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,23 +54,36 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.AccountFrameState
 import com.example.data.ComboSkinState
 import com.example.data.MusicTrackState
+import com.example.data.RivalSkinState
 import com.example.data.UserProfile
+import com.example.game.AccountFrame
+import com.example.game.AccountFrameCatalog
 import com.example.game.BoardSkin
 import com.example.game.ComboSkin
 import com.example.game.ComboSkinCatalog
+import com.example.game.CutInDisplayMode
 import com.example.game.MusicTrack
 import com.example.game.MusicTrackCatalog
 import com.example.game.PieceSkin
+import com.example.game.RivalSkin
+import com.example.game.RivalSkinCatalog
 import com.example.game.SkinCatalog
 import com.example.game.SkinTier
+import com.example.ui.components.AccountAvatarFrame
 import com.example.ui.components.BoardOnlyShowcaseCard
 import com.example.ui.components.CdCarouselPager
 import com.example.ui.components.CdJewelCaseCard
@@ -77,6 +93,7 @@ import com.example.ui.components.GothicDivider
 import com.example.ui.components.MusicAlbumCoverArtwork
 import com.example.audio.InstalledVoiceOption
 import com.example.ui.components.PiecePairShowcaseCard
+import com.example.ui.components.RivalSkinsTabContent
 import com.example.ui.components.RivalVoiceSettingsDialog
 import com.example.ui.components.gothicCryptBackdrop
 import com.example.ui.theme.BrassGold
@@ -90,6 +107,8 @@ private enum class StoreGenre(val label: String, val icon: ImageVector) {
     PIECES("Pieces", Icons.Filled.Adjust),
     COMBOS("Combos", Icons.Filled.Whatshot),
     MUSIC("Music", Icons.Filled.Album),
+    FRAMES("Frames", Icons.Filled.AccountCircle),
+    RIVALS("Rivals", Icons.Filled.Favorite),
 }
 
 @Composable
@@ -97,12 +116,24 @@ fun SkinsScreen(
     profile: UserProfile,
     comboSkinState: ComboSkinState,
     musicTrackState: MusicTrackState = MusicTrackState(),
+    accountFrameState: AccountFrameState = AccountFrameState(),
+    avatarBitmap: ImageBitmap? = null,
+    rivalSkinState: RivalSkinState = RivalSkinState(),
+    yandereModeActive: Boolean = false,
     unlockedAchievementIds: Set<String>,
     previewingMusicId: String? = null,
     onSelectBoardSkin: (BoardSkin) -> Unit,
     onSelectPieceSkin: (PieceSkin) -> Unit,
     onSelectComboSkin: (ComboSkin) -> Unit,
     onSelectMusicTrack: (MusicTrack) -> Unit = {},
+    onSelectAccountFrame: (AccountFrame) -> Unit = {},
+    onToggleYandereMode: (Boolean) -> Unit = {},
+    onSelectCutInMode: (CutInDisplayMode) -> Unit = {},
+    onToggleUiFlirt: (Boolean) -> Unit = {},
+    onSelectRivalSkin: (RivalSkin) -> Unit = {},
+    onPickCustomRivalPortrait: (RivalSkin) -> Unit = {},
+    onResetCustomRivalPortrait: (RivalSkin) -> Unit = {},
+    onPreviewRivalCutIn: (RivalSkin) -> Unit = {},
     onPreviewSound: (boardSkinId: String, pieceSkinId: String) -> Unit,
     onPreviewMusic: (trackId: String?) -> Unit = {},
     onPreviewRivalVoices: () -> Unit = {},
@@ -151,12 +182,17 @@ fun SkinsScreen(
     val filteredTracks = remember(selectedTier) {
         MusicTrackCatalog.tracks.filter { selectedTier == null || it.tier == selectedTier }
     }
+    val filteredFrames = remember(selectedTier) {
+        AccountFrameCatalog.frames.filter { selectedTier == null || it.tier == selectedTier }
+    }
 
     val activeCount = when (selectedGenre) {
         StoreGenre.BOARDS -> filteredBoards.size
         StoreGenre.PIECES -> filteredPieces.size
         StoreGenre.COMBOS -> filteredCombos.size
         StoreGenre.MUSIC -> filteredTracks.size
+        StoreGenre.FRAMES -> filteredFrames.size
+        StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.size
     }
 
     val initialPage = remember(selectedGenre, selectedTier) {
@@ -165,6 +201,8 @@ fun SkinsScreen(
             StoreGenre.PIECES -> filteredPieces.indexOfFirst { it.id == profile.equippedPieceSkin }
             StoreGenre.COMBOS -> filteredCombos.indexOfFirst { it.id == comboSkinState.equippedId }
             StoreGenre.MUSIC -> filteredTracks.indexOfFirst { it.id == musicTrackState.equippedId }
+            StoreGenre.FRAMES -> filteredFrames.indexOfFirst { it.id == accountFrameState.equippedId }
+            StoreGenre.RIVALS -> 0
         }.coerceAtLeast(0)
     }
 
@@ -262,12 +300,22 @@ fun SkinsScreen(
                                 (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
                                 (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
                         }
+                        StoreGenre.FRAMES -> AccountFrameCatalog.frames.count {
+                            it.id in accountFrameState.unlockedIds ||
+                                (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
+                                (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor && it.costCoins == 0)
+                        }
+                        StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.count {
+                            it.id in rivalSkinState.unlockedRivalIds || it.price == 0L
+                        }
                     }
                     val totalCount = when (genre) {
                         StoreGenre.BOARDS -> SkinCatalog.boardSkins.size
                         StoreGenre.PIECES -> SkinCatalog.pieceSkins.size
                         StoreGenre.COMBOS -> ComboSkinCatalog.comboSkins.size
                         StoreGenre.MUSIC -> MusicTrackCatalog.tracks.size
+                        StoreGenre.FRAMES -> AccountFrameCatalog.frames.size
+                        StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.size
                     }
                     FilterChip(
                         selected = selected,
@@ -295,38 +343,54 @@ fun SkinsScreen(
                 }
             }
 
-            // Tier filter chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = selectedTier == null,
-                    onClick = { selectedTier = null },
-                    label = { Text("All Tiers") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = BrassGold.copy(alpha = 0.24f),
-                        selectedLabelColor = BrassGoldBright,
-                    ),
-                )
-                SkinTier.entries.forEach { tier ->
+            // Tier filter chips (hidden on Rivals tab)
+            if (selectedGenre != StoreGenre.RIVALS) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FilterChip(
-                        selected = selectedTier == tier,
-                        onClick = { selectedTier = if (selectedTier == tier) null else tier },
-                        label = { Text(tier.label) },
+                        selected = selectedTier == null,
+                        onClick = { selectedTier = null },
+                        label = { Text("All Tiers") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = tier.accentColor.copy(alpha = 0.26f),
-                            selectedLabelColor = tier.accentColor,
+                            selectedContainerColor = BrassGold.copy(alpha = 0.24f),
+                            selectedLabelColor = BrassGoldBright,
                         ),
                     )
+                    SkinTier.entries.forEach { tier ->
+                        FilterChip(
+                            selected = selectedTier == tier,
+                            onClick = { selectedTier = if (selectedTier == tier) null else tier },
+                            label = { Text(tier.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = tier.accentColor.copy(alpha = 0.26f),
+                                selectedLabelColor = tier.accentColor,
+                            ),
+                        )
+                    }
                 }
             }
 
-            // Old-CD Cover-Flow Carousel
-            if (activeCount == 0) {
+            // Rivals Tab or Old-CD Cover-Flow Carousel
+            if (selectedGenre == StoreGenre.RIVALS) {
+                RivalSkinsTabContent(
+                    rivalState = rivalSkinState,
+                    coins = profile.coins,
+                    yandereModeActive = yandereModeActive,
+                    onToggleYandereMode = onToggleYandereMode,
+                    onSelectCutInMode = onSelectCutInMode,
+                    onToggleUiFlirt = onToggleUiFlirt,
+                    onEquipOrBuyRival = onSelectRivalSkin,
+                    onPickCustomPortrait = onPickCustomRivalPortrait,
+                    onResetCustomPortrait = onResetCustomRivalPortrait,
+                    onPreviewCutIn = onPreviewRivalCutIn,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            } else if (activeCount == 0) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -348,6 +412,8 @@ fun SkinsScreen(
                     StoreGenre.PIECES -> "piece set"
                     StoreGenre.COMBOS -> "combo effect"
                     StoreGenre.MUSIC -> "disc"
+                    StoreGenre.FRAMES -> "frame"
+                    StoreGenre.RIVALS -> "knight"
                 }
                 CdCarouselPager(
                     pagerState = pagerState,
@@ -366,6 +432,7 @@ fun SkinsScreen(
                     },
                 ) { page, isCentered ->
                     when (selectedGenre) {
+                        StoreGenre.RIVALS -> Unit
                         StoreGenre.BOARDS -> {
                             val skin = filteredBoards.getOrNull(page) ?: return@CdCarouselPager
                             val unlocked = skin.id in profile.unlockedBoardSkins ||
@@ -476,12 +543,86 @@ fun SkinsScreen(
                                 )
                             }
                         }
+
+                        StoreGenre.FRAMES -> {
+                            val frame = filteredFrames.getOrNull(page) ?: return@CdCarouselPager
+                            val unlocked = frame.id in accountFrameState.unlockedIds ||
+                                (frame.unlockAchievementId != null && frame.unlockAchievementId in unlockedAchievementIds) ||
+                                (frame.unlockFloor > 0 && profile.bestRogueFloor >= frame.unlockFloor && frame.costCoins == 0)
+                            val equipped = frame.id == accountFrameState.equippedId
+                            val masked = frame.isHidden && !unlocked
+                            Surface(
+                                onClick = {
+                                    if (!isCentered) {
+                                        scope.launch { pagerState.animateScrollToPage(page) }
+                                    }
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (masked) Color(0xFF151020) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    width = if (equipped) 2.dp else 1.5.dp,
+                                    color = when {
+                                        equipped -> EmeraldRelic
+                                        masked -> Color(0xFFA97AE8).copy(alpha = 0.78f)
+                                        else -> frame.tier.accentColor.copy(alpha = 0.86f)
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .width(236.dp)
+                                    .height(250.dp)
+                                    .testTag("cd_frame_${frame.id}"),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    TierBadge(tier = frame.tier)
+                                    AccountAvatarFrame(
+                                        frame = if (masked) AccountFrameCatalog.frames.first() else frame,
+                                        avatarSize = 86.dp,
+                                        framePadding = 13.dp,
+                                    ) {
+                                        if (avatarBitmap != null) {
+                                            Image(
+                                                bitmap = avatarBitmap,
+                                                contentDescription = frame.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(86.dp)
+                                                    .clip(CircleShape),
+                                            )
+                                        } else {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.img_gothic_crest_1797982857159),
+                                                contentDescription = frame.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(86.dp)
+                                                    .clip(CircleShape),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (masked) "??? Mystery Frame" else frame.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (masked) Color(0xFFD8B8FF) else BrassGoldBright,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
                 // Active Centered Disc Detail & Purchase Card
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     when (selectedGenre) {
+                        StoreGenre.RIVALS -> Unit
                         StoreGenre.BOARDS -> {
                             val skin = filteredBoards[currentIndex]
                             val unlocked = skin.id in profile.unlockedBoardSkins ||
@@ -629,6 +770,38 @@ fun SkinsScreen(
                                 },
                             )
                         }
+
+                        StoreGenre.FRAMES -> {
+                            val frame = filteredFrames[currentIndex]
+                            val unlocked = frame.id in accountFrameState.unlockedIds ||
+                                (frame.unlockAchievementId != null && frame.unlockAchievementId in unlockedAchievementIds) ||
+                                (frame.unlockFloor > 0 && profile.bestRogueFloor >= frame.unlockFloor && frame.costCoins == 0)
+                            val equipped = frame.id == accountFrameState.equippedId
+                            val masked = frame.isHidden && !unlocked
+                            val achievementOnly = !unlocked && frame.costCoins == 0
+                            CarouselDetailCard(
+                                title = if (masked) "??? Mystery Frame" else frame.name,
+                                description = when {
+                                    masked -> "Achieve its major Crypt Run milestone to unveil this animated account frame."
+                                    else -> frame.description
+                                },
+                                metaTag = if (masked) "Hidden Account Frame" else "Account Frame • Shown in Header & Profile",
+                                tier = frame.tier,
+                                isAnimated = frame.isAnimated && !masked,
+                                unlockFloor = frame.unlockFloor,
+                                costCoins = frame.costCoins,
+                                unlocked = unlocked,
+                                equipped = equipped,
+                                isSecretLocked = achievementOnly,
+                                canAfford = profile.coins >= frame.costCoins,
+                                previewLabel = "Trophies",
+                                previewIcon = Icons.Filled.EmojiEvents,
+                                onPreview = onOpenAchievements,
+                                onAction = {
+                                    if (achievementOnly) onOpenAchievements() else onSelectAccountFrame(frame)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -661,11 +834,11 @@ private fun CarouselDetailCard(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
-            width = if (equipped || tier == SkinTier.MYTHIC) 1.5.dp else 1.dp,
+            width = if (equipped || tier == SkinTier.MYTHIC || tier == SkinTier.ASCENDANT || tier == SkinTier.ETERNAL) 1.5.dp else 1.dp,
             color = when {
                 equipped -> EmeraldRelic.copy(alpha = 0.85f)
                 isSecretLocked -> Color(0xFFA97AE8).copy(alpha = 0.65f)
-                tier == SkinTier.MYTHIC -> tier.accentColor.copy(alpha = 0.78f)
+                tier == SkinTier.ETERNAL || tier == SkinTier.ASCENDANT || tier == SkinTier.MYTHIC -> tier.accentColor.copy(alpha = 0.82f)
                 else -> BrassGold.copy(alpha = 0.45f)
             },
         ),

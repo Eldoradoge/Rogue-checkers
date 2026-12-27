@@ -195,7 +195,7 @@ fun EulaScreen(
             ) {
                 if (isGateMode) {
                     Text(
-                        text = "Before entering Rogue Checkers, please review and accept this End User License Agreement (EULA) and Data Disclosure. This app runs 100% offline with zero network permissions, automatic Android Auto Backup, and optional save uploads to any cloud drive you choose.",
+                        text = "Before entering Rogue Checkers (M18+ GitHub Edition), please review and accept this End User License Agreement (EULA) and Data Disclosure. This app runs 100% offline with zero network permissions, automatic Android Auto Backup, and optional save uploads to any cloud drive you choose.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -206,8 +206,8 @@ fun EulaScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    PolicyBadge("M18+ EDITION", BloodRose, Modifier.weight(1f))
                     PolicyBadge("100% OFFLINE", EmeraldRelic, Modifier.weight(1f))
-                    PolicyBadge("NO ADS", EmeraldRelic, Modifier.weight(1f))
                     PolicyBadge("NO TRACKING", SapphireShield, Modifier.weight(1f))
                 }
 
@@ -219,9 +219,9 @@ fun EulaScreen(
                         "Automatic Per-Account Cache (cacheDir & filesDir/rogue_checkers_accounts): Automatically writes an account snapshot when closing or backgrounding the app and restores it on launch so progress and settings persist reliably.",
                         "Player Profile & Records (rogue_checkers_offline_v1): Stores your editable local display title, Sovereign coins, best Crypt Run score and floor, win/trial totals, unlocked and equipped board and piece skins, recent match history (up to 20 matches), and per-mode personal best scores.",
                         "Saved Games in Progress (rogue_checkers_saves_v1): Stores one local save slot per game mode (board layout, piece abilities, turn, forced jump piece, last move highlight, scores, floor, captures, coins earned, active modifiers, Altar of Relics draft options, rerolls, win streak, revives, undo stack, and save timestamp).",
-                        "Achievements, Skins & Audio Stores (rogue_checkers_achievements_v1, rogue_checkers_combo_skins_v1, rogue_checkers_music_tracks_v1, rogue_checkers_rival_voices_v1): Stores earned trophies, defeated computer tiers, unlocked/equipped combo meter skins, music discs, and rival voice selections.",
-                        "Settings & Agreement Prefs (rogue_checkers_audio_prefs & rogue_checkers_prefs): Stores music, sound, haptics, graphics quality, selected AI difficulty, active account metadata, save timestamps, accepted EULA version, and acceptance timestamp.",
-                        "Optional Profile Picture (account_avatar.jpg) & Audio Cache (cacheDir/sfx_v2): Stores any custom avatar image you choose via Android's Photo Picker (cropped locally to internal storage) and procedurally generated theme WAV sound effects.",
+                        "Achievements, Skins & Audio Stores (rogue_checkers_achievements_v1, rogue_checkers_combo_skins_v1, rogue_checkers_music_tracks_v1, rogue_checkers_rival_voices_v1, rogue_checkers_rival_skins_v1): Stores earned trophies, defeated computer tiers, unlocked/equipped combo meter skins, rival portraits, Yandere Mode preferences, music discs, and rival voice selections.",
+                        "Settings & Agreement Prefs (rogue_checkers_audio_prefs & rogue_checkers_prefs): Stores music, sound, haptics, graphics quality, selected AI difficulty, active account metadata, save timestamps, device-local 18+ age verification timestamp, accepted EULA version, and acceptance timestamp.",
+                        "Optional Profile Picture (account_avatar.jpg), Custom Rival Portraits (filesDir/rival_portraits) & Audio Cache (cacheDir/sfx_v2): Stores any custom images you pick via Android's zero-permission Photo Picker locally inside private app storage, plus procedurally generated WAV sound effects.",
                     ),
                 )
 
@@ -263,8 +263,8 @@ fun EulaScreen(
                     title = "5. License & Virtual Items",
                     items = listOf(
                         "License Grant: You are granted a limited, non-exclusive, non-transferable, revocable license to use Rogue Checkers for personal, non-commercial entertainment.",
-                        "Virtual Items: Sovereigns (in-game coins), board skins, piece skins, combo meter skins, music discs, trophies, and roguelike modifiers have zero real-world monetary value and cannot be redeemed for cash.",
-                        "Display Title & Avatar: Keep your chosen title and picture appropriate if sharing screenshots.",
+                        "Virtual Items: Sovereigns (in-game coins), board skins, piece skins, rival skins, combo meter skins, music discs, trophies, and roguelike modifiers have zero real-world monetary value and cannot be redeemed for cash.",
+                        "Mature & Yandere Mode Themes: Optional Yandere Mode and rival banter feature stylized dark fantasy anime art and playful, teasing, dramatic fictional dialogue intended for adult audiences (18+). You remain solely responsible for any custom local artwork you choose to import via the Photo Picker.",
                     ),
                 )
 
@@ -275,8 +275,8 @@ fun EulaScreen(
                     items = listOf(
                         "In-App Reset: Use Account → Reset Local Progress to permanently clear your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device.",
                         "Unlink Cloud Drive Save: Tap Account → Unlink Cloud Drive inside the app to release access to any linked cloud drive file immediately without deleting your local progress or the file in your cloud drive.",
-                        "Device Storage: Clear app data or uninstall the app via Android Settings at any time to erase every local file, cache snapshot, avatar, and EULA acceptance record.",
-                        "Eligibility: Intended for general audiences (PG-13 / 13+ or with parental/guardian consent where required by local law).",
+                        "Device Storage: Clear app data or uninstall the app via Android Settings at any time to erase every local file, cache snapshot, avatar, custom rival portrait, age verification record, and EULA acceptance record.",
+                        "Eligibility (18+): This GitHub-distributed edition is intended strictly for adults 18 years of age or older. By accepting, you confirm you meet the minimum age requirement under applicable law.",
                     ),
                 )
 

@@ -124,6 +124,17 @@ fun GameScreen(
     graphicsQuality: GraphicsQuality = LocalGraphicsQuality.current,
     onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
     activeTalkingCue: com.example.audio.RivalVoiceCue? = null,
+    activeCutIn: com.example.audio.RivalCutInEvent? = null,
+    rivalSkinState: com.example.data.RivalSkinState = com.example.data.RivalSkinState(),
+    yandereModeActive: Boolean = false,
+    onPokeRival: (com.example.audio.RivalSpeaker) -> Unit = {},
+    onDismissCutIn: () -> Unit = {},
+    activeBattleTransition: com.example.game.BattleTransitionEvent? = null,
+    onDismissBattleTransition: () -> Unit = {},
+    onToggleBattleTransitions: (Boolean) -> Unit = {},
+    onToggleYandereMode: (Boolean) -> Unit = {},
+    onSelectCutInMode: (com.example.game.CutInDisplayMode) -> Unit = {},
+    onToggleUiFlirt: (Boolean) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -142,10 +153,18 @@ fun GameScreen(
             soundEnabled = soundEnabled,
             hapticsEnabled = hapticsEnabled,
             graphicsQuality = graphicsQuality,
+            yandereModeActive = yandereModeActive,
+            battleTransitionsEnabled = rivalSkinState.battleTransitionsEnabled,
+            cutInMode = rivalSkinState.cutInDisplayMode,
+            uiFlirtEnabled = rivalSkinState.uiFlirtEnabled,
             onToggleMusic = onToggleMusic,
             onToggleSound = onToggleSound,
             onToggleHaptics = onToggleHaptics,
             onSetGraphicsQuality = onSetGraphicsQuality,
+            onToggleBattleTransitions = onToggleBattleTransitions,
+            onToggleYandereMode = onToggleYandereMode,
+            onSelectCutInMode = onSelectCutInMode,
+            onToggleUiFlirt = onToggleUiFlirt,
             onRestart = {
                 showSettingsSheet = false
                 onRestart()
@@ -261,7 +280,7 @@ fun GameScreen(
                     isTurn = state.turn == Player.DARK,
                     isThinking = state.isAiThinking,
                     subtitle = if (state.mode == GameMode.ROGUELIKE) {
-                        CheckersEngine.getFloorAffixSummary(state.floor, state.bossModifiers.size)
+                        CheckersEngine.getFloorAffixSummary(state.floor, state.bossModifiers.values.sum())
                     } else null,
                     activeCombo = if (isLocalPvp) state.darkCaptureCombo else 0,
                     comboLabel = if (isLocalPvp && state.darkCaptureCombo > 0) "P2 ${state.darkCaptureCombo}×" else null,
@@ -270,6 +289,9 @@ fun GameScreen(
                     isCompactHeight = isCompactHeight,
                 )
                 if (state.mode == GameMode.ROGUELIKE && state.bossModifiers.isNotEmpty()) {
+                    val isBoss = CheckersEngine.isBossFloor(state.floor)
+                    val rollBadge = if (isBoss) "BOSS ROLL" else "ASCEND ROLL"
+                    val rollAccent = if (isBoss) BloodRose else MaterialTheme.colorScheme.tertiary
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -279,14 +301,14 @@ fun GameScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = BloodRose.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, BloodRose.copy(alpha = 0.7f)),
+                            color = rollAccent.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, rollAccent.copy(alpha = 0.7f)),
                         ) {
                             Text(
-                                text = "BOSS ROLL",
+                                text = rollBadge,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = BloodRose,
+                                color = rollAccent,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                             )
                         }
@@ -434,6 +456,44 @@ fun GameScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             )
                         } else {
+                            val activeSynergies = remember(state.activeModifiers) { state.activeSynergies() }
+                            if (activeSynergies.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .testTag("game_active_synergies_row"),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    activeSynergies.forEach { syn ->
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = BrassGold.copy(alpha = 0.18f),
+                                            border = BorderStroke(1.dp, BrassGoldBright.copy(alpha = 0.72f)),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.AutoAwesome,
+                                                    contentDescription = "Active synergy",
+                                                    tint = BrassGoldBright,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                                Text(
+                                                    text = syn.title.uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = BrassGoldBright,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -453,37 +513,70 @@ fun GameScreen(
             }
         }
 
+        val playerRivalSkin = remember(rivalSkinState.equippedPlayerRivalId) {
+            com.example.game.RivalSkinCatalog.getPlayerRival(rivalSkinState.equippedPlayerRivalId)
+        }
+        val opponentRivalSkin = remember(rivalSkinState.equippedOpponentRivalId) {
+            com.example.game.RivalSkinCatalog.getOpponentRival(rivalSkinState.equippedOpponentRivalId)
+        }
+        val rivalHudBar: @Composable () -> Unit = {
+            if (yandereModeActive) {
+                com.example.ui.components.GameRivalPortraitHud(
+                    playerSkin = playerRivalSkin,
+                    opponentSkin = opponentRivalSkin,
+                    playerCustomPath = rivalSkinState.customPortraitPaths[playerRivalSkin.id],
+                    opponentCustomPath = rivalSkinState.customPortraitPaths[opponentRivalSkin.id],
+                    speakingSide = activeTalkingCue?.speaker ?: activeCutIn?.speaker,
+                    onPokePlayer = { onPokeRival(com.example.audio.RivalSpeaker.PLAYER) },
+                    onPokeOpponent = { onPokeRival(com.example.audio.RivalSpeaker.OPPONENT) },
+                )
+            }
+        }
+
         val boardWidget: @Composable (Modifier) -> Unit = { boardModifier ->
-            CheckersBoardView(
-                board = state.board,
-                selectedPieceId = state.selectedPieceId,
-                legalMoves = state.legalMoves,
-                lastMoveFrom = state.lastMoveFrom,
-                lastMoveTo = state.lastMoveTo,
-                activeEffects = state.activeEffects,
-                shakeCounter = state.shakeCounter,
-                boardSkin = boardSkin,
-                pieceSkin = pieceSkin,
-                combo = state.captureCombo,
-                comboSkin = comboSkin,
-                comboPulseKey = state.comboPulseCounter,
-                lastComboBonusScore = state.lastComboBonusScore,
-                lastComboBonusCoins = state.lastComboBonusCoins,
-                darkCombo = if (isLocalPvp) state.darkCaptureCombo else 0,
-                darkComboSkin = darkComboSkin,
-                darkComboPulseKey = if (isLocalPvp) state.darkComboPulseCounter else 0,
-                darkLastComboBonusScore = if (isLocalPvp) state.darkLastComboBonusScore else 0,
-                darkLastComboBonusCoins = if (isLocalPvp) state.darkLastComboBonusCoins else 0,
-                activeComboOwner = if (isLocalPvp) state.activeComboOwner else null,
-                isLocalPvp = isLocalPvp,
-                talkingCue = activeTalkingCue,
-                boardSize = state.boardSize,
-                onSquareTap = onSquareTap,
-                onPieceDragStart = onPieceDragStart,
-                onPieceDrop = onPieceDrop,
-                onDragActiveChange = { isDraggingPiece = it },
-                modifier = boardModifier,
-            )
+            Box(modifier = boardModifier, contentAlignment = Alignment.Center) {
+                CheckersBoardView(
+                    board = state.board,
+                    selectedPieceId = state.selectedPieceId,
+                    legalMoves = state.legalMoves,
+                    lastMoveFrom = state.lastMoveFrom,
+                    lastMoveTo = state.lastMoveTo,
+                    activeEffects = state.activeEffects,
+                    shakeCounter = state.shakeCounter,
+                    boardSkin = boardSkin,
+                    pieceSkin = pieceSkin,
+                    combo = state.captureCombo,
+                    comboSkin = comboSkin,
+                    comboPulseKey = state.comboPulseCounter,
+                    lastComboBonusScore = state.lastComboBonusScore,
+                    lastComboBonusCoins = state.lastComboBonusCoins,
+                    darkCombo = if (isLocalPvp) state.darkCaptureCombo else 0,
+                    darkComboSkin = darkComboSkin,
+                    darkComboPulseKey = if (isLocalPvp) state.darkComboPulseCounter else 0,
+                    darkLastComboBonusScore = if (isLocalPvp) state.darkLastComboBonusScore else 0,
+                    darkLastComboBonusCoins = if (isLocalPvp) state.darkLastComboBonusCoins else 0,
+                    activeComboOwner = if (isLocalPvp) state.activeComboOwner else null,
+                    isLocalPvp = isLocalPvp,
+                    talkingCue = activeTalkingCue,
+                    boardSize = state.boardSize,
+                    onSquareTap = onSquareTap,
+                    onPieceDragStart = onPieceDragStart,
+                    onPieceDrop = onPieceDrop,
+                    onDragActiveChange = { isDraggingPiece = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                com.example.ui.components.RivalBattleCutInOverlay(
+                    cutIn = activeCutIn,
+                    playerSkin = playerRivalSkin,
+                    opponentSkin = opponentRivalSkin,
+                    playerCustomPath = rivalSkinState.customPortraitPaths[playerRivalSkin.id],
+                    opponentCustomPath = rivalSkinState.customPortraitPaths[opponentRivalSkin.id],
+                    onDismiss = onDismissCutIn,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 8.dp),
+                )
+            }
         }
 
         if (isWideTwoPane) {
@@ -517,6 +610,7 @@ fun GameScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
                     topControlsBar()
+                    rivalHudBar()
                     opponentBar()
                     notificationSlot()
                     playerBar()
@@ -534,14 +628,27 @@ fun GameScreen(
                 verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 10.dp),
             ) {
                 topControlsBar()
+                rivalHudBar()
                 opponentBar()
-                boardWidget(Modifier.fillMaxWidth())
+                boardWidget(Modifier.fillMaxWidth().aspectRatio(1f))
                 notificationSlot()
                 playerBar()
                 modifiersStrip()
                 Spacer(Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
             }
         }
+
+        // Full-width anime battle transition overlay for Roguelike captures & defended clashes
+        com.example.ui.components.AnimeBattleTransitionOverlay(
+            event = activeBattleTransition,
+            yandereModeActive = yandereModeActive,
+            playerSkin = playerRivalSkin,
+            opponentSkin = opponentRivalSkin,
+            playerCustomPath = rivalSkinState.customPortraitPaths[playerRivalSkin.id],
+            opponentCustomPath = rivalSkinState.customPortraitPaths[opponentRivalSkin.id],
+            onDismiss = onDismissBattleTransition,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -699,10 +806,18 @@ private fun GameSettingsSheet(
     soundEnabled: Boolean,
     hapticsEnabled: Boolean,
     graphicsQuality: GraphicsQuality,
+    yandereModeActive: Boolean,
+    battleTransitionsEnabled: Boolean,
+    cutInMode: com.example.game.CutInDisplayMode,
+    uiFlirtEnabled: Boolean,
     onToggleMusic: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onSetGraphicsQuality: (GraphicsQuality) -> Unit,
+    onToggleBattleTransitions: (Boolean) -> Unit,
+    onToggleYandereMode: (Boolean) -> Unit,
+    onSelectCutInMode: (com.example.game.CutInDisplayMode) -> Unit,
+    onToggleUiFlirt: (Boolean) -> Unit,
     onRestart: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -763,6 +878,63 @@ private fun GameSettingsSheet(
                         onToggle = onToggleHaptics,
                         testTag = "game_haptics_button",
                     )
+                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                    GameSettingToggleRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = "Anime Battle Transitions",
+                        checked = battleTransitionsEnabled,
+                        onToggle = { onToggleBattleTransitions(!battleTransitionsEnabled) },
+                        testTag = "game_battle_transitions_toggle",
+                    )
+                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                    GameSettingToggleRow(
+                        icon = Icons.Filled.Favorite,
+                        title = "Yandere Fantasy Mode",
+                        checked = yandereModeActive,
+                        onToggle = { onToggleYandereMode(!yandereModeActive) },
+                        testTag = "game_yandere_toggle",
+                    )
+                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                    GameSettingToggleRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = "UI Flirt Reactions",
+                        checked = uiFlirtEnabled,
+                        onToggle = { onToggleUiFlirt(!uiFlirtEnabled) },
+                        testTag = "game_ui_flirt_toggle",
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Battle Cut-Ins",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        com.example.game.CutInDisplayMode.entries.forEach { mode ->
+                            androidx.compose.material3.FilterChip(
+                                selected = cutInMode == mode,
+                                onClick = { onSelectCutInMode(mode) },
+                                label = { Text(mode.label, maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("game_cutin_${mode.name.lowercase()}"),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1010,7 +1182,8 @@ private fun OutcomeDialog(
                     outcome.streakBonusScore > 0 ||
                     outcome.streakBonusCoins > 0 ||
                     outcome.curseStacks > 0 ||
-                    outcome.boardBonusPct > 0
+                    outcome.boardBonusPct > 0 ||
+                    outcome.ascensionBonusPct > 0
                 if (hasBonusBreakdown) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -1036,6 +1209,13 @@ private fun OutcomeDialog(
                                     label = "Win Streak (×${outcome.winStreak})",
                                     value = "+${outcome.streakBonusScore} pts  •  +${outcome.streakBonusCoins}¢",
                                     accent = BrassGoldBright,
+                                )
+                            }
+                            if (outcome.ascensionBonusPct > 0) {
+                                BreakdownRow(
+                                    label = if (outcome.ascensionLabel.isNotBlank()) outcome.ascensionLabel else "Ascension",
+                                    value = "+${outcome.ascensionBonusPct}% Score & Coins",
+                                    accent = MaterialTheme.colorScheme.tertiary,
                                 )
                             }
                             if (outcome.boardBonusPct > 0) {

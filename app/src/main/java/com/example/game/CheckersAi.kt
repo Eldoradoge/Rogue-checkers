@@ -14,6 +14,8 @@ object CheckersAi {
         floor: Int = 1,
         forcedPieceId: Int? = null,
         boardSize: Int = CheckersEngine.BOARD_SIZE,
+        mods: AggregatedModifiers = AggregatedModifiers(),
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
     ): CheckerMove? {
         val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) return null
@@ -47,14 +49,29 @@ object CheckersAi {
             return pool.random()
         }
 
+        val (qMaxExt, qNodeBudget) = if (mode == GameMode.ROGUELIKE) {
+            RoguelikeScaling.aiQuiescenceBudget(floor, boardSize)
+        } else {
+            0 to 0
+        }
+        val qCounter = if (qNodeBudget > 0) intArrayOf(qNodeBudget) else null
         val ordered = orderMoves(board, legal, boardSize)
         var bestScore = -INF
         val bestMoves = mutableListOf<CheckerMove>()
         var alpha = -INF
         val beta = INF
+        val simFloor = if (mode == GameMode.ROGUELIKE) floor else 1
 
         for (move in ordered) {
-            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
+            val outcome = CheckersEngine.applyMove(
+                board = board,
+                move = move,
+                mods = mods,
+                emitEffects = false,
+                boardSize = boardSize,
+                floor = simFloor,
+                bossMods = bossMods,
+            )
             val nextTurn = if (outcome.multiJumpAvailable) aiPlayer else aiPlayer.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
             val score = minimax(
@@ -66,6 +83,11 @@ object CheckersAi {
                 aiPlayer = aiPlayer,
                 forcedPieceId = nextForced,
                 boardSize = boardSize,
+                mods = mods,
+                bossMods = bossMods,
+                floor = simFloor,
+                extLeft = qMaxExt,
+                qNodes = qCounter,
             )
             if (score > bestScore) {
                 bestScore = score
@@ -175,22 +197,30 @@ object CheckersAi {
         noProgressPlies: Int,
         positionRepeats: Int,
         boardSize: Int = CheckersEngine.BOARD_SIZE,
+        floor: Int = 1,
+        mods: AggregatedModifiers = AggregatedModifiers(),
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
     ): String? {
         val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) return null // Normal no-move terminal check handles this
 
-        val eval = evaluate(board, aiPlayer, boardSize)
+        val eval = evaluate(board, aiPlayer, boardSize, floor)
+        val isAscended = floor >= RoguelikeScaling.ASCENSION_START_FLOOR
 
         // 1. Repetition loop when CPU has no decisive advantage
-        if (positionRepeats >= 3 && eval <= 60) {
+        val repeatLimit = if (isAscended) 4 else 3
+        if (positionRepeats >= repeatLimit && eval <= 60) {
             return "Opponent repeated into a draw — victory declared!"
         }
 
         // 2. Stalled endgame with no captures/crowns where CPU is behind or stuck drawing
-        if (noProgressPlies >= 8 && eval <= -140) {
+        val outmatchedPlies = if (isAscended) 14 else 8
+        val outmatchedEval = if (isAscended) -260 else -140
+        if (noProgressPlies >= outmatchedPlies && eval <= outmatchedEval) {
             return "Opponent outmatched — victory declared!"
         }
-        if (noProgressPlies >= 14 && eval <= 40) {
+        val drawPlies = if (isAscended) 22 else 14
+        if (noProgressPlies >= drawPlies && eval <= 20) {
             return "Opponent can only draw — victory declared!"
         }
 
@@ -199,7 +229,15 @@ object CheckersAi {
         var nodesLeft = MAX_CONCESSION_NODES
         var allForcedLoss = true
         for (move in orderMoves(board, legal, boardSize)) {
-            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
+            val outcome = CheckersEngine.applyMove(
+                board = board,
+                move = move,
+                mods = mods,
+                emitEffects = false,
+                boardSize = boardSize,
+                floor = floor,
+                bossMods = bossMods,
+            )
             val nextTurn = if (outcome.multiJumpAvailable) aiPlayer else aiPlayer.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
             val nextDepth = if (outcome.multiJumpAvailable) proofDepth else proofDepth - 1
@@ -214,6 +252,9 @@ object CheckersAi {
                 forcedPieceId = nextForced,
                 boardSize = boardSize,
                 nodesRemaining = counter,
+                floor = floor,
+                mods = mods,
+                bossMods = bossMods,
             )
             nodesLeft = counter[0]
             if (nodesLeft <= 0 || score > FORCED_LOSS_THRESHOLD) {
@@ -238,6 +279,9 @@ object CheckersAi {
         forcedPieceId: Int?,
         boardSize: Int,
         nodesRemaining: IntArray,
+        floor: Int = 1,
+        mods: AggregatedModifiers = AggregatedModifiers(),
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
     ): Int {
         nodesRemaining[0]--
         if (nodesRemaining[0] <= 0) return 0
@@ -246,18 +290,26 @@ object CheckersAi {
             return if (turn == aiPlayer) -50_000 - depth * 10 else 50_000 + depth * 10
         }
         if (depth <= 0) {
-            return evaluate(board, aiPlayer, boardSize)
+            return evaluate(board, aiPlayer, boardSize, floor)
         }
         val maximizing = turn == aiPlayer
         var alpha = alphaIn
         var beta = betaIn
         var best = if (maximizing) -INF else INF
         for (move in orderMoves(board, legal, boardSize)) {
-            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
+            val outcome = CheckersEngine.applyMove(
+                board = board,
+                move = move,
+                mods = mods,
+                emitEffects = false,
+                boardSize = boardSize,
+                floor = floor,
+                bossMods = bossMods,
+            )
             val nextTurn = if (outcome.multiJumpAvailable) turn else turn.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
             val nextDepth = if (outcome.multiJumpAvailable) depth else depth - 1
-            val value = boundedMinimax(outcome.board, nextDepth, alpha, beta, nextTurn, aiPlayer, nextForced, boardSize, nodesRemaining)
+            val value = boundedMinimax(outcome.board, nextDepth, alpha, beta, nextTurn, aiPlayer, nextForced, boardSize, nodesRemaining, floor, mods, bossMods)
             if (maximizing) {
                 if (value > best) best = value
                 if (best > alpha) alpha = best
@@ -279,13 +331,65 @@ object CheckersAi {
         aiPlayer: Player,
         forcedPieceId: Int?,
         boardSize: Int,
+        mods: AggregatedModifiers = AggregatedModifiers(),
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
+        floor: Int = 1,
+        extLeft: Int = 0,
+        qNodes: IntArray? = null,
     ): Int {
         val legal = CheckersEngine.getLegalMoves(board, turn, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) {
             return if (turn == aiPlayer) -50_000 - depth * 10 else 50_000 + depth * 10
         }
         if (depth <= 0) {
-            return evaluate(board, aiPlayer, boardSize)
+            val canExtend = extLeft > 0 && qNodes != null && qNodes[0] > 0 && legal.any { it.isCapture }
+            if (!canExtend) {
+                return evaluate(board, aiPlayer, boardSize, floor)
+            }
+            // Capture-only quiescence extension keeps post-50 AI tactically sharp with bounded cost
+            qNodes[0]--
+            val capturesOnly = orderMoves(board, legal.filter { it.isCapture }, boardSize)
+            val maximizing = turn == aiPlayer
+            var alpha = alphaIn
+            var beta = betaIn
+            var best = evaluate(board, aiPlayer, boardSize, floor)
+            for (move in capturesOnly) {
+                val outcome = CheckersEngine.applyMove(
+                    board = board,
+                    move = move,
+                    mods = mods,
+                    emitEffects = false,
+                    boardSize = boardSize,
+                    floor = floor,
+                    bossMods = bossMods,
+                )
+                val nextTurn = if (outcome.multiJumpAvailable) turn else turn.opponent()
+                val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
+                val value = minimax(
+                    board = outcome.board,
+                    depth = 0,
+                    alphaIn = alpha,
+                    betaIn = beta,
+                    turn = nextTurn,
+                    aiPlayer = aiPlayer,
+                    forcedPieceId = nextForced,
+                    boardSize = boardSize,
+                    mods = mods,
+                    bossMods = bossMods,
+                    floor = floor,
+                    extLeft = extLeft - 1,
+                    qNodes = qNodes,
+                )
+                if (maximizing) {
+                    if (value > best) best = value
+                    if (best > alpha) alpha = best
+                } else {
+                    if (value < best) best = value
+                    if (best < beta) beta = best
+                }
+                if (beta <= alpha || qNodes[0] <= 0) break
+            }
+            return best
         }
 
         val maximizing = turn == aiPlayer
@@ -295,11 +399,19 @@ object CheckersAi {
         val ordered = orderMoves(board, legal, boardSize)
 
         for (move in ordered) {
-            val outcome = CheckersEngine.applyMove(board, move, emitEffects = false, boardSize = boardSize)
+            val outcome = CheckersEngine.applyMove(
+                board = board,
+                move = move,
+                mods = mods,
+                emitEffects = false,
+                boardSize = boardSize,
+                floor = floor,
+                bossMods = bossMods,
+            )
             val nextTurn = if (outcome.multiJumpAvailable) turn else turn.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
             val nextDepth = if (outcome.multiJumpAvailable) depth else depth - 1
-            val value = minimax(outcome.board, nextDepth, alpha, beta, nextTurn, aiPlayer, nextForced, boardSize)
+            val value = minimax(outcome.board, nextDepth, alpha, beta, nextTurn, aiPlayer, nextForced, boardSize, mods, bossMods, floor, extLeft, qNodes)
             if (maximizing) {
                 if (value > best) best = value
                 if (best > alpha) alpha = best
@@ -324,7 +436,16 @@ object CheckersAi {
         return moves.sortedByDescending { move ->
             val p = pieceById[move.pieceId]
             var priority = 0
-            if (move.isCapture) priority += 100
+            if (move.isCapture) {
+                priority += 100
+                val victim = move.capturedPieceId?.let { pieceById[it] }
+                if (victim != null) {
+                    if (victim.chessType != ChessPieceType.NONE) priority += 40
+                    if (victim.isKing) priority += 30
+                    if (victim.shieldCharges == 0) priority += 18
+                    if (victim.hasThornMail && p != null && p.shieldCharges == 0 && p.isKing) priority -= 12
+                }
+            }
             if (p != null && p.chessType == ChessPieceType.NONE && !p.isKing && ((p.owner == Player.RED && move.toRow == 0) || (p.owner == Player.DARK && move.toRow == maxIdx))) {
                 priority += 60
             }
@@ -338,21 +459,24 @@ object CheckersAi {
         board: List<CheckerPiece>,
         aiPlayer: Player,
         boardSize: Int,
+        floor: Int = 1,
     ): Int {
         val maxIdx = boardSize - 1
         val center = maxIdx / 2.0
+        val ascended = floor >= RoguelikeScaling.ASCENSION_START_FLOOR
         var score = 0
         for (p in board) {
             var value = when (p.chessType) {
-                ChessPieceType.KNIGHT -> 215
-                ChessPieceType.ROOK -> 240
-                ChessPieceType.NONE -> if (p.isKing) 185 else 100
+                ChessPieceType.KNIGHT -> if (ascended) 235 else 215
+                ChessPieceType.ROOK -> if (ascended) 260 else 240
+                ChessPieceType.NONE -> if (p.isKing) (if (ascended) 205 else 185) else 100
             }
-            if (p.shieldCharges > 0) value += 55 * p.shieldCharges
+            if (p.shieldCharges > 0) value += (if (ascended) 65 else 55) * p.shieldCharges
             if (p.hasBackstep && !p.isKing && p.chessType == ChessPieceType.NONE) value += 22
             if (p.hasFlyingKing && p.isKing) value += 48
-            if (p.hasEmberCapture && p.isKing) value += 45
-            if (p.hasThornMail) value += 35
+            if (p.hasEmberCapture && p.isKing) value += if (ascended) 60 else 45
+            if (p.hasThornMail) value += if (ascended) 45 else 35
+            if (p.frozenTurns > 0) value -= 35 * p.frozenTurns
 
             // Advancement bonus for pawns; center/mobility bonus for Kings and Chess pieces
             if (p.chessType == ChessPieceType.KNIGHT) {

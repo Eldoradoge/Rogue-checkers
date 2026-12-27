@@ -31,3 +31,20 @@ val RelicCrimsonGold = Color(0xFFE8A849)   // Mythic Relic Gilt
 val WarmIvory = Color(0xFFEDE5D8)          // Bone Parchment
 val MutedStone = Color(0xFFA698B5)         // Aged Vellum
 val SubtleSlate = Color(0xFF736582)        // Weathered Gargoyle
+
+// Yandere Fantasy Anime Palette (Velvet Plum, Rose Gold & Royal Armor Gilt)
+val VelvetPlumVoid = Color(0xFF150814)     // Deep Velvet Night
+val VelvetPlumSurface = Color(0xFF200D1D)  // Wine Silk Surface
+val VelvetPlumElevated = Color(0xFF2C1328) // Rose Shadow Card
+val VelvetPlumHighlight = Color(0xFF3D1B37)// Plush Orchid Tint
+val VelvetPlumOutline = Color(0xFF7A3566)  // Rose Gold Iron Border
+
+val SakuraRose = Color(0xFFFF5C8A)         // Yandere Rose Heart
+val SakuraBlush = Color(0xFFFFB3C9)        // Blush Pink Highlight
+val SakuraRoseDark = Color(0xFF4F132A)     // Deep Velvet Rose
+val RoyalArmorGold = Color(0xFFF4C86A)     // Gilded Fantasy Armor
+val EclipseMagenta = Color(0xFFC94AF0)     // Enchanted Violet Aura
+val EclipseMagentaDark = Color(0xFF36124A)
+val YandereIvory = Color(0xFFFFF0F5)       // Soft Pearl Blush Text
+val YandereMuted = Color(0xFFCFA5BA)       // Dusty Rose Vellum
+

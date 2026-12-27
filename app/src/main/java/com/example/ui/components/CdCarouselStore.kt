@@ -223,6 +223,8 @@ fun CdJewelCaseCard(
     val borderColor = when {
         equipped -> EmeraldRelic
         isSecretLocked -> Color(0xFFA97AE8).copy(alpha = 0.78f)
+        tier == SkinTier.ETERNAL -> tier.accentColor.copy(alpha = 0.96f)
+        tier == SkinTier.ASCENDANT -> tier.accentColor.copy(alpha = 0.94f)
         tier == SkinTier.MYTHIC -> tier.accentColor.copy(alpha = 0.90f)
         tier == SkinTier.LEGENDARY -> BrassGoldBright.copy(alpha = 0.88f)
         else -> Color(0xFFD6DAE6).copy(alpha = 0.42f)
@@ -578,6 +580,8 @@ fun RelicShowcaseShell(
     val borderColor = when {
         equipped -> EmeraldRelic
         isSecretLocked -> Color(0xFFA97AE8).copy(alpha = 0.80f)
+        tier == SkinTier.ETERNAL -> tier.accentColor.copy(alpha = 0.96f)
+        tier == SkinTier.ASCENDANT -> tier.accentColor.copy(alpha = 0.94f)
         tier == SkinTier.MYTHIC -> tier.accentColor.copy(alpha = 0.92f)
         tier == SkinTier.LEGENDARY -> BrassGoldBright.copy(alpha = 0.88f)
         else -> BrassGold.copy(alpha = 0.45f)

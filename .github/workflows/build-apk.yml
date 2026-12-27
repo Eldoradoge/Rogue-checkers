@@ -256,7 +256,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          EDITION_LABEL="Offline-First + Auto Backup & Cloud Drive Save"
+          EDITION_LABEL="M18+ GitHub Edition • Offline-First + Yandere Fantasy Mode"
 
           TITLE="Rogue Checkers v${VERSION_NAME} — Latest Test APK"
           NOTES="$(cat <<EOF

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MenuBook
@@ -82,6 +83,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.game.AccountFrame
+import com.example.game.AccountFrameCatalog
 import com.example.data.CloudSaveState
 import com.example.data.UserProfile
 import com.example.game.SkinCatalog
@@ -103,32 +106,24 @@ import com.example.ui.theme.ObsidianOutline
 fun AccountAvatarButton(
     avatarBitmap: ImageBitmap?,
     onClick: () -> Unit,
+    accountFrame: AccountFrame = AccountFrameCatalog.getFrame(AccountFrameCatalog.DEFAULT_FRAME_ID),
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(50.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "Open account and settings menu" }
             .testTag("account_menu_button"),
         contentAlignment = Alignment.Center,
     ) {
-        // Subtle brass ring glow around the circular avatar so it reads cleanly against the dark header
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .shadow(elevation = 6.dp, shape = CircleShape, ambientColor = BrassGold, spotColor = BrassGold)
-                .background(
-                    brush = Brush.linearGradient(listOf(BrassGoldBright, BrassGold.copy(alpha = 0.65f))),
-                    shape = CircleShape,
-                )
-                .padding(2.dp)
-                .clip(CircleShape)
-                .background(ObsidianNight),
-            contentAlignment = Alignment.Center,
+        AccountAvatarFrame(
+            frame = accountFrame,
+            avatarSize = 36.dp,
+            framePadding = 5.dp,
         ) {
-            AvatarArtwork(avatarBitmap = avatarBitmap, size = 38.dp)
+            AvatarArtwork(avatarBitmap = avatarBitmap, size = 36.dp)
         }
 
         // Small settings badge dot on the lower-right rim
@@ -213,6 +208,11 @@ fun AccountMenuSheet(
     avatarStatusMessage: Pair<String, Boolean>? = null,
     graphicsQuality: GraphicsQuality = LocalGraphicsQuality.current,
     onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
+    yandereModeActive: Boolean = false,
+    uiFlirtEnabled: Boolean = true,
+    onToggleYandereMode: (Boolean) -> Unit = {},
+    onToggleUiFlirt: (Boolean) -> Unit = {},
+    accountFrame: AccountFrame = AccountFrameCatalog.getFrame(AccountFrameCatalog.DEFAULT_FRAME_ID),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -239,29 +239,22 @@ fun AccountMenuSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(92.dp)
+                        .size(104.dp)
                         .clickable(onClick = onPickAvatar)
                         .semantics { contentDescription = "Change profile picture" }
                         .testTag("account_avatar_picker"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(86.dp)
-                            .background(
-                                brush = Brush.linearGradient(listOf(BrassGoldBright, BrassGold.copy(alpha = 0.55f))),
-                                shape = CircleShape,
-                            )
-                            .padding(3.dp)
-                            .clip(CircleShape)
-                            .background(ObsidianNight),
-                        contentAlignment = Alignment.Center,
+                    AccountAvatarFrame(
+                        frame = accountFrame,
+                        avatarSize = 78.dp,
+                        framePadding = 11.dp,
                     ) {
-                        AvatarArtwork(avatarBitmap = avatarBitmap, size = 80.dp)
+                        AvatarArtwork(avatarBitmap = avatarBitmap, size = 78.dp)
                         if (isUpdatingAvatar) {
                             Box(
                                 modifier = Modifier
-                                    .matchParentSize()
+                                    .size(78.dp)
                                     .background(Color.Black.copy(alpha = 0.55f)),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -405,6 +398,24 @@ fun AccountMenuSheet(
                     checked = hapticsEnabled,
                     onToggle = onToggleHaptics,
                     testTag = "account_haptics_toggle",
+                )
+                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                SettingToggleRow(
+                    icon = Icons.Filled.Favorite,
+                    title = "Yandere Fantasy Mode",
+                    subtitle = "Velvet anime theme & armored rival knights",
+                    checked = yandereModeActive,
+                    onToggle = { onToggleYandereMode(!yandereModeActive) },
+                    testTag = "account_yandere_toggle",
+                )
+                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                SettingToggleRow(
+                    icon = Icons.Filled.Edit,
+                    title = "UI Flirt Reactions",
+                    subtitle = "Rivals pop up & flirt while you browse menus",
+                    checked = uiFlirtEnabled,
+                    onToggle = { onToggleUiFlirt(!uiFlirtEnabled) },
+                    testTag = "account_ui_flirt_toggle",
                 )
             }
 
