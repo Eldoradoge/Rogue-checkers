@@ -112,6 +112,9 @@ data class ModifierEffect(
     val enemyExtraKnight: Int = 0,
     val enemyExtraRook: Int = 0,
     val playerStartFrozen: Int = 0,
+    val bossWardOnCaptureEvery: Int = 0,
+    val bossFreezeOnPlayerStart: Int = 0,
+    val bossSpawnPawnOnCaptureEvery: Int = 0,
 )
 
 data class RogueModifier(
@@ -196,6 +199,9 @@ data class AggregatedModifiers(
     val enemyExtraKnight: Int = 0,
     val enemyExtraRook: Int = 0,
     val playerStartFrozen: Int = 0,
+    val bossWardOnCaptureEvery: Int = 0,
+    val bossFreezeOnPlayerStart: Int = 0,
+    val bossSpawnPawnOnCaptureEvery: Int = 0,
 ) {
     companion object {
         fun from(active: Map<String, Int>): AggregatedModifiers {
@@ -269,6 +275,9 @@ data class AggregatedModifiers(
             var enemyExtraKnight = 0
             var enemyExtraRook = 0
             var playerStartFrozen = 0
+            var bossWardOnCaptureEvery = 0
+            var bossFreezeOnPlayerStart = 0
+            var bossSpawnPawnOnCaptureEvery = 0
 
             for ((id, stacks) in active) {
                 if (stacks <= 0) continue
@@ -350,6 +359,13 @@ data class AggregatedModifiers(
                 enemyExtraKnight += e.enemyExtraKnight * stacks
                 enemyExtraRook += e.enemyExtraRook * stacks
                 playerStartFrozen += e.playerStartFrozen * stacks
+                if (e.bossWardOnCaptureEvery > 0) {
+                    bossWardOnCaptureEvery = if (bossWardOnCaptureEvery == 0) e.bossWardOnCaptureEvery else minOf(bossWardOnCaptureEvery, e.bossWardOnCaptureEvery)
+                }
+                bossFreezeOnPlayerStart += e.bossFreezeOnPlayerStart * stacks
+                if (e.bossSpawnPawnOnCaptureEvery > 0) {
+                    bossSpawnPawnOnCaptureEvery = if (bossSpawnPawnOnCaptureEvery == 0) e.bossSpawnPawnOnCaptureEvery else minOf(bossSpawnPawnOnCaptureEvery, e.bossSpawnPawnOnCaptureEvery)
+                }
             }
 
             return AggregatedModifiers(
@@ -423,6 +439,9 @@ data class AggregatedModifiers(
                 enemyExtraKnight = enemyExtraKnight.coerceAtMost(3),
                 enemyExtraRook = enemyExtraRook.coerceAtMost(3),
                 playerStartFrozen = playerStartFrozen.coerceAtMost(2),
+                bossWardOnCaptureEvery = bossWardOnCaptureEvery,
+                bossFreezeOnPlayerStart = bossFreezeOnPlayerStart.coerceAtMost(2),
+                bossSpawnPawnOnCaptureEvery = bossSpawnPawnOnCaptureEvery,
             )
         }
     }
@@ -532,6 +551,8 @@ enum class BoardSkinStyle {
     ABYSSAL_TEMPEST,
     EMBER_SANCTUARY,
     YANDERE_HEART,
+    VELVET_BOUDOIR,
+    CRIMSON_LACE,
 }
 
 enum class PieceSkinStyle {
@@ -551,6 +572,8 @@ enum class PieceSkinStyle {
     STORM_LEVIATHAN,
     PHOENIX_HEART,
     YANDERE_HEART,
+    CORSET_JEWEL,
+    SUCCUBUS_KISS,
 }
 
 data class BoardSkin(
@@ -563,6 +586,7 @@ data class BoardSkin(
     val tier: SkinTier = SkinTier.STANDARD,
     val isHidden: Boolean = false,
     val isAnimated: Boolean = false,
+    val isYandereExclusive: Boolean = false,
     val unlockAchievementId: String? = null,
     val darkSquare: Color,
     val lightSquare: Color,
@@ -582,6 +606,7 @@ data class PieceSkin(
     val tier: SkinTier = SkinTier.STANDARD,
     val isHidden: Boolean = false,
     val isAnimated: Boolean = false,
+    val isYandereExclusive: Boolean = false,
     val unlockAchievementId: String? = null,
     val redPrimary: Color,
     val redRim: Color,

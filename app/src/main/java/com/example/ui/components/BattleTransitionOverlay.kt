@@ -135,6 +135,8 @@ fun AnimeBattleTransitionOverlay(
     playerCustomPath: String?,
     opponentCustomPath: String?,
     onDismiss: () -> Unit,
+    playerArmorBreakStage: Int = 0,
+    opponentArmorBreakStage: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     if (event == null) return
@@ -296,6 +298,24 @@ fun AnimeBattleTransitionOverlay(
                         ultra = quality.enableSpecularBloom,
                     )
                 }
+
+                // Manga halftone edge dots + shattering metallic armor plate burst on piece captures!
+                drawHalftoneDots(
+                    dotColor = Color.Black.copy(alpha = 0.22f * bandOpen),
+                    spacing = 12.dp.toPx(),
+                    maxRadius = 2.4.dp.toPx(),
+                    edgeFocus = true,
+                )
+                if (!event.isDefendedBattle || event.kind == BattleTransitionKind.PIERCE_BREAK) {
+                    val defenderX = if (isRightward) w * 0.78f else w * 0.22f
+                    drawArmorBreakShards(
+                        progress = actionT,
+                        primarySteel = Color(0xFFDDE3EC),
+                        accent = palette.primary,
+                        origin = Offset(defenderX, cy),
+                        shardCount = if (quality.enableSpecularBloom) 14 else 9,
+                    )
+                }
             }
 
             // Crisp 1-2 frame anime impact flash across the center seam
@@ -391,6 +411,9 @@ fun AnimeBattleTransitionOverlay(
                         rivalSkin = if (event.attackerOwner == Player.RED) playerSkin else opponentSkin,
                         customPath = if (event.attackerOwner == Player.RED) playerCustomPath else opponentCustomPath,
                         label = if (event.attackerOwner == Player.RED) "YOU" else "FOE",
+                        armorBreakStage = if (event.attackerOwner == Player.RED) playerArmorBreakStage else opponentArmorBreakStage,
+                        armorBroken = false,
+                        eventKey = event.id,
                     )
 
                     Column(
@@ -433,6 +456,8 @@ fun AnimeBattleTransitionOverlay(
                     }
 
                     val defenderOwner = event.attackerOwner.opponent()
+                    val defenderArmorLost = !event.isDefendedBattle || event.kind == BattleTransitionKind.PIERCE_BREAK
+                    val defenderStage = if (defenderOwner == Player.RED) playerArmorBreakStage else opponentArmorBreakStage
                     ClashCombatantCrest(
                         owner = defenderOwner,
                         isKing = event.defenderIsKing,
@@ -452,6 +477,22 @@ fun AnimeBattleTransitionOverlay(
                             defenderOwner == Player.RED -> "YOU"
                             else -> "FOE"
                         },
+                        armorBreakStage = if (defenderArmorLost) defenderStage.coerceAtLeast(1) else defenderStage,
+                        armorBroken = defenderArmorLost,
+                        eventKey = event.id,
+                    )
+                }
+
+                // Tilted manga SFX stamp when armor shatters on a piece capture
+                if (!event.isDefendedBattle || event.kind == BattleTransitionKind.PIERCE_BREAK) {
+                    MangaSfxStamp(
+                        text = when (event.kind) {
+                            BattleTransitionKind.PIERCE_BREAK -> "ARMOR PIERCE!"
+                            BattleTransitionKind.THORN_COUNTER -> "COUNTER!"
+                            else -> "ARMOR BREAK!"
+                        },
+                        accent = palette.secondary,
+                        fontSize = 11.sp,
                     )
                 }
 
@@ -490,6 +531,9 @@ private fun ClashCombatantCrest(
     rivalSkin: RivalSkin,
     customPath: String?,
     label: String,
+    armorBreakStage: Int = 0,
+    armorBroken: Boolean = false,
+    eventKey: Any? = null,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -497,17 +541,23 @@ private fun ClashCombatantCrest(
     ) {
         Box(
             modifier = Modifier
-                .size(62.dp)
-                .clip(CircleShape)
+                .size(66.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (owner == Player.RED) Color(0xFF2B0A16) else Color(0xFF140F29))
-                .border(2.2.dp, accent, CircleShape),
+                .border(2.2.dp, accent, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (yandereModeActive) {
-                RivalPortraitImage(
+                MangaCharacterPortrait(
                     skin = rivalSkin,
                     customPath = customPath,
-                    contentDescription = "$label clash portrait",
+                    contentDescription = if (rivalSkin.isLewdVariant) "$label lewd anime clash portrait" else "$label manga clash portrait",
+                    armorBreakStage = armorBreakStage,
+                    armorBroken = armorBroken,
+                    accent = accent,
+                    eventKey = eventKey,
+                    showEmotionTicks = armorBroken || rivalSkin.isLewdVariant,
+                    lewdAnimeFrame = rivalSkin.isLewdVariant,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {

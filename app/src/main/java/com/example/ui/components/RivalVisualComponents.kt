@@ -123,6 +123,8 @@ fun GameRivalPortraitHud(
     speakingSide: RivalSpeaker?,
     onPokePlayer: () -> Unit,
     onPokeOpponent: () -> Unit,
+    playerArmorBreakStage: Int = 0,
+    opponentArmorBreakStage: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val quality = LocalGraphicsQuality.current
@@ -151,6 +153,7 @@ fun GameRivalPortraitHud(
             isSpeaking = speakingSide == RivalSpeaker.PLAYER,
             pulse = pulse,
             alignEnd = false,
+            armorBreakStage = playerArmorBreakStage,
             onClick = onPokePlayer,
             testTag = "game_player_rival_badge",
             modifier = Modifier.weight(1f),
@@ -169,6 +172,7 @@ fun GameRivalPortraitHud(
             isSpeaking = speakingSide == RivalSpeaker.OPPONENT,
             pulse = pulse,
             alignEnd = true,
+            armorBreakStage = opponentArmorBreakStage,
             onClick = onPokeOpponent,
             testTag = "game_opponent_rival_badge",
             modifier = Modifier.weight(1f),
@@ -183,15 +187,20 @@ private fun RivalBadgePill(
     isSpeaking: Boolean,
     pulse: Float,
     alignEnd: Boolean,
+    armorBreakStage: Int,
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
     val accent = skin.primaryAccent
-    val borderColor = if (isSpeaking) accent.copy(alpha = pulse) else accent.copy(alpha = 0.42f)
+    val borderColor = when {
+        isSpeaking -> accent.copy(alpha = pulse)
+        armorBreakStage >= 3 -> SakuraRose.copy(alpha = 0.72f)
+        else -> accent.copy(alpha = 0.42f)
+    }
     Surface(
         modifier = modifier
-            .height(50.dp)
+            .height(54.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .testTag(testTag),
@@ -207,11 +216,12 @@ private fun RivalBadgePill(
             horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
         ) {
             if (!alignEnd) {
-                PortraitCircle(skin, customPath, accent, isSpeaking)
+                PortraitCircle(skin, customPath, accent, isSpeaking, armorBreakStage)
                 Spacer(Modifier.width(7.dp))
             }
             Column(
                 horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
@@ -223,16 +233,28 @@ private fun RivalBadgePill(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (isSpeaking) "Speaking..." else skin.personality,
+                    text = when {
+                        isSpeaking -> "Speaking..."
+                        armorBreakStage >= 4 -> "Armor Shattered!"
+                        armorBreakStage >= 2 -> "Armor Cracked"
+                        else -> skin.personality
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isSpeaking) SakuraBlush else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = when {
+                        isSpeaking || armorBreakStage >= 3 -> SakuraBlush
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+                ArmorIntegrityBar(
+                    armorBreakStage = armorBreakStage,
+                    accent = accent,
                 )
             }
             if (alignEnd) {
                 Spacer(Modifier.width(7.dp))
-                PortraitCircle(skin, customPath, accent, isSpeaking)
+                PortraitCircle(skin, customPath, accent, isSpeaking, armorBreakStage)
             }
         }
     }
@@ -244,26 +266,43 @@ private fun PortraitCircle(
     customPath: String?,
     accent: Color,
     isSpeaking: Boolean,
+    armorBreakStage: Int,
 ) {
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .background(ObsidianNight)
             .border(if (isSpeaking) 2.dp else 1.dp, accent, CircleShape),
     ) {
-        RivalPortraitImage(
-            skin = skin,
-            customPath = customPath,
-            contentDescription = "${skin.name} portrait",
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (armorBreakStage > 0 || skin.isLewdVariant) {
+            MangaCharacterPortrait(
+                skin = skin,
+                customPath = customPath,
+                contentDescription = "${skin.name} portrait",
+                armorBreakStage = armorBreakStage,
+                armorBroken = false,
+                accent = accent,
+                eventKey = armorBreakStage,
+                showEmotionTicks = armorBreakStage >= 2 || skin.isLewdVariant,
+                lewdAnimeFrame = skin.isLewdVariant,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            RivalPortraitImage(
+                skin = skin,
+                customPath = customPath,
+                contentDescription = "${skin.name} portrait",
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
 /**
- * Dramatic non-blocking slanted anime RPG battle cut-in banner that sweeps in on combos,
- * multi-captures, crowns, and match finishes, then auto-dismisses or closes on tap.
+ * Dramatic non-blocking animated MANGA-STYLE battle cut-in panel that sweeps in
+ * with high-contrast ink art, radial speed lines, screentone halftone dots, and
+ * flying shattered armor plates whenever a piece gets taken.
  */
 @Composable
 fun RivalBattleCutInOverlay(
@@ -278,7 +317,7 @@ fun RivalBattleCutInOverlay(
     val quality = LocalGraphicsQuality.current
     LaunchedEffect(cutIn?.id) {
         if (cutIn != null) {
-            delay(1350L)
+            delay(if (cutIn.armorBroken) 1680L else 1420L)
             onDismiss()
         }
     }
@@ -287,7 +326,8 @@ fun RivalBattleCutInOverlay(
     val skin = if (isPlayer) playerSkin else opponentSkin
     val customPath = if (isPlayer) playerCustomPath else opponentCustomPath
     val accent = skin.primaryAccent
-    val secondary = skin.secondaryAccent
+    val paperBg = Color(0xFFF6F1E6)
+    val inkBlack = Color(0xFF0E0B10)
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -295,63 +335,91 @@ fun RivalBattleCutInOverlay(
     ) {
         AnimatedVisibility(
             visible = cutIn != null,
-            enter = fadeIn(tween(120)) + slideInHorizontally(
+            enter = fadeIn(tween(110)) + slideInHorizontally(
                 initialOffsetX = { if (isPlayer) -it else it },
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
             ),
-            exit = fadeOut(tween(180)) + slideOutHorizontally(
+            exit = fadeOut(tween(170)) + slideOutHorizontally(
                 targetOffsetX = { if (isPlayer) it else -it },
-                animationSpec = tween(180),
+                animationSpec = tween(170),
             ),
         ) {
             if (cutIn != null) {
+                val isArmorBreak = cutIn.armorBroken
+                val breakStage = cutIn.armorBreakStage.coerceIn(0, 4)
+                val isLewdFrame = skin.isLewdVariant
+                val sfxLabel = when {
+                    isArmorBreak && breakStage >= 4 -> "SHATTER!!"
+                    isArmorBreak && breakStage >= 3 -> "BREAK!"
+                    isArmorBreak && breakStage >= 2 -> "CRACK!"
+                    isArmorBreak -> "CHIP!"
+                    isLewdFrame -> "TEMPT!"
+                    else -> "SLASH!"
+                }
+
+                val outerBg = if (isLewdFrame) Color(0xFF280519) else inkBlack
+                val innerTrim = if (isLewdFrame) SakuraRose else paperBg
+                val borderLineColor = if (isLewdFrame) Color(0xFFFFD6E7) else inkBlack
+                val primaryTextColor = if (isLewdFrame) Color(0xFFFFEBF4) else inkBlack
+                val bubbleBg = if (isLewdFrame) Color(0xFF3E0825).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.94f)
+                val bubbleBorder = if (isLewdFrame) SakuraBlush else inkBlack
+                val bubbleTextColor = if (isLewdFrame) Color(0xFFFFF2F8) else inkBlack
+
+                // Frame: sumptuous rose-gold velvet anime panel for lewd variants, heavy ink manga gutter for standard
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(126.dp)
-                        .shadow(16.dp, RoundedCornerShape(8.dp))
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(146.dp)
+                        .shadow(if (isLewdFrame) 24.dp else 18.dp, RoundedCornerShape(if (isLewdFrame) 14.dp else 4.dp))
+                        .background(outerBg, RoundedCornerShape(if (isLewdFrame) 14.dp else 4.dp))
+                        .padding(3.dp)
+                        .background(innerTrim, RoundedCornerShape(if (isLewdFrame) 12.dp else 2.dp))
+                        .padding(2.dp)
+                        .clip(RoundedCornerShape(if (isLewdFrame) 10.dp else 2.dp))
                         .background(
                             Brush.horizontalGradient(
-                                colors = if (isPlayer) {
-                                    listOf(VelvetPlumVoid.copy(alpha = 0.96f), accent.copy(alpha = 0.36f), ObsidianNight.copy(alpha = 0.92f))
+                                colors = if (isLewdFrame) {
+                                    if (isPlayer) {
+                                        listOf(Color(0xFF380620), Color(0xFF6B103D), accent.copy(alpha = 0.65f))
+                                    } else {
+                                        listOf(accent.copy(alpha = 0.65f), Color(0xFF6B103D), Color(0xFF380620))
+                                    }
                                 } else {
-                                    listOf(ObsidianNight.copy(alpha = 0.92f), accent.copy(alpha = 0.36f), VelvetPlumVoid.copy(alpha = 0.96f))
+                                    if (isPlayer) {
+                                        listOf(paperBg, Color(0xFFECE3D2), accent.copy(alpha = 0.16f))
+                                    } else {
+                                        listOf(accent.copy(alpha = 0.16f), Color(0xFFECE3D2), paperBg)
+                                    }
                                 },
                             ),
                         )
-                        .border(1.8.dp, Brush.horizontalGradient(listOf(accent, secondary, accent)), RoundedCornerShape(8.dp))
+                        .border(2.dp, borderLineColor, RoundedCornerShape(if (isLewdFrame) 10.dp else 2.dp))
                         .clickable(onClick = onDismiss)
                         .testTag("rival_cutin_overlay"),
                 ) {
-                    // Anime speed lines behind portrait
+                    // Animated background FX: glowing hearts/petals & rose speedlines vs monochrome manga speedlines
                     if (quality != GraphicsQuality.LOW) {
+                        MangaSpeedLinesCanvas(
+                            accent = if (isLewdFrame) SakuraBlush else accent,
+                            isLeftFocused = isPlayer,
+                            isArmorBreak = isArmorBreak || isLewdFrame,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val lines = if (quality.enableSpecularBloom) 14 else 8
-                            for (i in 0 until lines) {
-                                val y = (i / lines.toFloat()) * size.height
-                                drawLine(
-                                    color = if (i % 2 == 0) accent.copy(alpha = 0.24f) else secondary.copy(alpha = 0.16f),
-                                    start = Offset(0f, y),
-                                    end = Offset(size.width, y + (if (isPlayer) -14f else 14f)),
-                                    strokeWidth = if (i % 3 == 0) 3.5f else 1.5f,
+                            if (isLewdFrame) {
+                                drawLewdAnimeHeartsAndPetals(
+                                    accent = accent,
+                                    phase = 0.5f,
+                                    intensity = 0.65f,
+                                )
+                            } else {
+                                drawHalftoneDots(
+                                    dotColor = inkBlack.copy(alpha = 0.15f),
+                                    spacing = 10.dp.toPx(),
+                                    maxRadius = 2.2.dp.toPx(),
+                                    edgeFocus = true,
                                 )
                             }
-                            val slash = Path().apply {
-                                if (isPlayer) {
-                                    moveTo(size.width * 0.34f, 0f)
-                                    lineTo(size.width * 0.42f, 0f)
-                                    lineTo(size.width * 0.30f, size.height)
-                                    lineTo(size.width * 0.22f, size.height)
-                                } else {
-                                    moveTo(size.width * 0.66f, 0f)
-                                    lineTo(size.width * 0.58f, 0f)
-                                    lineTo(size.width * 0.70f, size.height)
-                                    lineTo(size.width * 0.78f, size.height)
-                                }
-                                close()
-                            }
-                            drawPath(slash, color = accent.copy(alpha = 0.22f))
                         }
                     }
 
@@ -360,62 +428,117 @@ fun RivalBattleCutInOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (isPlayer) {
-                            RivalPortraitImage(
+                            MangaCharacterPortrait(
                                 skin = skin,
                                 customPath = customPath,
-                                contentDescription = "${skin.name} battle cut-in",
+                                contentDescription = if (isLewdFrame) "${skin.name} lewd anime cut-in" else "${skin.name} manga battle cut-in",
+                                armorBreakStage = breakStage,
+                                armorBroken = isArmorBreak,
+                                accent = accent,
+                                eventKey = cutIn.id,
+                                lewdAnimeFrame = isLewdFrame,
                                 modifier = Modifier
-                                    .width(114.dp)
-                                    .height(126.dp),
+                                    .width(126.dp)
+                                    .height(136.dp)
+                                    .padding(2.dp),
                             )
                         }
+
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                             horizontalAlignment = if (isPlayer) Alignment.Start else Alignment.End,
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = accent.copy(alpha = 0.24f),
-                                border = BorderStroke(1.dp, accent.copy(alpha = 0.8f)),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
-                                    text = "${cutIn.badge} • ${cutIn.mood.label.uppercase()}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = WarmIvory,
-                                    fontWeight = FontWeight.Black,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(if (isLewdFrame) 6.dp else 2.dp),
+                                    color = if (isLewdFrame) Color(0xFF4D092D) else inkBlack,
+                                    border = BorderStroke(1.dp, if (isLewdFrame) SakuraBlush else accent),
+                                ) {
+                                    Text(
+                                        text = when {
+                                            isArmorBreak && breakStage > 0 -> "ARMOR $breakStage/4"
+                                            isLewdFrame -> "♥ ANIME FRAME • ${cutIn.mood.label.uppercase()}"
+                                            else -> "${cutIn.badge} • ${cutIn.mood.label.uppercase()}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isArmorBreak || isLewdFrame) SakuraBlush else WarmIvory,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                                if (isArmorBreak || isLewdFrame) {
+                                    MangaSfxStamp(
+                                        text = sfxLabel,
+                                        accent = if (isLewdFrame) Color(0xFFFF85C0) else accent,
+                                    )
+                                }
                             }
+
                             Text(
                                 text = skin.name.uppercase(),
                                 style = MaterialTheme.typography.titleMedium,
-                                color = accent,
+                                color = primaryTextColor,
                                 fontWeight = FontWeight.Black,
                                 maxLines = 1,
                             )
-                            Text(
-                                text = "\"${cutIn.text}\"",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontStyle = FontStyle.Italic,
-                                fontWeight = FontWeight.SemiBold,
-                                color = WarmIvory,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+
+                            Surface(
+                                shape = RoundedCornerShape(if (isLewdFrame) 12.dp else 8.dp),
+                                color = bubbleBg,
+                                border = BorderStroke(1.6.dp, bubbleBorder),
+                            ) {
+                                Text(
+                                    text = "\"${cutIn.text}\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontStyle = FontStyle.Italic,
+                                    fontWeight = FontWeight.Bold,
+                                    color = bubbleTextColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
                         }
+
                         if (!isPlayer) {
-                            RivalPortraitImage(
+                            MangaCharacterPortrait(
                                 skin = skin,
                                 customPath = customPath,
-                                contentDescription = "${skin.name} battle cut-in",
+                                contentDescription = if (isLewdFrame) "${skin.name} lewd anime cut-in" else "${skin.name} manga battle cut-in",
+                                armorBreakStage = breakStage,
+                                armorBroken = isArmorBreak,
+                                accent = accent,
+                                eventKey = cutIn.id,
+                                lewdAnimeFrame = isLewdFrame,
                                 modifier = Modifier
-                                    .width(114.dp)
-                                    .height(126.dp),
+                                    .width(126.dp)
+                                    .height(136.dp)
+                                    .padding(2.dp),
                             )
                         }
+                    }
+
+                    // Diagonal panel slash divider ribbon across seam
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val slashX = if (isPlayer) 126.dp.toPx() else size.width - 126.dp.toPx()
+                        drawLine(
+                            color = if (isLewdFrame) Color(0xFFFFD6E7) else inkBlack,
+                            start = Offset(slashX + (if (isPlayer) 8f else -8f), 0f),
+                            end = Offset(slashX + (if (isPlayer) -8f else 8f), size.height),
+                            strokeWidth = 3.5.dp.toPx(),
+                        )
+                        drawLine(
+                            color = accent,
+                            start = Offset(slashX + (if (isPlayer) 13f else -13f), 0f),
+                            end = Offset(slashX + (if (isPlayer) -3f else 3f), size.height),
+                            strokeWidth = 1.6.dp.toPx(),
+                        )
                     }
                 }
             }

@@ -16,6 +16,7 @@ object CheckersAi {
         boardSize: Int = CheckersEngine.BOARD_SIZE,
         mods: AggregatedModifiers = AggregatedModifiers(),
         bossMods: AggregatedModifiers = AggregatedModifiers(),
+        roguelikeDifficulty: GameMode = GameMode.AI_MEDIUM,
     ): CheckerMove? {
         val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) return null
@@ -25,15 +26,22 @@ object CheckersAi {
             GameMode.AI_EASY -> 2 to 0.35
             GameMode.AI_MEDIUM -> 3 to 0.08
             GameMode.AI_HARD -> 4 to 0.0
-            GameMode.ROGUELIKE -> when {
-                floor <= 2 -> 2 to 0.30
-                floor in 3..4 -> 2 to 0.18
-                floor == 5 -> 3 to 0.06 // Boss floor
-                floor in 6..7 -> 2 to 0.10
-                floor in 8..9 -> 3 to 0.08
-                floor == 10 -> 3 to 0.0 // Boss floor
-                floor in 11..14 -> 3 to 0.04
-                else -> 4 to 0.0
+            GameMode.ROGUELIKE -> {
+                val (baseDepth, baseJitter) = when {
+                    floor <= 2 -> 2 to 0.30
+                    floor in 3..4 -> 2 to 0.18
+                    floor == 5 -> 3 to 0.06 // Boss floor
+                    floor in 6..7 -> 2 to 0.10
+                    floor in 8..9 -> 3 to 0.08
+                    floor == 10 -> 3 to 0.0 // Boss floor
+                    floor in 11..14 -> 3 to 0.04
+                    else -> 4 to 0.0
+                }
+                when (roguelikeDifficulty) {
+                    GameMode.AI_EASY -> (baseDepth - 1).coerceAtLeast(2) to (baseJitter + 0.12).coerceAtMost(0.42)
+                    GameMode.AI_HARD -> (baseDepth + 1).coerceAtMost(4) to 0.0
+                    else -> baseDepth to baseJitter
+                }
             }
             GameMode.LOCAL_PVP -> 2 to 0.2
         }

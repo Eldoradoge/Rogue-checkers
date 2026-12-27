@@ -55,6 +55,8 @@ fun AnimatedBoardThemeOverlay(
                 BoardSkinStyle.ABYSSAL_TEMPEST -> Color(0xFF56D2FF)
                 BoardSkinStyle.EMBER_SANCTUARY -> Color(0xFFFF7A26)
                 BoardSkinStyle.YANDERE_HEART -> Color(0xFFFF4DA6)
+                BoardSkinStyle.VELVET_BOUDOIR -> Color(0xFFFF75B8)
+                BoardSkinStyle.CRIMSON_LACE -> Color(0xFFFF1F8F)
                 else -> Color.Transparent
             }
             val pulse = 0.72f + 0.28f * sin(ambientPhase * 2f * PI.toFloat())
@@ -74,7 +76,9 @@ fun BoardSkinStyle.isAnimatedBoardStyle(): Boolean =
     this == BoardSkinStyle.VERDANT_FOREST ||
         this == BoardSkinStyle.ABYSSAL_TEMPEST ||
         this == BoardSkinStyle.EMBER_SANCTUARY ||
-        this == BoardSkinStyle.YANDERE_HEART
+        this == BoardSkinStyle.YANDERE_HEART ||
+        this == BoardSkinStyle.VELVET_BOUDOIR ||
+        this == BoardSkinStyle.CRIMSON_LACE
 
 fun DrawScope.drawAnimatedBoardFrameOverlay(
     style: BoardSkinStyle,
@@ -87,6 +91,8 @@ fun DrawScope.drawAnimatedBoardFrameOverlay(
         BoardSkinStyle.ABYSSAL_TEMPEST -> drawAbyssalTempestOverlay(livingPhase, ambientPhase, isMiniPreview)
         BoardSkinStyle.EMBER_SANCTUARY -> drawEmberSanctuaryOverlay(livingPhase, ambientPhase, isMiniPreview)
         BoardSkinStyle.YANDERE_HEART -> drawYandereHeartOverlay(livingPhase, ambientPhase, isMiniPreview)
+        BoardSkinStyle.VELVET_BOUDOIR -> drawVelvetBoudoirOverlay(livingPhase, ambientPhase, isMiniPreview)
+        BoardSkinStyle.CRIMSON_LACE -> drawCrimsonLaceOverlay(livingPhase, ambientPhase, isMiniPreview)
         else -> Unit
     }
 }
@@ -663,6 +669,65 @@ private fun DrawScope.drawYandereHeartOverlay(
             center = Offset(x - hs * 0.42f, y - hs * 0.42f),
         )
     }
+}
+
+// ---------------------------------------------------------------------------
+// 5. VELVET BOUDOIR & CRIMSON LACE — Drifting rose petals, silk sheen & pulse
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawVelvetBoudoirOverlay(
+    livingPhase: Float,
+    ambientPhase: Float,
+    isMiniPreview: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    // Sweeping satin silk light ribbon
+    val sheenX = (ambientPhase * 1.6f - 0.3f) * w
+    drawLine(
+        color = Color(0xFFFFE4F2).copy(alpha = 0.14f),
+        start = Offset(sheenX - h * 0.25f, 0f),
+        end = Offset(sheenX + h * 0.25f, h),
+        strokeWidth = if (isMiniPreview) 16f else 38f,
+    )
+    // Gently drifting crimson & sakura rose petals
+    val petalCount = if (isMiniPreview) 5 else 11
+    for (i in 0 until petalCount) {
+        val p = (livingPhase + i * 0.17f) % 1f
+        val x = w * (((i * 0.23f + 0.08f) % 0.88f) + 0.06f) + sin((p * 2f * PI + i).toDouble()).toFloat() * (if (isMiniPreview) 6f else 18f)
+        val y = h * (-0.08f + p * 1.16f)
+        val ps = (if (isMiniPreview) 4.5f else 9.5f) * (0.8f + (i % 3) * 0.22f)
+        val alpha = sin(p * PI.toFloat()).coerceIn(0f, 1f) * 0.65f
+        val color = if (i % 2 == 0) Color(0xFFFF4D8D) else Color(0xFFFFB8D6)
+        val petal = Path().apply {
+            moveTo(x, y - ps)
+            cubicTo(x + ps * 1.0f, y - ps * 0.3f, x + ps * 0.7f, y + ps * 0.9f, x, y + ps)
+            cubicTo(x - ps * 0.7f, y + ps * 0.9f, x - ps * 1.0f, y - ps * 0.3f, x, y - ps)
+            close()
+        }
+        drawPath(petal, color = color.copy(alpha = alpha))
+    }
+}
+
+private fun DrawScope.drawCrimsonLaceOverlay(
+    livingPhase: Float,
+    ambientPhase: Float,
+    isMiniPreview: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val pulse = 0.5f + 0.5f * sin(ambientPhase * 4f * PI.toFloat())
+    // Soft ruby heartbeat border vignette
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.Transparent, Color(0xFFFF1F8F).copy(alpha = 0.08f + 0.14f * pulse)),
+            center = Offset(w * 0.5f, h * 0.5f),
+            radius = maxOf(w, h) * 0.70f,
+        ),
+        size = size,
+    )
+    // Floating translucent heart-sparks drifting lazily upward
+    drawYandereHeartOverlay(livingPhase = livingPhase, ambientPhase = ambientPhase, isMiniPreview = isMiniPreview)
 }
 
 // ---------------------------------------------------------------------------

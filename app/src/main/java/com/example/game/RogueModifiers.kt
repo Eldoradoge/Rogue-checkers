@@ -160,11 +160,36 @@ object RogueModifierCatalog {
         RogueModifier("curse_abyssal_pact", "Abyssal Pact", "ABYSS", "Curse (+25% mult): Foe gains +1 Pawn, +1 King, +2 Wards; All-Piece Pyre, Pierce & +1 Revive!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 5, ModifierEffect(enemyExtraPawn = 1, enemyExtraKing = 1, enemyExtraShield = 2, grantEmberCapture = true, emberForAllPieces = true, pierceShield = true, reviveCount = 1)),
     )
 
-    private val byId: Map<String, RogueModifier> = all.associateBy { it.id }
+    /**
+     * Enemy-NPC-exclusive modifiers that ONLY appear on Boss and post-50 Ascended Elite rolls.
+     * Never offered in the player's Altar draft pool.
+     */
+    val enemyOnlyModifiers: List<RogueModifier> = listOf(
+        RogueModifier("boss_dread_bulwark", "Dread Bulwark", "BULWK", "NPC Boss: +3 wards & shields every front-row foe.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(extraShields = 3, shieldFrontRow = true)),
+        RogueModifier("boss_blood_phalanx", "Blood Phalanx", "PHLNX", "NPC Boss: +2 extra pawns & armored back rank.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(extraPawns = 2, backrankShields = 1)),
+        RogueModifier("boss_obsidian_vanguard", "Obsidian Vanguard", "VNGD", "NPC Boss: +1 Rook, +1 Knight & shielded chess pieces.", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 2, ModifierEffect(extraRooks = 1, extraKnights = 1, chessPieceShields = 1)),
+        RogueModifier("boss_iron_inquisition", "Iron Inquisition", "INQS", "NPC Boss: +2 Kings, +2 king wards & Thorn Mail chess pieces.", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 2, ModifierEffect(startKings = 2, kingShields = 2, chessPieceThorns = true)),
+        RogueModifier("boss_glacial_tyrant", "Glacial Tyrant", "GTYR", "NPC Boss: +1 King & Frost Touch on King captures.", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 2, ModifierEffect(startKings = 1, freezeOnCapture = 1)),
+        RogueModifier("boss_pyre_monarch", "Pyre Monarch", "PMON", "NPC Boss: All enemy pieces unleash Ember splash blasts!", ModifierCategory.BLADE, UpgradeRarity.RELIC, 2, ModifierEffect(grantEmberCapture = true, emberForAllPieces = true)),
+        RogueModifier("boss_bramble_choir", "Bramble Choir", "BCHOR", "NPC Boss: +3 Thorn Mail targets & +2 back-rank Thorns.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 3, ModifierEffect(thornTargets = 3, backRankThorns = 2)),
+        RogueModifier("boss_sovereign_legion", "Sovereign Legion", "SLGN", "NPC Boss: Foes vault allies, backstep & gain +1 pawn.", ModifierCategory.SHADOW, UpgradeRarity.RELIC, 2, ModifierEffect(grantLeapFriendly = true, grantBackstep = true, extraPawns = 1)),
+        RogueModifier("boss_eclipse_wardens", "Eclipse Wardens", "EWARD", "NPC Boss: Flying Kings, +2 Kings & +2 king wards.", ModifierCategory.SHADOW, UpgradeRarity.RELIC, 2, ModifierEffect(grantFlyingKing = true, startKings = 2, kingShields = 2)),
+        RogueModifier("boss_crimson_tithe", "Crimson Tithe", "CTITH", "NPC Boss: Enemy attacker regenerates +1 ward every 2 captures.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(bossWardOnCaptureEvery = 2)),
+        RogueModifier("boss_soul_reaper", "Soul Reaper", "SREAP", "NPC Boss: Chills 1 of your starting pawns on floor entry.", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 2, ModifierEffect(bossFreezeOnPlayerStart = 1)),
+        RogueModifier("boss_abyssal_levy", "Abyssal Levy", "ALEVY", "NPC Boss: Summons a fresh enemy pawn every 3 captures.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(bossSpawnPawnOnCaptureEvery = 3)),
+    )
+
+    private val byId: Map<String, RogueModifier> = (all + enemyOnlyModifiers).associateBy { it.id }
+
+    private val enemyOnlyIds: Set<String> = enemyOnlyModifiers.map { it.id }.toSet()
 
     fun getById(id: String): RogueModifier? = byId[id]
 
+    fun isEnemyOnly(id: String): Boolean = id in enemyOnlyIds
+
     fun count(): Int = all.size
+
+    fun enemyOnlyCount(): Int = enemyOnlyModifiers.size
 
     fun countCurseStacks(activeModifiers: Map<String, Int>): Int =
         activeModifiers.entries.sumOf { (id, stacks) ->
@@ -197,10 +222,11 @@ object RogueModifierCatalog {
         RoguelikeScaling.forFloor(floor).enemyAffixCount
 
     /**
-     * Filters modifiers whose effects cleanly translate to an opposing Boss or Ascended army.
+     * Filters modifiers whose effects cleanly translate to an opposing Boss or Ascended army,
+     * plus all dedicated enemy-NPC-only boss affixes (never offered in player drafts).
      */
     private val bossEligible: List<RogueModifier> by lazy {
-        all.filter { mod ->
+        val shared = all.filter { mod ->
             val e = mod.effect
             mod.category != ModifierCategory.CURSE &&
                 mod.category != ModifierCategory.ARCANA &&
@@ -226,6 +252,7 @@ object RogueModifierCatalog {
                         e.freezeOnCapture > 0
                     )
         }
+        shared + enemyOnlyModifiers
     }
 
     /**
@@ -241,7 +268,7 @@ object RogueModifierCatalog {
         repeat(totalSlots) {
             val candidates = bossEligible.filter { mod ->
                 val cur = rolled[mod.id] ?: 0
-                val isStackable = mod.maxStacks > 1 || mod.effect.extraShields > 0 || mod.effect.thornTargets > 0 || mod.effect.startKings > 0 || mod.effect.extraPawns > 0 || mod.effect.extraKnights > 0 || mod.effect.extraRooks > 0 || mod.effect.freezeOnCapture > 0
+                val isStackable = mod.maxStacks > 1 || mod.effect.extraShields > 0 || mod.effect.thornTargets > 0 || mod.effect.startKings > 0 || mod.effect.extraPawns > 0 || mod.effect.extraKnights > 0 || mod.effect.extraRooks > 0 || mod.effect.freezeOnCapture > 0 || mod.effect.bossFreezeOnPlayerStart > 0
                 cur == 0 || (isStackable && cur < maxStack)
             }
             if (candidates.isEmpty()) return@repeat
@@ -252,8 +279,9 @@ object RogueModifierCatalog {
                     UpgradeRarity.EPIC -> (floor / 5) * 4
                     UpgradeRarity.RELIC -> if (floor >= 10) (floor / 5) * 3 else 2
                 }
+                val bossExclusiveBoost = if (mod.id in enemyOnlyIds) 14 else 0
                 val alreadyPickedPenalty = if ((rolled[mod.id] ?: 0) > 0) 0.55 else 1.0
-                mod to ((mod.rarity.weight + tierBoost) * alreadyPickedPenalty).toInt().coerceAtLeast(1)
+                mod to ((mod.rarity.weight + tierBoost + bossExclusiveBoost) * alreadyPickedPenalty).toInt().coerceAtLeast(1)
             }
             val totalWeight = weighted.sumOf { it.second }.coerceAtLeast(1)
             var pick = (0 until totalWeight).random()

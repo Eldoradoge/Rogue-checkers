@@ -450,6 +450,58 @@ fun DrawScope.drawOrnateSquareTexture(
                 center = Offset(cx, cy),
             )
         }
+        BoardSkinStyle.VELVET_BOUDOIR -> {
+            // Quilted satin diamond stitching + soft rose-pearl corner studs & glossy silk sheen
+            val cx = topLeft.x + cell * 0.5f
+            val cy = topLeft.y + cell * 0.5f
+            val seamColor = if (isDark) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.30f)
+            drawLine(seamColor, Offset(topLeft.x, cy), Offset(cx, topLeft.y), strokeWidth = 1f)
+            drawLine(seamColor, Offset(cx, topLeft.y), Offset(topLeft.x + cell, cy), strokeWidth = 1f)
+            drawLine(seamColor, Offset(topLeft.x + cell, cy), Offset(cx, topLeft.y + cell), strokeWidth = 1f)
+            drawLine(seamColor, Offset(cx, topLeft.y + cell), Offset(topLeft.x, cy), strokeWidth = 1f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFD6EC).copy(alpha = if (isDark) 0.16f else 0.26f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.44f,
+                ),
+                radius = cell * 0.44f,
+                center = Offset(cx, cy),
+            )
+            // Pearl tufted button at diamond vertices
+            drawCircle(
+                color = if (isDark) accent.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.56f),
+                radius = (cell * 0.045f).coerceAtLeast(1.4f),
+                center = Offset(cx, cy),
+            )
+        }
+        BoardSkinStyle.CRIMSON_LACE -> {
+            // Intricate gothic-boudoir lace mesh & scalloped inner border filigree
+            val inset = cell * 0.10f
+            val laceColor = if (isDark) Color(0xFFFF9EC9).copy(alpha = 0.24f) else Color(0xFF2B0615).copy(alpha = 0.22f)
+            drawRect(
+                color = laceColor,
+                topLeft = Offset(topLeft.x + inset, topLeft.y + inset),
+                size = Size(cell - inset * 2f, cell - inset * 2f),
+                style = Stroke(width = 1.1f),
+            )
+            // Delicate diagonal fishnet/lace crosshatch
+            val steps = 3
+            for (i in 1 until steps) {
+                val frac = i / steps.toFloat()
+                val off = cell * frac
+                drawLine(laceColor, Offset(topLeft.x + off, topLeft.y), Offset(topLeft.x, topLeft.y + off), strokeWidth = 0.7f)
+                drawLine(laceColor, Offset(topLeft.x + cell, topLeft.y + off), Offset(topLeft.x + off, topLeft.y + cell), strokeWidth = 0.7f)
+            }
+            val cx = topLeft.x + cell * 0.5f
+            val cy = topLeft.y + cell * 0.5f
+            drawCircle(
+                color = accent.copy(alpha = if (isDark) 0.22f else 0.14f),
+                radius = cell * 0.20f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.3f),
+            )
+        }
     }
 }
 
@@ -1206,6 +1258,85 @@ fun DrawScope.drawStyledCheckerPiece(
                     close()
                 }
                 drawPath(mini, color = Color(0xFFFFCBE8))
+            }
+        }
+        PieceSkinStyle.CORSET_JEWEL -> {
+            // Pulsing satin-lace rim + criss-cross ivory corset ribbon lacing + rose-gold eyelets
+            drawCircle(
+                color = rimColor.copy(alpha = 0.42f + pulseSin * 0.25f),
+                radius = radius * 0.96f,
+                center = center,
+                style = Stroke(width = radius * 0.12f),
+            )
+            if (!piece.isKing) {
+                val rx = radius * 0.34f
+                val ys = listOf(-0.34f, -0.06f, 0.22f)
+                val ribbonColor = Color(0xFFFFEAF2)
+                for (idx in 0 until ys.lastIndex) {
+                    val y0 = center.y + radius * ys[idx]
+                    val y1 = center.y + radius * ys[idx + 1]
+                    drawLine(ribbonColor, Offset(center.x - rx, y0), Offset(center.x + rx, y1), strokeWidth = (radius * 0.09f).coerceAtLeast(1.4f), cap = StrokeCap.Round)
+                    drawLine(ribbonColor, Offset(center.x + rx, y0), Offset(center.x - rx, y1), strokeWidth = (radius * 0.09f).coerceAtLeast(1.4f), cap = StrokeCap.Round)
+                }
+                ys.forEach { yf ->
+                    val y = center.y + radius * yf
+                    drawCircle(Color(0xFFFFD166), radius = (radius * 0.07f).coerceAtLeast(1.2f), center = Offset(center.x - rx, y))
+                    drawCircle(Color(0xFFFFD166), radius = (radius * 0.07f).coerceAtLeast(1.2f), center = Offset(center.x + rx, y))
+                }
+                // Little bow tie at top of corset lacing
+                val bowY = center.y - radius * 0.44f
+                drawCircle(Color(0xFFFF4D8D), radius = (radius * 0.10f).coerceAtLeast(1.6f), center = Offset(center.x - radius * 0.14f, bowY))
+                drawCircle(Color(0xFFFF4D8D), radius = (radius * 0.10f).coerceAtLeast(1.6f), center = Offset(center.x + radius * 0.14f, bowY))
+                drawCircle(ribbonColor, radius = (radius * 0.065f).coerceAtLeast(1.1f), center = Offset(center.x, bowY))
+            }
+        }
+        PieceSkinStyle.SUCCUBUS_KISS -> {
+            // Glossy neon-magenta halo + sculpted scarlet lipstick-kiss stamp + orbiting kiss sparks
+            drawCircle(
+                color = Color(0xFFFF2E88).copy(alpha = 0.50f + pulseSin * 0.28f),
+                radius = radius * 0.96f,
+                center = center,
+                style = Stroke(width = radius * 0.14f),
+            )
+            if (!piece.isKing) {
+                val hw = radius * (0.46f + pulseSin * 0.03f)
+                val hh = radius * 0.26f
+                val cy = center.y + radius * 0.04f
+                val upper = Path().apply {
+                    moveTo(center.x - hw, cy)
+                    quadraticTo(center.x - hw * 0.45f, cy - hh * 1.45f, center.x, cy - hh * 0.45f)
+                    quadraticTo(center.x + hw * 0.45f, cy - hh * 1.45f, center.x + hw, cy)
+                    quadraticTo(center.x, cy - hh * 0.05f, center.x - hw, cy)
+                    close()
+                }
+                val lower = Path().apply {
+                    moveTo(center.x - hw * 0.88f, cy + hh * 0.12f)
+                    quadraticTo(center.x, cy + hh * 1.55f, center.x + hw * 0.88f, cy + hh * 0.12f)
+                    quadraticTo(center.x, cy + hh * 0.30f, center.x - hw * 0.88f, cy + hh * 0.12f)
+                    close()
+                }
+                val lipBrush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFFB3D1), Color(0xFFFF1F7A), Color(0xFF9F1239)),
+                    startY = cy - hh,
+                    endY = cy + hh * 1.5f,
+                )
+                drawPath(upper, brush = lipBrush)
+                drawPath(lower, brush = lipBrush)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.82f),
+                    start = Offset(center.x - hw * 0.32f, cy + hh * 0.62f),
+                    end = Offset(center.x + hw * 0.16f, cy + hh * 0.62f),
+                    strokeWidth = (radius * 0.05f).coerceAtLeast(1.0f),
+                    cap = StrokeCap.Round,
+                )
+            }
+            for (i in 0..2) {
+                val ha = (animPhase * 2.0 * PI + i * (2.0 * PI / 3.0)).toFloat()
+                drawCircle(
+                    color = if (i % 2 == 0) Color(0xFFFFD1EB) else Color(0xFFFF4DA6),
+                    radius = (radius * 0.09f).coerceAtLeast(1.4f),
+                    center = Offset(center.x + cos(ha) * radius * 0.94f, center.y + sin(ha) * radius * 0.94f),
+                )
             }
         }
     }

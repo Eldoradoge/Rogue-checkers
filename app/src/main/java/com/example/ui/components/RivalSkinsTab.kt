@@ -209,7 +209,9 @@ fun RivalSkinsTabContent(
             title = "YOUR KNIGHT (PLAYER PIECES)",
             accent = RoyalArmorGold,
         )
-        RivalSkinCatalog.playerRivals.forEach { skin ->
+        RivalSkinCatalog.playerRivals
+            .filter { !it.isYandereExclusive || yandereModeActive }
+            .forEach { skin ->
             RivalSkinCard(
                 skin = skin,
                 unlocked = skin.id in rivalState.unlockedRivalIds || skin.price == 0L,
@@ -228,7 +230,9 @@ fun RivalSkinsTabContent(
             title = "RIVAL KNIGHT (OPPONENT PIECES)",
             accent = SakuraRose,
         )
-        RivalSkinCatalog.opponentRivals.forEach { skin ->
+        RivalSkinCatalog.opponentRivals
+            .filter { !it.isYandereExclusive || yandereModeActive }
+            .forEach { skin ->
             RivalSkinCard(
                 skin = skin,
                 unlocked = skin.id in rivalState.unlockedRivalIds || skin.price == 0L,
@@ -297,12 +301,27 @@ private fun RivalSkinCard(
                     .clickable(onClick = onPreview)
                     .testTag("rival_portrait_${skin.id}"),
             ) {
-                RivalPortraitImage(
-                    skin = skin,
-                    customPath = customPath,
-                    contentDescription = "${skin.name} portrait",
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (skin.isLewdVariant) {
+                    MangaCharacterPortrait(
+                        skin = skin,
+                        customPath = customPath,
+                        contentDescription = "${skin.name} lewd anime preview",
+                        armorBreakStage = 0,
+                        armorBroken = false,
+                        accent = accent,
+                        eventKey = skin.id,
+                        showEmotionTicks = true,
+                        lewdAnimeFrame = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    RivalPortraitImage(
+                        skin = skin,
+                        customPath = customPath,
+                        contentDescription = "${skin.name} portrait",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -313,9 +332,13 @@ private fun RivalSkinCard(
                         .padding(vertical = 4.dp, horizontal = 6.dp),
                 ) {
                     Text(
-                        text = if (customPath != null) "CUSTOM" else skin.tier.label.uppercase(),
+                        text = when {
+                            customPath != null -> "CUSTOM"
+                            skin.isLewdVariant -> "♥ ANIME"
+                            else -> skin.tier.label.uppercase()
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (customPath != null) SakuraBlush else skin.tier.accentColor,
+                        color = if (customPath != null || skin.isLewdVariant) SakuraBlush else skin.tier.accentColor,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
                     )
@@ -362,6 +385,22 @@ private fun RivalSkinCard(
                                 )
                             }
                         }
+                    }
+                }
+                if (skin.isLewdVariant) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = SakuraRose.copy(alpha = 0.22f),
+                        border = BorderStroke(0.8.dp, SakuraRose.copy(alpha = 0.78f)),
+                    ) {
+                        Text(
+                            text = "♥ YANDERE • LEWD ANIME CUT-IN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SakuraBlush,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                 }
                 Text(

@@ -130,7 +130,10 @@ private fun DrawScope.drawFrameOverlay(
             frame.secondaryColor,
             frame.primaryColor,
         )
-        AccountFrameStyle.YANDERE_HEART_FRAME -> listOf(
+        AccountFrameStyle.YANDERE_HEART_FRAME,
+        AccountFrameStyle.VELVET_LACE_FRAME,
+        AccountFrameStyle.KISS_MARK_FRAME,
+        -> listOf(
             frame.accentColor,
             frame.primaryColor,
             frame.secondaryColor,
@@ -205,6 +208,23 @@ private fun DrawScope.drawFrameOverlay(
         AccountFrameStyle.YANDERE_HEART_FRAME -> {
             drawHeartBadge(Offset(center.x, center.y - ringRadius), ringWidth * 1.15f, frame.primaryColor, frame.accentColor)
             drawOrbitingMotes(ringRadius + ringWidth * 0.18f, 4, deg, frame.accentColor, ringWidth * 0.62f)
+        }
+        AccountFrameStyle.VELVET_LACE_FRAME -> {
+            // Scalloped boudoir lace pearl ring + top satin bow + dangling heart locket
+            drawCardinalDots(ringRadius + ringWidth * 0.42f, ringWidth * 0.34f, frame.accentColor, 16, deg * 0.25f)
+            drawCardinalDots(ringRadius, ringWidth * 0.28f, frame.primaryColor, 8, 22.5f)
+            drawSatinBowCrest(Offset(center.x, center.y - ringRadius), ringWidth * 1.45f, frame.primaryColor, frame.accentColor)
+            drawHeartBadge(Offset(center.x, center.y + ringRadius + ringWidth * 0.18f), ringWidth * 0.92f, frame.primaryColor, frame.accentColor)
+            drawOrbitingMotes(ringRadius + ringWidth * 0.22f, 2, deg, frame.accentColor, ringWidth * 0.50f)
+        }
+        AccountFrameStyle.KISS_MARK_FRAME -> {
+            // Glossy lipstick-kiss crests flanking bezel + orbiting hearts & rose arcs
+            drawArcPair(ringRadius + ringWidth * 0.34f, deg, frame.primaryColor, ringWidth * 0.26f)
+            drawKissMarkCrest(Offset(center.x, center.y - ringRadius), ringWidth * 1.35f, frame.primaryColor, frame.accentColor)
+            drawKissMarkCrest(Offset(center.x, center.y + ringRadius), ringWidth * 0.98f, frame.secondaryColor, frame.accentColor)
+            drawHeartBadge(Offset(center.x - ringRadius, center.y), ringWidth * 0.72f, frame.primaryColor, frame.accentColor)
+            drawHeartBadge(Offset(center.x + ringRadius, center.y), ringWidth * 0.72f, frame.primaryColor, frame.accentColor)
+            drawOrbitingMotes(ringRadius + ringWidth * 0.20f, 4, -deg, frame.accentColor, ringWidth * 0.55f)
         }
     }
 }
@@ -314,4 +334,53 @@ private fun DrawScope.drawHeartBadge(pos: Offset, radius: Float, fillColor: Colo
     }
     drawPath(p, color = fillColor)
     drawPath(p, color = borderColor, style = Stroke(width = (s * 0.14f).coerceAtLeast(1f)))
+}
+
+private fun DrawScope.drawSatinBowCrest(pos: Offset, width: Float, fillColor: Color, highlight: Color) {
+    val hw = width * 0.78f
+    val hh = width * 0.42f
+    val leftLoop = Path().apply {
+        moveTo(pos.x, pos.y)
+        cubicTo(pos.x - hw * 0.55f, pos.y - hh * 1.25f, pos.x - hw * 1.15f, pos.y - hh * 0.25f, pos.x - hw * 0.85f, pos.y + hh * 0.55f)
+        cubicTo(pos.x - hw * 0.45f, pos.y + hh * 0.85f, pos.x - hw * 0.15f, pos.y + hh * 0.25f, pos.x, pos.y)
+        close()
+    }
+    val rightLoop = Path().apply {
+        moveTo(pos.x, pos.y)
+        cubicTo(pos.x + hw * 0.55f, pos.y - hh * 1.25f, pos.x + hw * 1.15f, pos.y - hh * 0.25f, pos.x + hw * 0.85f, pos.y + hh * 0.55f)
+        cubicTo(pos.x + hw * 0.45f, pos.y + hh * 0.85f, pos.x + hw * 0.15f, pos.y + hh * 0.25f, pos.x, pos.y)
+        close()
+    }
+    drawPath(leftLoop, color = fillColor)
+    drawPath(rightLoop, color = fillColor)
+    drawPath(leftLoop, color = highlight, style = Stroke(width = (width * 0.08f).coerceAtLeast(1f)))
+    drawPath(rightLoop, color = highlight, style = Stroke(width = (width * 0.08f).coerceAtLeast(1f)))
+    drawCircle(color = highlight, radius = (width * 0.18f).coerceAtLeast(1.8f), center = pos)
+}
+
+private fun DrawScope.drawKissMarkCrest(pos: Offset, width: Float, fillColor: Color, highlight: Color) {
+    val hw = width * 0.62f
+    val hh = width * 0.34f
+    val upperLip = Path().apply {
+        moveTo(pos.x - hw, pos.y)
+        quadraticTo(pos.x - hw * 0.45f, pos.y - hh * 1.35f, pos.x, pos.y - hh * 0.45f)
+        quadraticTo(pos.x + hw * 0.45f, pos.y - hh * 1.35f, pos.x + hw, pos.y)
+        quadraticTo(pos.x, pos.y - hh * 0.08f, pos.x - hw, pos.y)
+        close()
+    }
+    val lowerLip = Path().apply {
+        moveTo(pos.x - hw * 0.88f, pos.y + hh * 0.10f)
+        quadraticTo(pos.x, pos.y + hh * 1.45f, pos.x + hw * 0.88f, pos.y + hh * 0.10f)
+        quadraticTo(pos.x, pos.y + hh * 0.28f, pos.x - hw * 0.88f, pos.y + hh * 0.10f)
+        close()
+    }
+    drawPath(upperLip, color = fillColor)
+    drawPath(lowerLip, color = fillColor)
+    drawLine(
+        color = highlight.copy(alpha = 0.85f),
+        start = Offset(pos.x - hw * 0.36f, pos.y + hh * 0.56f),
+        end = Offset(pos.x + hw * 0.18f, pos.y + hh * 0.56f),
+        strokeWidth = (width * 0.08f).coerceAtLeast(1f),
+        cap = StrokeCap.Round,
+    )
 }

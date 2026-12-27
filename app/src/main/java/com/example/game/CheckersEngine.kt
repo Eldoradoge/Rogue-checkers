@@ -255,8 +255,8 @@ object CheckersEngine {
         val enemyFrozenIds = enemyFreezeTargets.toSet()
         val enemyFreezeDuration = if (mods.freezeKingFirst) 2 else 1
 
-        // Post-50 enemy opening chill + player Frost Reckoning curse (never freezes whole army)
-        val totalPlayerStartFrozen = (floorDiff.enemyOpeningFreeze + mods.playerStartFrozen)
+        // Post-50 enemy opening chill + player Frost Reckoning curse + NPC Soul Reaper boss affix (never freezes whole army)
+        val totalPlayerStartFrozen = (floorDiff.enemyOpeningFreeze + mods.playerStartFrozen + bossMods.bossFreezeOnPlayerStart)
             .coerceAtMost((pieces.count { it.owner == Player.RED } - 3).coerceAtLeast(0))
         val playerFrozenIds = redFrontlineIds.take(totalPlayerStartFrozen).toSet()
 
@@ -1137,16 +1137,28 @@ object CheckersEngine {
             }
         }
 
-        // Post-50 Enemy Ward Regen every N DARK captures
-        if (attacker.owner == Player.DARK && floorDiff != null && floorDiff.enemyWardRegenEvery > 0) {
+        // Post-50 Enemy Ward Regen / NPC Crimson Tithe every N DARK captures
+        val effectiveDarkWardEvery = listOfNotNull(
+            floorDiff?.enemyWardRegenEvery?.takeIf { it > 0 },
+            bossMods.bossWardOnCaptureEvery.takeIf { it > 0 },
+        ).minOrNull() ?: 0
+        if (attacker.owner == Player.DARK && effectiveDarkWardEvery > 0) {
             val darkCapNow = enemyCapturesSoFar + 1
-            if (darkCapNow % floorDiff.enemyWardRegenEvery == 0) {
+            if (darkCapNow % effectiveDarkWardEvery == 0) {
                 val idxNow = nextBoard.indexOfFirst { it.id == movedAttacker.id }
                 if (idxNow != -1 && nextBoard[idxNow].shieldCharges < 3) {
                     movedAttacker = nextBoard[idxNow].copy(shieldCharges = nextBoard[idxNow].shieldCharges + 1)
                     nextBoard[idxNow] = movedAttacker
-                    effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFFA97AE8), label = "REGEN!"))
+                    effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFFA97AE8), label = "TITHE!"))
                 }
+            }
+        }
+
+        // NPC Abyssal Levy: summon a dark pawn on the back rank every N dark captures
+        if (attacker.owner == Player.DARK && bossMods.bossSpawnPawnOnCaptureEvery > 0 && floorDiff != null) {
+            val darkCapNow = enemyCapturesSoFar + 1
+            if (darkCapNow % bossMods.bossSpawnPawnOnCaptureEvery == 0 && nextBoard.count { it.owner == Player.DARK } < 20) {
+                summonEnemyPawn(nextBoard, floorDiff, bossMods, effects, boardSize)
             }
         }
 

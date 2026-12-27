@@ -9,6 +9,7 @@ import org.json.JSONObject
 enum class AchievementCategory(val label: String) {
     ROGUELIKE("Crypt Run"),
     SINGLE_PLAYER("Single Player"),
+    LOCAL_PVP("Duel (2P)"),
     MASTERY("Mastery"),
 }
 
@@ -214,6 +215,140 @@ object AchievementCatalog {
             category = AchievementCategory.ROGUELIKE,
             rewardComboSkinId = "combo_phoenix_inferno",
         ),
+        // --- 10 Crazy-Hard Roguelike Feat Achievements (Frame Rewards) ---
+        AchievementDef(
+            id = "feat_triple_jump_turn",
+            title = "Chain Dancer",
+            description = "Land a 3+ capture multi-jump chain in a single turn during Crypt Run. Unlocks the Chain Dancer frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_chain_dancer",
+        ),
+        AchievementDef(
+            id = "feat_pierce_shielded_king",
+            title = "Regicide Breaker",
+            description = "Pierce-break through a shielded enemy King in Crypt Run. Unlocks the Regicide Breaker frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_regicide_breaker",
+        ),
+        AchievementDef(
+            id = "feat_triple_elim_move",
+            title = "Cataclysm Spark",
+            description = "Eliminate 3+ foes in one move via jumps, Pyre splash, or Chain Smite in Crypt Run. Unlocks the Cataclysm Spark frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_cataclysm_spark",
+        ),
+        AchievementDef(
+            id = "feat_flawless_boss",
+            title = "Untouchable",
+            description = "Clear a Crypt Run Boss floor without losing a single piece. Unlocks the Untouchable frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_untouchable",
+        ),
+        AchievementDef(
+            id = "feat_one_piece_win",
+            title = "Last Stand",
+            description = "Win a Crypt Run floor with only 1 piece left standing. Unlocks the Last Stand frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_last_stand",
+        ),
+        AchievementDef(
+            id = "feat_combo_10_chain",
+            title = "Combo Deity",
+            description = "Reach a 10× consecutive capture combo in Crypt Run. Unlocks the Eternal Combo Deity frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_combo_deity",
+        ),
+        AchievementDef(
+            id = "feat_curse_10_clear",
+            title = "Curse Martyr",
+            description = "Clear a Crypt Run floor with 10+ Curse stacks bound. Unlocks the Eternal Curse Martyr frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_curse_martyr",
+        ),
+        AchievementDef(
+            id = "feat_inquisitor_floor_25",
+            title = "Grand Inquisitor",
+            description = "Clear Floor 25+ in Crypt Run while set to Inquisitor AI difficulty. Unlocks the Grand Inquisitor frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_inquisitor_crypt",
+        ),
+        AchievementDef(
+            id = "feat_king_hunter_3",
+            title = "Giant Slayer",
+            description = "Capture 3+ enemy Kings in a single Crypt Run floor. Unlocks the Giant Slayer frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_giant_slayer",
+        ),
+        AchievementDef(
+            id = "feat_grand_board_synergy",
+            title = "Apex Architect",
+            description = "Clear a 12×12 Crypt Run floor with 4+ active Modifier Synergies. Unlocks the Apex Architect frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_apex_architect",
+        ),
+        // --- 5 Single-Player Difficulty Achievements ---
+        AchievementDef(
+            id = "ai_easy_flawless",
+            title = "Unscathed Initiate",
+            description = "Defeat the Novice Computer without losing a single piece.",
+            category = AchievementCategory.SINGLE_PLAYER,
+        ),
+        AchievementDef(
+            id = "ai_medium_flawless",
+            title = "Flawless Duelist",
+            description = "Defeat the Knight Computer without losing a single piece.",
+            category = AchievementCategory.SINGLE_PLAYER,
+        ),
+        AchievementDef(
+            id = "ai_hard_flawless",
+            title = "Grandmaster's Grace",
+            description = "Defeat the Inquisitor Computer without losing a single piece.",
+            category = AchievementCategory.SINGLE_PLAYER,
+        ),
+        AchievementDef(
+            id = "ai_hard_streak_3",
+            title = "Inquisitor Bane",
+            description = "Claim 3 victories against the Inquisitor Computer.",
+            category = AchievementCategory.SINGLE_PLAYER,
+        ),
+        AchievementDef(
+            id = "ai_combo_4_sp",
+            title = "Relentless Precision",
+            description = "Reach a 4× capture combo against any Computer opponent.",
+            category = AchievementCategory.SINGLE_PLAYER,
+        ),
+        // --- 3 Local 2P Duel Achievements ---
+        AchievementDef(
+            id = "pvp_first_match",
+            title = "Rival's Pact",
+            description = "Complete a local Duel (2P) match.",
+            category = AchievementCategory.LOCAL_PVP,
+        ),
+        AchievementDef(
+            id = "pvp_combo_3",
+            title = "Tabletop Showdown",
+            description = "Land a 3× capture combo by either player in Duel (2P).",
+            category = AchievementCategory.LOCAL_PVP,
+        ),
+        AchievementDef(
+            id = "pvp_capture_10",
+            title = "Living Room Sweep",
+            description = "Claim 10+ captures by the winner in a Duel (2P) match.",
+            category = AchievementCategory.LOCAL_PVP,
+        ),
+        // --- 2 Cross-Mode Mastery Achievements ---
+        AchievementDef(
+            id = "rogue_clear_knight",
+            title = "Tempered Descent",
+            description = "Clear Floor 10 in Crypt Run on Knight or Inquisitor difficulty.",
+            category = AchievementCategory.MASTERY,
+        ),
+        AchievementDef(
+            id = "veteran_50",
+            title = "Crypt Warlord",
+            description = "Win 50 matches across Crypt Run or vs Computer modes.",
+            category = AchievementCategory.MASTERY,
+        ),
     )
 
     fun getById(id: String): AchievementDef? = all.firstOrNull { it.id == id }
@@ -222,6 +357,7 @@ object AchievementCatalog {
 data class AchievementProgress(
     val unlockedIds: Set<String> = emptySet(),
     val beatenAiModes: Set<GameMode> = emptySet(),
+    val hardAiWins: Int = 0,
 )
 
 /**
@@ -253,7 +389,8 @@ class AchievementStore(
                 val key = mArr.optString(i)
                 GameMode.entries.firstOrNull { it.apiKey == key }?.let { aiModes += it }
             }
-            AchievementProgress(unlockedIds = unlocked, beatenAiModes = aiModes)
+            val hardAiWins = obj.optInt("hardAiWins", 0)
+            AchievementProgress(unlockedIds = unlocked, beatenAiModes = aiModes, hardAiWins = hardAiWins)
         }.getOrDefault(AchievementProgress())
     }
 
@@ -261,6 +398,7 @@ class AchievementStore(
         val obj = JSONObject().apply {
             put("unlocked", JSONArray(progress.unlockedIds.toList()))
             put("beatenAi", JSONArray(progress.beatenAiModes.map { it.apiKey }))
+            put("hardAiWins", progress.hardAiWins)
         }
         prefs.edit { putString(storageKey, obj.toString()) }
     }

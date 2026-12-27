@@ -14,6 +14,7 @@ import com.example.audio.RivalUiReactionEvent
 import com.example.audio.RivalUiTrigger
 import com.example.audio.RivalVoiceBank
 import com.example.audio.RivalVoiceCue
+import com.example.audio.armorBreakStageForLosses
 import com.example.data.AccountFrameState
 import com.example.data.AccountFrameStore
 import com.example.data.ComboSkinState
@@ -59,6 +60,7 @@ import com.example.game.RogueModifierCatalog
 import com.example.game.SkinCatalog
 import com.example.game.SquarePos
 import com.example.game.SynergyResonance
+import com.example.game.TowerClimbEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -159,6 +161,11 @@ data class GameUiState(
     val darkLastComboBonusCoins: Int = 0,
     val activeComboOwner: Player? = null,
     val enemyCapturesForRegen: Int = 0,
+    val aiDifficulty: GameMode = GameMode.AI_MEDIUM,
+    val playerLossesThisMatch: Int = 0,
+    val turnJumpCount: Int = 0,
+    val kingsCapturedThisMatch: Int = 0,
+    val darkCapturesThisMatch: Int = 0,
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -271,6 +278,9 @@ class RogueCheckersViewModel(
     private val _activeBattleTransition = MutableStateFlow<BattleTransitionEvent?>(null)
     val activeBattleTransition: StateFlow<BattleTransitionEvent?> = _activeBattleTransition.asStateFlow()
 
+    private val _activeTowerClimb = MutableStateFlow<TowerClimbEvent?>(null)
+    val activeTowerClimb: StateFlow<TowerClimbEvent?> = _activeTowerClimb.asStateFlow()
+
     private val _activeUiReaction = MutableStateFlow<RivalUiReactionEvent?>(null)
     val activeUiReaction: StateFlow<RivalUiReactionEvent?> = _activeUiReaction.asStateFlow()
 
@@ -381,6 +391,7 @@ class RogueCheckersViewModel(
             AppScreen.GAME, AppScreen.UPGRADE_DRAFT -> {
                 aiJob?.cancel()
                 _activeBattleTransition.value = null
+                _activeTowerClimb.value = null
                 _currentScreen.value = AppScreen.HOME
             }
             AppScreen.SKINS, AppScreen.LEADERBOARD, AppScreen.ACHIEVEMENTS, AppScreen.GRIMOIRE, AppScreen.EULA -> _currentScreen.value = AppScreen.HOME
@@ -420,7 +431,12 @@ class RogueCheckersViewModel(
         return _rivalSkinState.value.yandereModeEnabled ||
             profile?.equippedBoardSkin == YANDERE_BOARD_ID ||
             profile?.equippedPieceSkin == YANDERE_PIECE_ID ||
-            _comboSkinState.value.equippedId == YANDERE_COMBO_ID
+            _comboSkinState.value.equippedId == YANDERE_COMBO_ID ||
+            (profile != null && SkinCatalog.getBoardSkin(profile.equippedBoardSkin).isYandereExclusive) ||
+            (profile != null && SkinCatalog.getPieceSkin(profile.equippedPieceSkin).isYandereExclusive) ||
+            AccountFrameCatalog.getFrame(_accountFrameState.value.equippedId).isYandereExclusive ||
+            RivalSkinCatalog.getPlayerRival(_rivalSkinState.value.equippedPlayerRivalId).isYandereExclusive ||
+            RivalSkinCatalog.getOpponentRival(_rivalSkinState.value.equippedOpponentRivalId).isYandereExclusive
     }
 
     fun setYandereModeEnabled(enabled: Boolean) {
@@ -458,6 +474,10 @@ class RogueCheckersViewModel(
 
     fun purchaseOrEquipRivalSkin(skin: RivalSkin) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
+        if (skin.isYandereExclusive && !isYandereThemeActive()) {
+            _toastMessage.tryEmit("Activate Yandere Mode to access ${skin.name}.")
+            return
+        }
         val current = _rivalSkinState.value
         val alreadyUnlocked = skin.id in current.unlockedRivalIds || skin.price == 0L
         viewModelScope.launch {
@@ -544,15 +564,21 @@ class RogueCheckersViewModel(
         badge: String,
         mood: RivalMood,
         isHighlight: Boolean,
+        armorBroken: Boolean = false,
+        armorBreakStage: Int = 0,
+        victimSpeaker: RivalSpeaker? = null,
     ) {
         val mode = _rivalSkinState.value.cutInDisplayMode
         if (mode == CutInDisplayMode.OFF) return
-        if (mode == CutInDisplayMode.HIGHLIGHTS && !isHighlight) return
+        if (mode == CutInDisplayMode.HIGHLIGHTS && !isHighlight && !armorBroken) return
         _activeCutIn.value = RivalCutInEvent(
             speaker = speaker,
             text = text,
             badge = badge,
             mood = mood,
+            armorBroken = armorBroken,
+            armorBreakStage = armorBreakStage,
+            victimSpeaker = victimSpeaker,
         )
     }
 
@@ -716,6 +742,7 @@ class RogueCheckersViewModel(
         if (profile.bestRogueScore >= 25000L) candidates += "rogue_score_25000"
         if (profile.bestRogueScore >= 100000L) candidates += "rogue_score_100000"
         if (profile.totalWins >= 10L) candidates += "veteran_10"
+        if (profile.totalWins >= 50L) candidates += "veteran_50"
 
         val missingIds = candidates.filterNot { it in current.unlockedIds }.distinct()
         val alreadyDefs = current.unlockedIds.mapNotNull(AchievementCatalog::getById)
@@ -771,6 +798,10 @@ class RogueCheckersViewModel(
 
     fun purchaseOrEquipBoardSkin(skin: BoardSkin) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
+        if (skin.isYandereExclusive && !isYandereThemeActive()) {
+            _toastMessage.tryEmit("Activate Yandere Mode to access ${skin.name}.")
+            return
+        }
         val unlocked = isBoardSkinUnlocked(skin, profile)
         if (!unlocked && skin.isHidden) {
             _toastMessage.tryEmit("Hidden relic! Earn its secret achievement to unlock.")
@@ -796,6 +827,10 @@ class RogueCheckersViewModel(
 
     fun purchaseOrEquipPieceSkin(skin: PieceSkin) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
+        if (skin.isYandereExclusive && !isYandereThemeActive()) {
+            _toastMessage.tryEmit("Activate Yandere Mode to access ${skin.name}.")
+            return
+        }
         val unlocked = isPieceSkinUnlocked(skin, profile)
         if (!unlocked && skin.isHidden) {
             _toastMessage.tryEmit("Hidden relic! Earn its secret achievement to unlock.")
@@ -907,6 +942,10 @@ class RogueCheckersViewModel(
 
     fun purchaseOrEquipAccountFrame(frame: AccountFrame) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
+        if (frame.isYandereExclusive && !isYandereThemeActive()) {
+            _toastMessage.tryEmit("Activate Yandere Mode to access ${frame.name}.")
+            return
+        }
         val unlocked = isAccountFrameUnlocked(frame, profile)
         if (!unlocked && frame.costCoins == 0) {
             _toastMessage.tryEmit("Earn its achievement to unlock the ${frame.name} frame.")
@@ -938,12 +977,32 @@ class RogueCheckersViewModel(
 
     // --- Game Session Actions ---
 
-    fun startNewGame(mode: GameMode) {
+    fun dismissTowerClimb() {
+        _activeTowerClimb.value = null
+    }
+
+    private fun aiDifficultyShortLabel(mode: GameMode): String = when (mode) {
+        GameMode.AI_EASY -> "Novice"
+        GameMode.AI_HARD -> "Inquisitor"
+        else -> "Knight"
+    }
+
+    fun startNewGame(mode: GameMode, aiDifficultyOverride: GameMode? = null) {
         aiJob?.cancel()
         undoStack.clear()
         positionVisitCounts.clear()
         _activeBattleTransition.value = null
+        _activeTowerClimb.value = null
         clearSavedMode(mode)
+        val resolvedDifficulty = if (mode == GameMode.ROGUELIKE) {
+            (aiDifficultyOverride ?: _selectedAiDifficulty.value)
+                .takeIf { it in listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD) }
+                ?: GameMode.AI_MEDIUM
+        } else if (mode in listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD)) {
+            mode
+        } else {
+            _selectedAiDifficulty.value
+        }
         val board = CheckersEngine.createInitialBoard(
             mode = mode,
             floor = 1,
@@ -958,8 +1017,11 @@ class RogueCheckersViewModel(
             turn = Player.RED,
             legalMoves = legal,
             floor = if (mode == GameMode.ROGUELIKE) 1 else 0,
-            statusBanner = if (mode == GameMode.ROGUELIKE) "Floor 1 • ${CheckersEngine.getFloorTitle(1)}" else null,
+            statusBanner = if (mode == GameMode.ROGUELIKE) {
+                "Floor 1 • ${CheckersEngine.getFloorTitle(1)} (${aiDifficultyShortLabel(resolvedDifficulty)})"
+            } else null,
             boardSize = CheckersEngine.BOARD_SIZE,
+            aiDifficulty = resolvedDifficulty,
         )
         _currentScreen.value = AppScreen.GAME
     }
@@ -1013,6 +1075,7 @@ class RogueCheckersViewModel(
                 totalPlayerCapturesForHeal = snap.totalPlayerCapturesForHeal,
                 undoAvailable = false,
                 boardSize = restoredBoardSize,
+                aiDifficulty = snap.aiDifficulty,
             )
             _currentScreen.value = AppScreen.UPGRADE_DRAFT
             return
@@ -1062,6 +1125,7 @@ class RogueCheckersViewModel(
             darkCaptureCombo = snap.darkCaptureCombo,
             darkBestCaptureCombo = snap.darkBestCaptureCombo,
             activeComboOwner = snap.activeComboOwner,
+            aiDifficulty = snap.aiDifficulty,
         )
         _currentScreen.value = AppScreen.GAME
 
@@ -1241,6 +1305,17 @@ class RogueCheckersViewModel(
             boardSize = nextBoardSize,
             bossModifiers = nextBossModifiers,
             enemyCapturesForRegen = 0,
+            aiDifficulty = current.aiDifficulty,
+        )
+        _activeTowerClimb.value = TowerClimbEvent(
+            id = System.nanoTime(),
+            fromFloor = current.floor,
+            toFloor = nextFloor,
+            floorTitle = CheckersEngine.getFloorTitle(nextFloor),
+            isBossFloor = nextDiff.isBoss,
+            ascensionLabel = nextDiff.shortBadge,
+            synergyUnlocked = newlyUnlockedSynergies.firstOrNull()?.title,
+            difficultyLabel = aiDifficultyShortLabel(current.aiDifficulty),
         )
         persistCurrentState(isUpgradeDraft = false)
         _currentScreen.value = AppScreen.GAME
@@ -1587,14 +1662,25 @@ class RogueCheckersViewModel(
                         ),
                     )
                     if (!willShowBattleTransition) {
+                        val enemyStage = armorBreakStageForLosses(newCaptures)
                         val isHighlight = nextCombo >= 2 || outcome.enemyCapturedCount >= 2 || outcome.crowned
                         val badge = when {
                             outcome.crowned -> "CROWNED!"
-                            outcome.enemyCapturedCount >= 2 -> "MULTI-CAPTURE"
+                            outcome.enemyCapturedCount >= 2 -> "MULTI-BREAK"
                             nextCombo >= 2 -> "COMBO ×$nextCombo"
-                            else -> "CAPTURE"
+                            else -> "ARMOR BREAK"
                         }
-                        maybeEmitBattleCutIn(RivalSpeaker.PLAYER, line, badge, if (nextCombo >= 3) RivalMood.BLUSHING else RivalMood.DRAMATIC, isHighlight)
+                        val breakQuote = RivalVoiceBank.armorBreakLine(RivalSpeaker.OPPONENT, enemyStage)
+                        maybeEmitBattleCutIn(
+                            speaker = RivalSpeaker.OPPONENT,
+                            text = breakQuote,
+                            badge = badge,
+                            mood = if (enemyStage >= 3) RivalMood.BLUSHING else RivalMood.DRAMATIC,
+                            isHighlight = isHighlight,
+                            armorBroken = true,
+                            armorBreakStage = enemyStage,
+                            victimSpeaker = RivalSpeaker.OPPONENT,
+                        )
                     }
                 }
                 current.turn == Player.DARK && outcome.enemyCapturedCount > 0 -> {
@@ -1608,13 +1694,24 @@ class RogueCheckersViewModel(
                         ),
                     )
                     if (!willShowBattleTransition) {
+                        val playerStage = armorBreakStageForLosses(current.playerLossesThisMatch + outcome.enemyCapturedCount)
                         val isHighlight = outcome.enemyCapturedCount >= 2 || outcome.crowned
                         val badge = when {
                             outcome.crowned -> "RIVAL CROWN!"
-                            outcome.enemyCapturedCount >= 2 -> "MULTI-CAPTURE"
-                            else -> "RIVAL CAPTURE"
+                            outcome.enemyCapturedCount >= 2 -> "GUARD BROKEN"
+                            else -> "ARMOR BREAK"
                         }
-                        maybeEmitBattleCutIn(RivalSpeaker.OPPONENT, line, badge, RivalMood.TEASING, isHighlight)
+                        val breakQuote = RivalVoiceBank.armorBreakLine(RivalSpeaker.PLAYER, playerStage)
+                        maybeEmitBattleCutIn(
+                            speaker = RivalSpeaker.PLAYER,
+                            text = breakQuote,
+                            badge = badge,
+                            mood = if (playerStage >= 3) RivalMood.BLUSHING else RivalMood.TEASING,
+                            isHighlight = isHighlight,
+                            armorBroken = true,
+                            armorBreakStage = playerStage,
+                            victimSpeaker = RivalSpeaker.PLAYER,
+                        )
                     }
                 }
                 current.turn == Player.RED && outcome.crowned -> {
@@ -1720,6 +1817,22 @@ class RogueCheckersViewModel(
             else -> null
         }
 
+        val nextPlayerLosses = current.playerLossesThisMatch + when (current.turn) {
+            Player.RED -> outcome.playerLostCount
+            Player.DARK -> outcome.enemyCapturedCount
+        }
+        val nextDarkCaptures = current.darkCapturesThisMatch + if (current.turn == Player.DARK) outcome.enemyCapturedCount else 0
+        val nextKingsCaptured = current.kingsCapturedThisMatch + if (
+            current.turn == Player.RED && outcome.enemyCapturedCount > 0 && defenderPiece?.isKing == true
+        ) 1 else 0
+        val nextTurnJumpCount = if (current.turn == Player.RED && outcome.wasCapture && !outcome.shieldBlocked) {
+            if (isMultiJumpContinuation) current.turnJumpCount + 1 else 1
+        } else if (nextTurn != Player.RED) {
+            0
+        } else {
+            current.turnJumpCount
+        }
+
         _game.update {
             it.copy(
                 board = resolvedBoard,
@@ -1752,11 +1865,40 @@ class RogueCheckersViewModel(
                 undoAvailable = undoStack.isNotEmpty() && it.mode != GameMode.ROGUELIKE,
                 statusBanner = finalBanner,
                 enemyCapturesForRegen = nextEnemyCapturesForRegen,
+                playerLossesThisMatch = nextPlayerLosses,
+                turnJumpCount = nextTurnJumpCount,
+                kingsCapturedThisMatch = nextKingsCaptured,
+                darkCapturesThisMatch = nextDarkCaptures,
             )
         }
 
-        if (current.mode == GameMode.ROGUELIKE && current.turn == Player.RED && nextCombo >= 3) {
-            checkComboAchievements(nextCombo)
+        if (current.mode == GameMode.ROGUELIKE && current.turn == Player.RED) {
+            val featIds = mutableListOf<String>()
+            if (nextTurnJumpCount >= 3) featIds += "feat_triple_jump_turn"
+            if (
+                defenderPiece != null &&
+                defenderPiece.isKing &&
+                defenderPiece.shieldCharges > 0 &&
+                mods.pierceShield &&
+                outcome.wasCapture &&
+                !outcome.shieldBlocked
+            ) {
+                featIds += "feat_pierce_shielded_king"
+            }
+            if ((outcome.enemyCapturedCount + outcome.emberKills + outcome.crownSmiteCount) >= 3) {
+                featIds += "feat_triple_elim_move"
+            }
+            if (nextKingsCaptured >= 3) featIds += "feat_king_hunter_3"
+            if (featIds.isNotEmpty()) unlockInstantFeats(featIds)
+        }
+
+        val activeComboAfterMove = if (isLocalPvp && current.turn == Player.DARK) nextDarkCombo else nextCombo
+        if (activeComboAfterMove >= 3) {
+            checkComboAchievements(
+                combo = activeComboAfterMove,
+                mode = current.mode,
+                isPlayerTurn = current.turn == Player.RED,
+            )
         }
 
         if (outcome.effects.isNotEmpty()) {
@@ -1825,6 +1967,7 @@ class RogueCheckersViewModel(
                     boardSize = snapshot.boardSize,
                     mods = aiMods,
                     bossMods = aiBossMods,
+                    roguelikeDifficulty = snapshot.aiDifficulty,
                 )
             }
             _game.update { it.copy(isAiThinking = false) }
@@ -1989,6 +2132,7 @@ class RogueCheckersViewModel(
         }
 
         val profile = currentProfileOrDefault()
+        val remainingRedPieces = state.board.count { it.owner == Player.RED }
         val newlyUnlocked = evaluateAndPersistAchievements(
             mode = state.mode,
             playerWon = playerWon,
@@ -2000,6 +2144,11 @@ class RogueCheckersViewModel(
             activeCurseStacks = curseStacks,
             activeSynergyCount = if (state.mode == GameMode.ROGUELIKE) state.activeSynergies().size else 0,
             runTotalCaptures = newRunCaptures,
+            playerLossesThisMatch = state.playerLossesThisMatch,
+            remainingRedPieces = remainingRedPieces,
+            aiDifficulty = state.aiDifficulty,
+            boardSize = state.boardSize,
+            darkCapturesThisMatch = state.darkCapturesThisMatch,
         )
         val boardRewards = newlyUnlocked.mapNotNull { it.rewardBoardSkinId }
         val pieceRewards = newlyUnlocked.mapNotNull { it.rewardPieceSkinId }
@@ -2056,6 +2205,11 @@ class RogueCheckersViewModel(
         activeCurseStacks: Int = 0,
         activeSynergyCount: Int = 0,
         runTotalCaptures: Int = 0,
+        playerLossesThisMatch: Int = 0,
+        remainingRedPieces: Int = 0,
+        aiDifficulty: GameMode = GameMode.AI_MEDIUM,
+        boardSize: Int = CheckersEngine.BOARD_SIZE,
+        darkCapturesThisMatch: Int = 0,
     ): List<AchievementDef> {
         val current = _achievementProgress.value
         val updatedAiModes = if (playerWon && mode in listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD)) {
@@ -2063,6 +2217,7 @@ class RogueCheckersViewModel(
         } else {
             current.beatenAiModes
         }
+        val updatedHardAiWins = current.hardAiWins + if (playerWon && mode == GameMode.AI_HARD) 1 else 0
 
         val candidates = mutableListOf<String>()
         if (playerWon && mode == GameMode.ROGUELIKE) {
@@ -2070,7 +2225,11 @@ class RogueCheckersViewModel(
             if (floor >= 3) candidates += "rogue_floor_3"
             if (floor >= 5) candidates += "rogue_floor_5"
             if (floor >= 8) candidates += "rogue_floor_8"
+            if (floor >= 10 && (aiDifficulty == GameMode.AI_MEDIUM || aiDifficulty == GameMode.AI_HARD)) {
+                candidates += "rogue_clear_knight"
+            }
             if (floor >= 25) candidates += "rogue_floor_25"
+            if (floor >= 25 && aiDifficulty == GameMode.AI_HARD) candidates += "feat_inquisitor_floor_25"
             if (floor >= 50) candidates += "rogue_floor_50"
             if (floor >= 55) candidates += "rogue_asc_1"
             if (floor >= 70) candidates += "rogue_asc_2"
@@ -2079,6 +2238,12 @@ class RogueCheckersViewModel(
             if (activeModifierStacks >= 5) candidates += "relic_hoarder"
             if (activeSynergyCount >= 3) candidates += "synergy_master"
             if (activeCurseStacks >= 5) candidates += "curse_pact_5"
+            if (activeCurseStacks >= 10) candidates += "feat_curse_10_clear"
+            if (CheckersEngine.isBossFloor(floor) && playerLossesThisMatch == 0) {
+                candidates += "feat_flawless_boss"
+            }
+            if (remainingRedPieces == 1) candidates += "feat_one_piece_win"
+            if (boardSize >= 12 && activeSynergyCount >= 4) candidates += "feat_grand_board_synergy"
         }
         if (mode == GameMode.ROGUELIKE && runScore >= 5000) {
             candidates += "rogue_score_5000"
@@ -2094,14 +2259,32 @@ class RogueCheckersViewModel(
         }
         if (playerWon) {
             when (mode) {
-                GameMode.AI_EASY -> candidates += "ai_easy_win"
-                GameMode.AI_MEDIUM -> candidates += "ai_medium_win"
-                GameMode.AI_HARD -> candidates += "ai_hard_win"
+                GameMode.AI_EASY -> {
+                    candidates += "ai_easy_win"
+                    if (playerLossesThisMatch == 0) candidates += "ai_easy_flawless"
+                }
+                GameMode.AI_MEDIUM -> {
+                    candidates += "ai_medium_win"
+                    if (playerLossesThisMatch == 0) candidates += "ai_medium_flawless"
+                }
+                GameMode.AI_HARD -> {
+                    candidates += "ai_hard_win"
+                    if (playerLossesThisMatch == 0) candidates += "ai_hard_flawless"
+                }
                 else -> Unit
             }
         }
+        if (updatedHardAiWins >= 3) {
+            candidates += "ai_hard_streak_3"
+        }
         if (updatedAiModes.containsAll(listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD))) {
             candidates += "ai_trifecta"
+        }
+        if (mode == GameMode.LOCAL_PVP) {
+            candidates += "pvp_first_match"
+            if (maxOf(capturesThisMatch, darkCapturesThisMatch) >= 10) {
+                candidates += "pvp_capture_10"
+            }
         }
         if (capturesThisMatch >= 10) {
             candidates += "capture_master"
@@ -2109,15 +2292,19 @@ class RogueCheckersViewModel(
         if (totalWinsAfterMatch >= 10L) {
             candidates += "veteran_10"
         }
+        if (totalWinsAfterMatch >= 50L) {
+            candidates += "veteran_50"
+        }
 
         val newlyUnlockedIds = candidates.filterNot { it in current.unlockedIds }.distinct()
-        if (newlyUnlockedIds.isEmpty() && updatedAiModes == current.beatenAiModes) {
+        if (newlyUnlockedIds.isEmpty() && updatedAiModes == current.beatenAiModes && updatedHardAiWins == current.hardAiWins) {
             return emptyList()
         }
 
         val updatedProgress = AchievementProgress(
             unlockedIds = current.unlockedIds + newlyUnlockedIds,
             beatenAiModes = updatedAiModes,
+            hardAiWins = updatedHardAiWins,
         )
         achievementStore.save(updatedProgress)
         _achievementProgress.value = updatedProgress
@@ -2135,12 +2322,60 @@ class RogueCheckersViewModel(
         return defs
     }
 
-    private fun checkComboAchievements(combo: Int) {
+    private fun unlockInstantFeats(ids: List<String>) {
+        val current = _achievementProgress.value
+        val newlyUnlockedIds = ids.filterNot { it in current.unlockedIds }.distinct()
+        if (newlyUnlockedIds.isEmpty()) return
+
+        val updated = current.copy(unlockedIds = current.unlockedIds + newlyUnlockedIds)
+        achievementStore.save(updated)
+        _achievementProgress.value = updated
+
+        val defs = newlyUnlockedIds.mapNotNull(AchievementCatalog::getById)
+        val frameRewards = defs.mapNotNull { it.rewardFrameId }
+        if (frameRewards.isNotEmpty()) {
+            val nextFrames = _accountFrameState.value.copy(
+                unlockedIds = _accountFrameState.value.unlockedIds + frameRewards,
+            )
+            accountFrameStore?.save(nextFrames)
+            _accountFrameState.value = nextFrames
+        }
+        val comboRewards = defs.mapNotNull { it.rewardComboSkinId }
+        if (comboRewards.isNotEmpty()) {
+            val nextSkins = _comboSkinState.value.copy(
+                unlockedIds = _comboSkinState.value.unlockedIds + comboRewards,
+            )
+            comboSkinStore.save(nextSkins)
+            _comboSkinState.value = nextSkins
+        }
+        if (defs.size == 1) {
+            val d = defs.first()
+            val rewardTag = if (d.rewardFrameId != null) " New Account Frame unlocked!" else ""
+            _toastMessage.tryEmit("Feat: ${d.title}!$rewardTag")
+        } else {
+            _toastMessage.tryEmit("Unlocked ${defs.size} feats & Account Frames!")
+        }
+    }
+
+    private fun checkComboAchievements(
+        combo: Int,
+        mode: GameMode,
+        isPlayerTurn: Boolean,
+    ) {
         val current = _achievementProgress.value
         val candidates = mutableListOf<String>()
-        if (combo >= 3) candidates += "combo_3_chain"
-        if (combo >= 5) candidates += "combo_5_chain"
-        if (combo >= 8) candidates += "combo_8_chain"
+        if (mode == GameMode.ROGUELIKE && isPlayerTurn) {
+            if (combo >= 3) candidates += "combo_3_chain"
+            if (combo >= 5) candidates += "combo_5_chain"
+            if (combo >= 8) candidates += "combo_8_chain"
+            if (combo >= 10) candidates += "feat_combo_10_chain"
+        }
+        if (mode in listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD) && isPlayerTurn && combo >= 4) {
+            candidates += "ai_combo_4_sp"
+        }
+        if (mode == GameMode.LOCAL_PVP && combo >= 3) {
+            candidates += "pvp_combo_3"
+        }
         val newlyUnlockedIds = candidates.filterNot { it in current.unlockedIds }.distinct()
         if (newlyUnlockedIds.isEmpty()) return
 
@@ -2157,10 +2392,24 @@ class RogueCheckersViewModel(
             comboSkinStore.save(nextSkins)
             _comboSkinState.value = nextSkins
         }
+        val frameRewards = defs.mapNotNull { it.rewardFrameId }
+        if (frameRewards.isNotEmpty()) {
+            val nextFrames = _accountFrameState.value.copy(
+                unlockedIds = _accountFrameState.value.unlockedIds + frameRewards,
+            )
+            accountFrameStore?.save(nextFrames)
+            _accountFrameState.value = nextFrames
+        }
         if (defs.size == 1) {
-            _toastMessage.tryEmit("Achievement: ${defs.first().title}! Secret animated combo meter unlocked!")
+            val d = defs.first()
+            val extra = when {
+                d.rewardFrameId != null -> " Account Frame unlocked!"
+                d.rewardComboSkinId != null -> " Secret animated combo meter unlocked!"
+                else -> ""
+            }
+            _toastMessage.tryEmit("Achievement: ${d.title}!$extra")
         } else {
-            _toastMessage.tryEmit("Unlocked ${defs.size} combo achievements & secret animated meters!")
+            _toastMessage.tryEmit("Unlocked ${defs.size} combo achievements!")
         }
     }
 
@@ -2199,6 +2448,7 @@ class RogueCheckersViewModel(
             darkCaptureCombo = st.darkCaptureCombo,
             darkBestCaptureCombo = st.darkBestCaptureCombo,
             activeComboOwner = st.activeComboOwner,
+            aiDifficulty = st.aiDifficulty,
         )
         savedGameStore.save(snapshot)
         _savedGames.update { it + (st.mode to snapshot) }

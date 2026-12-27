@@ -134,6 +134,8 @@ fun HomeScreen(
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var pendingDiscardMode by remember { mutableStateOf<GameMode?>(null) }
     var pendingNewOverwriteMode by remember { mutableStateOf<GameMode?>(null) }
+    var showConfirmRogueDifficulty by remember { mutableStateOf(false) }
+    var pendingRogueDifficulty by remember { mutableStateOf(selectedAiDifficulty) }
     var classicTab by remember { mutableStateOf(ClassicTab.COMPUTER) }
 
     val latestSave = remember(savedGames) {
@@ -296,7 +298,12 @@ fun HomeScreen(
                 Button(
                     onClick = {
                         pendingNewOverwriteMode = null
-                        onStartGame(mode)
+                        if (mode == GameMode.ROGUELIKE) {
+                            pendingRogueDifficulty = selectedAiDifficulty
+                            showConfirmRogueDifficulty = true
+                        } else {
+                            onStartGame(mode)
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BrassGold, contentColor = ObsidianNight),
                 ) {
@@ -305,6 +312,107 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingNewOverwriteMode = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showConfirmRogueDifficulty) {
+        val diffName = when (pendingRogueDifficulty) {
+            GameMode.AI_EASY -> "Novice"
+            GameMode.AI_HARD -> "Inquisitor"
+            else -> "Knight"
+        }
+        val diffNote = when (pendingRogueDifficulty) {
+            GameMode.AI_EASY -> "Forgiving depth — gentler tower pacing for building wild synergies."
+            GameMode.AI_HARD -> "Brutal lookahead & zero blunder jitter. Unlocks the Grand Inquisitor frame at Floor 25+!"
+            else -> "Balanced challenge matching the classic Crypt Run curve."
+        }
+        AlertDialog(
+            onDismissRequest = { showConfirmRogueDifficulty = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.testTag("confirm_roguelike_difficulty_dialog"),
+            title = {
+                Text(
+                    text = "Crypt Run Difficulty",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = BrassGoldBright,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Enter the Crypt on $diffName difficulty? Your 1vAI difficulty applies to every floor of this run.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD).forEach { diff ->
+                            val selected = pendingRogueDifficulty == diff
+                            FilterChip(
+                                selected = selected,
+                                onClick = { pendingRogueDifficulty = diff },
+                                label = {
+                                    Text(
+                                        text = when (diff) {
+                                            GameMode.AI_EASY -> "Novice"
+                                            GameMode.AI_HARD -> "Inquisitor"
+                                            else -> "Knight"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrassGold.copy(alpha = 0.24f),
+                                    selectedLabelColor = BrassGoldBright,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    selectedBorderColor = BrassGold,
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("confirm_rogue_diff_${diff.apiKey.lowercase()}"),
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ObsidianNight.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = diffNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (pendingRogueDifficulty == GameMode.AI_HARD) BrassGoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmRogueDifficulty = false
+                        onSelectAiDifficulty(pendingRogueDifficulty)
+                        onStartGame(GameMode.ROGUELIKE)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrassGold, contentColor = ObsidianNight),
+                    modifier = Modifier.testTag("confirm_roguelike_start_button"),
+                ) {
+                    Text("Enter ($diffName)", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmRogueDifficulty = false }) {
                     Text("Cancel")
                 }
             },
@@ -453,7 +561,10 @@ fun HomeScreen(
                 modifier = heroMod
                     .clickable {
                         if (rogueSave != null) onResumeGame(GameMode.ROGUELIKE)
-                        else onStartGame(GameMode.ROGUELIKE)
+                        else {
+                            pendingRogueDifficulty = selectedAiDifficulty
+                            showConfirmRogueDifficulty = true
+                        }
                     }
                     .testTag("start_roguelike_card"),
             ) {
@@ -527,6 +638,23 @@ fun HomeScreen(
                                     )
                                 }
                             }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = ObsidianNight.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+                            ) {
+                                val diffChipLabel = when (selectedAiDifficulty) {
+                                    GameMode.AI_EASY -> "NOVICE"
+                                    GameMode.AI_HARD -> "INQUISITOR"
+                                    else -> "KNIGHT"
+                                }
+                                Text(
+                                    text = "AI: $diffChipLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrassGoldBright,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(32.dp))
@@ -586,7 +714,10 @@ fun HomeScreen(
                             }
                         } else {
                             Button(
-                                onClick = { onStartGame(GameMode.ROGUELIKE) },
+                                onClick = {
+                                    pendingRogueDifficulty = selectedAiDifficulty
+                                    showConfirmRogueDifficulty = true
+                                },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BrassGold,

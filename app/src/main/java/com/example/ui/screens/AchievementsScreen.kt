@@ -73,6 +73,7 @@ private enum class AchievementFilter(val label: String) {
     ALL("All"),
     ROGUELIKE("Crypt Run"),
     SINGLE_PLAYER("Single Player"),
+    LOCAL_PVP("Duel (2P)"),
     MASTERY("Mastery"),
     SECRET_SKINS("Rewards"),
 }
@@ -99,6 +100,7 @@ fun AchievementsScreen(
                 AchievementFilter.ALL -> true
                 AchievementFilter.ROGUELIKE -> ach.category == AchievementCategory.ROGUELIKE
                 AchievementFilter.SINGLE_PLAYER -> ach.category == AchievementCategory.SINGLE_PLAYER
+                AchievementFilter.LOCAL_PVP -> ach.category == AchievementCategory.LOCAL_PVP
                 AchievementFilter.MASTERY -> ach.category == AchievementCategory.MASTERY
                 AchievementFilter.SECRET_SKINS -> ach.isSecretReward
             }
@@ -294,6 +296,7 @@ private fun AchievementCard(
     val categoryColor = when (achievement.category) {
         AchievementCategory.ROGUELIKE -> Color(0xFFD84359)
         AchievementCategory.SINGLE_PLAYER -> Color(0xFF63A8E8)
+        AchievementCategory.LOCAL_PVP -> Color(0xFF2EA878)
         AchievementCategory.MASTERY -> BrassGoldBright
     }
 

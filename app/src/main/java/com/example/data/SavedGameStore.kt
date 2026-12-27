@@ -45,6 +45,7 @@ data class SavedGameSnapshot(
     val darkCaptureCombo: Int = 0,
     val darkBestCaptureCombo: Int = 0,
     val activeComboOwner: Player? = null,
+    val aiDifficulty: GameMode = GameMode.AI_MEDIUM,
 ) {
     val redCount: Int get() = board.count { it.owner == Player.RED }
     val darkCount: Int get() = board.count { it.owner == Player.DARK }
@@ -59,7 +60,12 @@ data class SavedGameSnapshot(
             val ascTag = if (ascBadge.isNotEmpty()) " $ascBadge" else ""
             val bossTag = if (CheckersEngine.isBossFloor(floor)) " BOSS" else ""
             val sizeTag = if (boardSize > CheckersEngine.BOARD_SIZE) " • ${boardSize}×${boardSize}" else ""
-            "Floor $floor$ascTag$bossTag$sizeTag • $turnLabel • $redCount vs $darkCount"
+            val diffLabel = when (aiDifficulty) {
+                GameMode.AI_EASY -> "Novice"
+                GameMode.AI_HARD -> "Inquisitor"
+                else -> "Knight"
+            }
+            "Floor $floor$ascTag$bossTag$sizeTag • $diffLabel • $turnLabel"
         }
         mode == GameMode.LOCAL_PVP -> {
             val turnLabel = if (turn == Player.RED) "Crimson's turn" else "Dark's turn"
@@ -168,6 +174,7 @@ class SavedGameStore(
         )
         put("savedAtMillis", snap.savedAtMillis)
         put("boardSize", snap.boardSize)
+        put("aiDifficulty", snap.aiDifficulty.apiKey)
         if (snap.bossModifiers.isNotEmpty()) {
             put(
                 "bossModifiers",
@@ -273,6 +280,9 @@ class SavedGameStore(
             activeComboOwner = obj.optString("activeComboOwner").takeIf { it.isNotBlank() }?.let { raw ->
                 runCatching { Player.valueOf(raw) }.getOrNull()
             },
+            aiDifficulty = obj.optString("aiDifficulty").takeIf { it.isNotBlank() }?.let { key ->
+                GameMode.entries.firstOrNull { it.apiKey == key && it.isVsAi && it != GameMode.ROGUELIKE }
+            } ?: GameMode.AI_MEDIUM,
         )
     }
 

@@ -170,11 +170,21 @@ fun SkinsScreen(
         onDispose { onPreviewMusic(null) }
     }
 
-    val filteredBoards = remember(selectedTier) {
-        SkinCatalog.boardSkins.filter { selectedTier == null || it.tier == selectedTier }
+    val availableBoards = remember(yandereModeActive) {
+        SkinCatalog.boardSkins.filter { !it.isYandereExclusive || yandereModeActive }
     }
-    val filteredPieces = remember(selectedTier) {
-        SkinCatalog.pieceSkins.filter { selectedTier == null || it.tier == selectedTier }
+    val availablePieces = remember(yandereModeActive) {
+        SkinCatalog.pieceSkins.filter { !it.isYandereExclusive || yandereModeActive }
+    }
+    val availableFrames = remember(yandereModeActive) {
+        AccountFrameCatalog.frames.filter { !it.isYandereExclusive || yandereModeActive }
+    }
+
+    val filteredBoards = remember(selectedTier, availableBoards) {
+        availableBoards.filter { selectedTier == null || it.tier == selectedTier }
+    }
+    val filteredPieces = remember(selectedTier, availablePieces) {
+        availablePieces.filter { selectedTier == null || it.tier == selectedTier }
     }
     val filteredCombos = remember(selectedTier) {
         ComboSkinCatalog.comboSkins.filter { selectedTier == null || it.tier == selectedTier }
@@ -182,8 +192,8 @@ fun SkinsScreen(
     val filteredTracks = remember(selectedTier) {
         MusicTrackCatalog.tracks.filter { selectedTier == null || it.tier == selectedTier }
     }
-    val filteredFrames = remember(selectedTier) {
-        AccountFrameCatalog.frames.filter { selectedTier == null || it.tier == selectedTier }
+    val filteredFrames = remember(selectedTier, availableFrames) {
+        availableFrames.filter { selectedTier == null || it.tier == selectedTier }
     }
 
     val activeCount = when (selectedGenre) {
@@ -192,10 +202,10 @@ fun SkinsScreen(
         StoreGenre.COMBOS -> filteredCombos.size
         StoreGenre.MUSIC -> filteredTracks.size
         StoreGenre.FRAMES -> filteredFrames.size
-        StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.size
+        StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.count { !it.isYandereExclusive || yandereModeActive }
     }
 
-    val initialPage = remember(selectedGenre, selectedTier) {
+    val initialPage = remember(selectedGenre, selectedTier, yandereModeActive) {
         when (selectedGenre) {
             StoreGenre.BOARDS -> filteredBoards.indexOfFirst { it.id == profile.equippedBoardSkin }
             StoreGenre.PIECES -> filteredPieces.indexOfFirst { it.id == profile.equippedPieceSkin }
@@ -261,9 +271,13 @@ fun SkinsScreen(
                     )
                 }
                 Text(
-                    text = "Flick through boards, pieces, combo effects & 16-bit CDs.",
+                    text = if (yandereModeActive) {
+                        "Yandere Mode active — exclusive boudoir frames, boards & pieces revealed!"
+                    } else {
+                        "Flick through boards, pieces, combo effects & 16-bit CDs."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (yandereModeActive) Color(0xFFFFB8DE) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -280,12 +294,12 @@ fun SkinsScreen(
                 StoreGenre.entries.forEach { genre ->
                     val selected = selectedGenre == genre
                     val unlockedCount = when (genre) {
-                        StoreGenre.BOARDS -> SkinCatalog.boardSkins.count {
+                        StoreGenre.BOARDS -> availableBoards.count {
                             it.id in profile.unlockedBoardSkins ||
                                 (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
                                 (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
                         }
-                        StoreGenre.PIECES -> SkinCatalog.pieceSkins.count {
+                        StoreGenre.PIECES -> availablePieces.count {
                             it.id in profile.unlockedPieceSkins ||
                                 (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
                                 (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
@@ -300,22 +314,23 @@ fun SkinsScreen(
                                 (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
                                 (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor)
                         }
-                        StoreGenre.FRAMES -> AccountFrameCatalog.frames.count {
+                        StoreGenre.FRAMES -> availableFrames.count {
                             it.id in accountFrameState.unlockedIds ||
                                 (it.unlockAchievementId != null && it.unlockAchievementId in unlockedAchievementIds) ||
                                 (it.unlockFloor > 0 && profile.bestRogueFloor >= it.unlockFloor && it.costCoins == 0)
                         }
                         StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.count {
-                            it.id in rivalSkinState.unlockedRivalIds || it.price == 0L
+                            (!it.isYandereExclusive || yandereModeActive) &&
+                                (it.id in rivalSkinState.unlockedRivalIds || it.price == 0L)
                         }
                     }
                     val totalCount = when (genre) {
-                        StoreGenre.BOARDS -> SkinCatalog.boardSkins.size
-                        StoreGenre.PIECES -> SkinCatalog.pieceSkins.size
+                        StoreGenre.BOARDS -> availableBoards.size
+                        StoreGenre.PIECES -> availablePieces.size
                         StoreGenre.COMBOS -> ComboSkinCatalog.comboSkins.size
                         StoreGenre.MUSIC -> MusicTrackCatalog.tracks.size
-                        StoreGenre.FRAMES -> AccountFrameCatalog.frames.size
-                        StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.size
+                        StoreGenre.FRAMES -> availableFrames.size
+                        StoreGenre.RIVALS -> RivalSkinCatalog.rivalSkins.count { !it.isYandereExclusive || yandereModeActive }
                     }
                     FilterChip(
                         selected = selected,
@@ -637,7 +652,11 @@ fun SkinsScreen(
                                     masked -> "Earn its hidden achievement to unveil this animated heirloom board."
                                     else -> skin.description
                                 },
-                                metaTag = if (masked) "Hidden Secret" else "SFX: ${skin.soundLabel}",
+                                metaTag = when {
+                                    masked -> "Hidden Secret"
+                                    skin.isYandereExclusive -> "♥ Yandere Exclusive • SFX: ${skin.soundLabel}"
+                                    else -> "SFX: ${skin.soundLabel}"
+                                },
                                 tier = skin.tier,
                                 isAnimated = skin.isAnimated && !masked,
                                 unlockFloor = skin.unlockFloor,
@@ -673,7 +692,11 @@ fun SkinsScreen(
                                     masked -> "Earn its hidden achievement to unveil this animated piece set."
                                     else -> skin.description
                                 },
-                                metaTag = if (masked) "Hidden Secret" else "SFX: ${skin.soundLabel}",
+                                metaTag = when {
+                                    masked -> "Hidden Secret"
+                                    skin.isYandereExclusive -> "♥ Yandere Exclusive • SFX: ${skin.soundLabel}"
+                                    else -> "SFX: ${skin.soundLabel}"
+                                },
                                 tier = skin.tier,
                                 isAnimated = skin.isAnimated && !masked,
                                 unlockFloor = skin.unlockFloor,
@@ -785,7 +808,11 @@ fun SkinsScreen(
                                     masked -> "Achieve its major Crypt Run milestone to unveil this animated account frame."
                                     else -> frame.description
                                 },
-                                metaTag = if (masked) "Hidden Account Frame" else "Account Frame • Shown in Header & Profile",
+                                metaTag = when {
+                                    masked -> "Hidden Account Frame"
+                                    frame.isYandereExclusive -> "♥ Yandere Exclusive • Account Frame"
+                                    else -> "Account Frame • Shown in Header & Profile"
+                                },
                                 tier = frame.tier,
                                 isAnimated = frame.isAnimated && !masked,
                                 unlockFloor = frame.unlockFloor,

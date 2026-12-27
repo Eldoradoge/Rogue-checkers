@@ -581,6 +581,7 @@ private fun OfflineGameShell(
     val rivalSkinState by vm.rivalSkinState.collectAsStateWithLifecycle()
     val activeCutIn by vm.activeCutIn.collectAsStateWithLifecycle()
     val activeBattleTransition by vm.activeBattleTransition.collectAsStateWithLifecycle()
+    val activeTowerClimb by vm.activeTowerClimb.collectAsStateWithLifecycle()
     val activeUiReaction by vm.activeUiReaction.collectAsStateWithLifecycle()
     var previewingMusicId by remember { mutableStateOf<String?>(null) }
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
@@ -766,7 +767,12 @@ private fun OfflineGameShell(
     val yandereModeActive = rivalSkinState.yandereModeEnabled ||
         profile.equippedBoardSkin == "yandere_heart" ||
         profile.equippedPieceSkin == "yandere_heart_pieces" ||
-        comboSkinState.equippedId == "combo_yandere_heart"
+        comboSkinState.equippedId == "combo_yandere_heart" ||
+        com.example.game.SkinCatalog.getBoardSkin(profile.equippedBoardSkin).isYandereExclusive ||
+        com.example.game.SkinCatalog.getPieceSkin(profile.equippedPieceSkin).isYandereExclusive ||
+        com.example.game.AccountFrameCatalog.getFrame(accountFrameState.equippedId).isYandereExclusive ||
+        RivalSkinCatalog.getPlayerRival(rivalSkinState.equippedPlayerRivalId).isYandereExclusive ||
+        RivalSkinCatalog.getOpponentRival(rivalSkinState.equippedOpponentRivalId).isYandereExclusive
     val playerRivalSkin = remember(rivalSkinState.equippedPlayerRivalId) {
         RivalSkinCatalog.getPlayerRival(rivalSkinState.equippedPlayerRivalId)
     }
@@ -818,6 +824,8 @@ private fun OfflineGameShell(
                 onToggleYandereMode = vm::setYandereModeEnabled,
                 onSelectCutInMode = vm::setCutInDisplayMode,
                 onToggleUiFlirt = vm::setUiFlirtEnabled,
+                activeTowerClimb = activeTowerClimb,
+                onDismissTowerClimb = vm::dismissTowerClimb,
             )
             YandereAmbientBackdrop()
             SnackbarHost(

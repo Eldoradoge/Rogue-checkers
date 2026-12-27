@@ -70,7 +70,28 @@ data class RivalCutInEvent(
     val badge: String,
     val mood: RivalMood,
     val id: Long = System.nanoTime(),
+    val armorBroken: Boolean = false,
+    val armorBreakStage: Int = 0,
+    val victimSpeaker: RivalSpeaker? = null,
 )
+
+/**
+ * Computes discrete armor-break stage (0 = intact, 4 = critical break)
+ * from the number of pieces a side has lost in the current match.
+ */
+fun armorBreakStageForLosses(piecesLost: Int): Int = when {
+    piecesLost <= 0 -> 0
+    piecesLost <= 2 -> 1
+    piecesLost <= 5 -> 2
+    piecesLost <= 8 -> 3
+    else -> 4
+}
+
+/**
+ * Returns remaining visual armor integrity (0.08..1.0) for the 4-plate HUD bar.
+ */
+fun armorIntegrityFraction(piecesLost: Int, maxPieces: Int = 12): Float =
+    (1f - piecesLost.coerceAtLeast(0) / maxPieces.coerceAtLeast(1).toFloat()).coerceIn(0.08f, 1f)
 
 /**
  * Curated M18+ fantasy anime rivalry banter where the player's armored knight
@@ -118,6 +139,25 @@ object RivalVoiceBank {
         "Don't celebrate yet! Watch me next!",
         "They were totally admiring my cape just now!",
     )
+
+    private val playerArmorBreakLines = listOf(
+        "Ack—my pauldron! D-don't stare, Commander!",
+        "Hey! That cracked my guard... eyes up here!",
+        "Nngh! My armor broke, not my devotion!",
+        "S-stop blushing! I'll win that piece right back!",
+    )
+
+    private val opponentArmorBreakLines = listOf(
+        "Kyah! My breastplate—you're enjoying this, aren't you?",
+        "Hmph! Fine, a scratch on my armor... look closer then!",
+        "Oh! A direct hit... naughty Commander, aiming right there!",
+        "Tch! My guard shattered! Don't dare blink now!",
+    )
+
+    fun armorBreakLine(victim: RivalSpeaker, stage: Int): String {
+        val pool = if (victim == RivalSpeaker.PLAYER) playerArmorBreakLines else opponentArmorBreakLines
+        return pool[stage.coerceAtLeast(0) % pool.size]
+    }
 
     private val yandereActivatePlayerLines = listOf(
         "Oh... you switched everything just for us? My heart's racing!",

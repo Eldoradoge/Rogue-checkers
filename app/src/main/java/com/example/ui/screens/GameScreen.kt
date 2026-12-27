@@ -135,6 +135,8 @@ fun GameScreen(
     onToggleYandereMode: (Boolean) -> Unit = {},
     onSelectCutInMode: (com.example.game.CutInDisplayMode) -> Unit = {},
     onToggleUiFlirt: (Boolean) -> Unit = {},
+    activeTowerClimb: com.example.game.TowerClimbEvent? = null,
+    onDismissTowerClimb: () -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -225,7 +227,12 @@ fun GameScreen(
                         Text(
                             text = if (state.mode == GameMode.ROGUELIKE) {
                                 val sizeTag = if (state.boardSize > CheckersEngine.BOARD_SIZE) " • ${state.boardSize}×${state.boardSize}" else ""
-                                "${CheckersEngine.getFloorTitle(state.floor)}$sizeTag"
+                                val diffTag = when (state.aiDifficulty) {
+                                    GameMode.AI_EASY -> "Novice"
+                                    GameMode.AI_HARD -> "Inquisitor"
+                                    else -> "Knight"
+                                }
+                                "${CheckersEngine.getFloorTitle(state.floor)} • $diffTag$sizeTag"
                             } else {
                                 "Score ${state.matchScore}"
                             },
@@ -519,6 +526,12 @@ fun GameScreen(
         val opponentRivalSkin = remember(rivalSkinState.equippedOpponentRivalId) {
             com.example.game.RivalSkinCatalog.getOpponentRival(rivalSkinState.equippedOpponentRivalId)
         }
+        val playerArmorStage = remember(state.playerLossesThisMatch) {
+            com.example.audio.armorBreakStageForLosses(state.playerLossesThisMatch)
+        }
+        val opponentArmorStage = remember(state.capturesThisMatch) {
+            com.example.audio.armorBreakStageForLosses(state.capturesThisMatch)
+        }
         val rivalHudBar: @Composable () -> Unit = {
             if (yandereModeActive) {
                 com.example.ui.components.GameRivalPortraitHud(
@@ -529,6 +542,8 @@ fun GameScreen(
                     speakingSide = activeTalkingCue?.speaker ?: activeCutIn?.speaker,
                     onPokePlayer = { onPokeRival(com.example.audio.RivalSpeaker.PLAYER) },
                     onPokeOpponent = { onPokeRival(com.example.audio.RivalSpeaker.OPPONENT) },
+                    playerArmorBreakStage = playerArmorStage,
+                    opponentArmorBreakStage = opponentArmorStage,
                 )
             }
         }
@@ -647,6 +662,15 @@ fun GameScreen(
             playerCustomPath = rivalSkinState.customPortraitPaths[playerRivalSkin.id],
             opponentCustomPath = rivalSkinState.customPortraitPaths[opponentRivalSkin.id],
             onDismiss = onDismissBattleTransition,
+            playerArmorBreakStage = playerArmorStage,
+            opponentArmorBreakStage = opponentArmorStage,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Animated "Climb the Tower" transition between Roguelike floors
+        com.example.ui.components.TowerClimbOverlay(
+            event = activeTowerClimb,
+            onDismiss = onDismissTowerClimb,
             modifier = Modifier.fillMaxSize(),
         )
     }
