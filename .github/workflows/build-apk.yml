@@ -256,7 +256,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          EDITION_LABEL="Offline-First + Google Drive App Save"
+          EDITION_LABEL="Offline-First + Auto Backup & Cloud Drive Save"
 
           TITLE="Rogue Checkers v${VERSION_NAME} — Latest Test APK"
           NOTES="$(cat <<EOF

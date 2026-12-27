@@ -68,6 +68,9 @@ object AccountCacheManager {
         PREF_LAST_CLOUD_SAVE_MILLIS,
         PREF_CLOUD_LINKED_UID,
         PREF_CLOUD_LINKED_EMAIL,
+        CloudSaveManager.PREF_LINKED_URI,
+        CloudSaveManager.PREF_LINKED_NAME,
+        CloudSaveManager.PREF_LINKED_PROVIDER,
     )
 
     private fun sanitizeKey(raw: String): String {

@@ -10,4 +10,5 @@
     <include domain="sharedpref" path="rogue_checkers_audio_prefs.xml" />
     <include domain="sharedpref" path="rogue_checkers_rival_voices_v1.xml" />
     <include domain="file" path="account_avatar.jpg" />
+    <include domain="file" path="rogue_checkers_accounts" />
 </full-backup-content>

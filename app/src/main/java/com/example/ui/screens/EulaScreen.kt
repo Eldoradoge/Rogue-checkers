@@ -195,7 +195,7 @@ fun EulaScreen(
             ) {
                 if (isGateMode) {
                     Text(
-                        text = "Before entering Rogue Checkers, please review and accept this End User License Agreement (EULA) and Data Disclosure. You can play fully offline, or optionally link your Google account with your permission to sync saves in your own private Google Drive app folder.",
+                        text = "Before entering Rogue Checkers, please review and accept this End User License Agreement (EULA) and Data Disclosure. This app runs 100% offline with zero network permissions, automatic Android Auto Backup, and optional save uploads to any cloud drive you choose.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -206,7 +206,7 @@ fun EulaScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PolicyBadge("OFFLINE-FIRST", EmeraldRelic, Modifier.weight(1f))
+                    PolicyBadge("100% OFFLINE", EmeraldRelic, Modifier.weight(1f))
                     PolicyBadge("NO ADS", EmeraldRelic, Modifier.weight(1f))
                     PolicyBadge("NO TRACKING", SapphireShield, Modifier.weight(1f))
                 }
@@ -228,13 +228,11 @@ fun EulaScreen(
                 EulaSectionCard(
                     icon = Icons.Filled.CloudSync,
                     accent = SapphireShield,
-                    title = "2. Optional Google Account & Drive Cloud Save",
+                    title = "2. Android Auto Backup & Cloud Drive Saves",
                     items = listOf(
-                        "Strictly Opt-In: Linking a Google account is optional. You never need Google Play Games Services or an account to play Rogue Checkers.",
-                        "Permissions Requested Only When Linking: With your explicit confirmation, Rogue Checkers requests Google email access (userinfo.email) to identify your save account and private app-folder access (drive.appdata) in your own Google Drive.",
-                        "Private Per-User Save File: Progress (and optionally your profile picture) is stored as rogue_checkers_save.json inside your own private Google Drive appDataFolder. Rogue Checkers cannot view, modify, or delete any other files in your Drive, and no developer server stores your saves.",
-                        "Newest-Save-Wins Sync & Account Switching: When linked, launching or syncing compares your local cache and Drive save timestamps and loads whichever is newest. Switching accounts loads that account's save file if one exists.",
-                        "Token Security: OAuth access tokens are held strictly in memory while the app is open and are never written to disk. Unlinking revokes the app's Google Drive access while preserving your local cache.",
+                        "Android Auto Backup: Your game progress, unlocked items, settings, avatar, and per-account cache mirror are marked for Android's built-in Auto Backup and device-to-device transfer, managed privately by Android under your device's Google backup settings.",
+                        "Zero Accounts or Developer Servers: Rogue Checkers does not use Google Sign-In, OAuth, Firebase, Google Play Games Services, or any external backend servers.",
+                        "Optional Cloud Drive Save (Any Provider): From Account settings, you may choose to upload or load rogue_checkers_save.json using Android's system document picker across any provider you choose (Google Drive, OneDrive, Dropbox, or local storage). When the provider allows persistent permission, the app keeps that single chosen file synced (newest save wins) until you unlink it.",
                     ),
                 )
 
@@ -253,8 +251,8 @@ fun EulaScreen(
                     accent = SapphireShield,
                     title = "4. Permissions & Privacy",
                     items = listOf(
-                        "INTERNET Permission: Used solely to communicate with Google's official OAuth and Drive APIs if you choose to link and sync a Google Drive account.",
-                        "Zero-Permission Photo Picker: Optional account avatar uploads use Android's built-in Photo Picker; no broad storage or media permissions are requested.",
+                        "Zero Special Permissions: Rogue Checkers does not request INTERNET, location, camera, microphone, contacts, SMS, call logs, phone state, broad storage/media permissions, or advertising ID.",
+                        "System Pickers Only: Optional avatar photos use Android's zero-permission Photo Picker, and optional cloud drive saves use Android's system Storage Access Framework (giving access solely to the single file you select).",
                         "No Advertising, Analytics, or Data Sales: Rogue Checkers contains zero ads, zero ad SDKs, zero analytics trackers, and never transmits or sells personal data to third parties.",
                     ),
                 )
@@ -276,7 +274,7 @@ fun EulaScreen(
                     title = "6. Data Retention, Reset & Revocation",
                     items = listOf(
                         "In-App Reset: Use Account → Reset Local Progress to permanently clear your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device.",
-                        "Revoke Google Drive Access: Tap Account → Unlink Google Account inside the app to revoke Drive permissions immediately, or remove Rogue Checkers anytime from your Google Account security settings (and delete hidden app data in Google Drive settings if desired).",
+                        "Unlink Cloud Drive Save: Tap Account → Unlink Cloud Drive inside the app to release access to any linked cloud drive file immediately without deleting your local progress or the file in your cloud drive.",
                         "Device Storage: Clear app data or uninstall the app via Android Settings at any time to erase every local file, cache snapshot, avatar, and EULA acceptance record.",
                         "Eligibility: Intended for general audiences (PG-13 / 13+ or with parental/guardian consent where required by local law).",
                     ),

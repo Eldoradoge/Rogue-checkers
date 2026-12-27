@@ -519,10 +519,10 @@ fun AccountMenuSheet(
                 }
             }
 
-            // Automatic Account Cache & Google Cloud Save Card
-            SectionHeader("ACCOUNT & CLOUD SAVE")
+            // Automatic Account Cache, Android Auto Backup & User-Chosen Cloud Drive Card
+            SectionHeader("AUTO BACKUP & CLOUD DRIVE")
             SettingsCardContainer {
-                val isLinked = !cloudSaveState.linkedUid.isNullOrBlank()
+                val isLinked = cloudSaveState.isLinked
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -536,22 +536,23 @@ fun AccountMenuSheet(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (isLinked) EmeraldRelic.copy(alpha = 0.16f)
-                                    else BrassGold.copy(alpha = 0.14f),
-                                ),
+                                .background(EmeraldRelic.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (isLinked) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                                imageVector = Icons.Filled.CloudDone,
                                 contentDescription = null,
-                                tint = if (isLinked) EmeraldRelic else BrassGoldBright,
+                                tint = EmeraldRelic,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isLinked) "Google Drive Linked" else "Device Cache Only",
+                                text = if (isLinked) {
+                                    "${cloudSaveState.linkedProviderLabel ?: "Cloud Drive"} Linked"
+                                } else {
+                                    "Android Auto Backup Active"
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -559,9 +560,9 @@ fun AccountMenuSheet(
                             )
                             Text(
                                 text = if (isLinked) {
-                                    cloudSaveState.linkedEmail ?: "Signed in with Google"
+                                    cloudSaveState.linkedFileName ?: "rogue_checkers_save.json"
                                 } else {
-                                    "Auto-saves to cache when closing the app"
+                                    "Auto-saves to cache & backs up via Android"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -582,7 +583,7 @@ fun AccountMenuSheet(
                         text = buildString {
                             append("Local cache: ")
                             append(formatSaveTimestamp(cloudSaveState.lastLocalSaveMillis))
-                            if (isLinked) {
+                            if (cloudSaveState.lastCloudSaveMillis > 0L) {
                                 append("  •  Cloud: ")
                                 append(formatSaveTimestamp(cloudSaveState.lastCloudSaveMillis))
                             }
@@ -601,32 +602,56 @@ fun AccountMenuSheet(
                     }
 
                     Text(
-                        text = "Saves automatically on exit and loads on launch. When linked with your permission, your Google email and private Google Drive app folder sync whichever save is newest (Drive or local).",
+                        text = "Progress auto-saves on exit and is included in Android Auto Backup. You can also upload or load your save file with any cloud drive (Google Drive, OneDrive, Dropbox, or local storage).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     if (!isLinked) {
-                        Button(
-                            onClick = onLinkGoogleAccount,
-                            enabled = !cloudSaveState.isSyncing,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BrassGold,
-                                contentColor = ObsidianNight,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("account_link_google_button"),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (cloudSaveState.isSyncing) "Linking Drive…" else "Link Google Drive",
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
+                            Button(
+                                onClick = onLinkGoogleAccount,
+                                enabled = !cloudSaveState.isSyncing,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrassGold,
+                                    contentColor = ObsidianNight,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("account_link_google_button"),
+                            ) {
+                                Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (cloudSaveState.isSyncing) "Saving…" else "Upload Save",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onSwitchGoogleAccount,
+                                enabled = !cloudSaveState.isSyncing,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("account_switch_google_button"),
+                            ) {
+                                Icon(
+                                    Icons.Filled.SwitchAccount,
+                                    contentDescription = null,
+                                    tint = EmeraldRelic,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Load Save", color = EmeraldRelic, maxLines = 1)
+                            }
                         }
                     } else {
                         Row(
@@ -667,7 +692,7 @@ fun AccountMenuSheet(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Switch", color = EmeraldRelic, maxLines = 1)
+                                Text("Load File", color = EmeraldRelic, maxLines = 1)
                             }
                         }
                         TextButton(
@@ -686,7 +711,7 @@ fun AccountMenuSheet(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Unlink Google Account",
+                                text = "Unlink Cloud Drive",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
@@ -741,7 +766,7 @@ fun AccountMenuSheet(
             }
 
             Text(
-                text = "Rogue Checkers v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Offline-First + Google Drive",
+                text = "Rogue Checkers v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Offline-First + Auto Backup",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.CenterHorizontally),

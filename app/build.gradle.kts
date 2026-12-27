@@ -85,8 +85,8 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-// Cloud saves use Google Account email + private Google Drive appDataFolder directly via
-// Google Identity AuthorizationClient (no Google Play Games Services or Firebase required).
+// Standalone offline-first edition: Android Auto Backup + user-chosen cloud drive saves via
+// Android's zero-permission Storage Access Framework (no OAuth, Play Services, or Firebase).
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
@@ -121,7 +121,7 @@ dependencies {
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)
-  implementation(libs.play.services.auth)
+  // implementation(libs.play.services.auth)
   // implementation(libs.play.services.games.v2)
   // implementation(libs.firebase.appcheck.recaptcha)
   // implementation(libs.firebase.appcheck.debug)
@@ -129,7 +129,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
-  implementation(libs.okhttp)
+  // implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
