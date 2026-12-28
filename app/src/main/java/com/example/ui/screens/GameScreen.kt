@@ -670,6 +670,7 @@ fun GameScreen(
         // Animated "Climb the Tower" transition between Roguelike floors
         com.example.ui.components.TowerClimbOverlay(
             event = activeTowerClimb,
+            yandereModeActive = yandereModeActive,
             onDismiss = onDismissTowerClimb,
             modifier = Modifier.fillMaxSize(),
         )

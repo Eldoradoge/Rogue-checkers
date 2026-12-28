@@ -27,7 +27,8 @@ object CheckersAi {
             GameMode.AI_MEDIUM -> 3 to 0.08
             GameMode.AI_HARD -> 4 to 0.0
             GameMode.ROGUELIKE -> {
-                val (baseDepth, baseJitter) = when {
+                val floorDiff = RoguelikeScaling.forFloor(floor)
+                val (rawBaseDepth, rawBaseJitter) = when {
                     floor <= 2 -> 2 to 0.30
                     floor in 3..4 -> 2 to 0.18
                     floor == 5 -> 3 to 0.06 // Boss floor
@@ -37,8 +38,14 @@ object CheckersAi {
                     floor in 11..14 -> 3 to 0.04
                     else -> 4 to 0.0
                 }
+                val baseDepth = (rawBaseDepth + (floorDiff.decadeTier / 4)).coerceAtMost(4)
+                val baseJitter = (rawBaseJitter - floorDiff.aiJitterPenalty).coerceAtLeast(0.0)
                 when (roguelikeDifficulty) {
-                    GameMode.AI_EASY -> (baseDepth - 1).coerceAtLeast(2) to (baseJitter + 0.12).coerceAtMost(0.42)
+                    GameMode.AI_EASY -> {
+                        val easyDepth = if (floorDiff.decadeTier >= 3) baseDepth else (baseDepth - 1).coerceAtLeast(2)
+                        val easyJitter = (baseJitter + (0.12 - floorDiff.aiJitterPenalty * 0.5).coerceAtLeast(0.0)).coerceAtMost(0.42)
+                        easyDepth to easyJitter
+                    }
                     GameMode.AI_HARD -> (baseDepth + 1).coerceAtMost(4) to 0.0
                     else -> baseDepth to baseJitter
                 }
@@ -186,6 +193,7 @@ object CheckersAi {
                     when (p.chessType) {
                         ChessPieceType.KNIGHT -> 'N'
                         ChessPieceType.ROOK -> 'R'
+                        ChessPieceType.ASSASSIN -> 'A'
                         ChessPieceType.NONE -> '-'
                     },
                 )
@@ -477,6 +485,7 @@ object CheckersAi {
             var value = when (p.chessType) {
                 ChessPieceType.KNIGHT -> if (ascended) 235 else 215
                 ChessPieceType.ROOK -> if (ascended) 260 else 240
+                ChessPieceType.ASSASSIN -> if (ascended) 255 else 235
                 ChessPieceType.NONE -> if (p.isKing) (if (ascended) 205 else 185) else 100
             }
             if (p.shieldCharges > 0) value += (if (ascended) 65 else 55) * p.shieldCharges

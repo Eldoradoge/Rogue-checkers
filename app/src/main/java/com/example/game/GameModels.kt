@@ -115,6 +115,8 @@ data class ModifierEffect(
     val bossWardOnCaptureEvery: Int = 0,
     val bossFreezeOnPlayerStart: Int = 0,
     val bossSpawnPawnOnCaptureEvery: Int = 0,
+    val backlineAssassins: Int = 0,
+    val eliteCaptureSmite: Int = 0,
 )
 
 data class RogueModifier(
@@ -202,6 +204,10 @@ data class AggregatedModifiers(
     val bossWardOnCaptureEvery: Int = 0,
     val bossFreezeOnPlayerStart: Int = 0,
     val bossSpawnPawnOnCaptureEvery: Int = 0,
+    val backlineAssassins: Int = 0,
+    val eliteCaptureSmite: Int = 0,
+    val extraShieldIntervalStacks: Int = 0,
+    val extraSummonIntervalStacks: Int = 0,
 ) {
     companion object {
         fun from(active: Map<String, Int>): AggregatedModifiers {
@@ -278,6 +284,10 @@ data class AggregatedModifiers(
             var bossWardOnCaptureEvery = 0
             var bossFreezeOnPlayerStart = 0
             var bossSpawnPawnOnCaptureEvery = 0
+            var backlineAssassins = 0
+            var eliteCaptureSmite = 0
+            var shieldIntervalSources = 0
+            var summonIntervalSources = 0
 
             for ((id, stacks) in active) {
                 if (stacks <= 0) continue
@@ -305,10 +315,12 @@ data class AggregatedModifiers(
                 spawnPawnOnCrown += e.spawnPawnOnCrown * stacks
                 pawnPromotionRowShift += e.pawnPromotionRowShift * stacks
                 if (e.shieldOnCaptureEvery > 0) {
+                    shieldIntervalSources += stacks
                     shieldOnCaptureEvery = if (shieldOnCaptureEvery == 0) e.shieldOnCaptureEvery
                     else minOf(shieldOnCaptureEvery, e.shieldOnCaptureEvery)
                 }
                 if (e.spawnPawnOnCaptureEvery > 0) {
+                    summonIntervalSources += stacks
                     spawnPawnOnCaptureEvery = if (spawnPawnOnCaptureEvery == 0) e.spawnPawnOnCaptureEvery
                     else minOf(spawnPawnOnCaptureEvery, e.spawnPawnOnCaptureEvery)
                 }
@@ -366,6 +378,8 @@ data class AggregatedModifiers(
                 if (e.bossSpawnPawnOnCaptureEvery > 0) {
                     bossSpawnPawnOnCaptureEvery = if (bossSpawnPawnOnCaptureEvery == 0) e.bossSpawnPawnOnCaptureEvery else minOf(bossSpawnPawnOnCaptureEvery, e.bossSpawnPawnOnCaptureEvery)
                 }
+                backlineAssassins += e.backlineAssassins * stacks
+                eliteCaptureSmite += e.eliteCaptureSmite * stacks
             }
 
             return AggregatedModifiers(
@@ -442,6 +456,10 @@ data class AggregatedModifiers(
                 bossWardOnCaptureEvery = bossWardOnCaptureEvery,
                 bossFreezeOnPlayerStart = bossFreezeOnPlayerStart.coerceAtMost(2),
                 bossSpawnPawnOnCaptureEvery = bossSpawnPawnOnCaptureEvery,
+                backlineAssassins = backlineAssassins.coerceIn(0, 2),
+                eliteCaptureSmite = eliteCaptureSmite.coerceIn(0, 3),
+                extraShieldIntervalStacks = (shieldIntervalSources - 1).coerceIn(0, 3),
+                extraSummonIntervalStacks = (summonIntervalSources - 1).coerceIn(0, 2),
             )
         }
     }
@@ -451,6 +469,7 @@ enum class ChessPieceType {
     NONE,
     KNIGHT,
     ROOK,
+    ASSASSIN,
 }
 
 data class CheckerPiece(

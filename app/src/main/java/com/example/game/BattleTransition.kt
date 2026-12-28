@@ -51,11 +51,15 @@ object BattleTransitionFactory {
         "CARAPACE -2!",
         "FROZEN!",
         "STOLEN!",
+        "NIGHTBLADE!",
+        "SHATTER!",
+        "AMBUSH!",
     )
 
     fun pieceTitle(isKing: Boolean, chessType: ChessPieceType): String = when (chessType) {
         ChessPieceType.KNIGHT -> "Knight"
         ChessPieceType.ROOK -> "Rook"
+        ChessPieceType.ASSASSIN -> "Assassin"
         ChessPieceType.NONE -> if (isKing) "Regent" else "Pawn"
     }
 
@@ -120,6 +124,7 @@ object BattleTransitionFactory {
                 comboCount >= 2 -> "COMBO ×$comboCount!"
                 attacker.chessType == ChessPieceType.KNIGHT -> "LANCER STRIKE!"
                 attacker.chessType == ChessPieceType.ROOK -> "CITADEL CRUSH!"
+                attacker.chessType == ChessPieceType.ASSASSIN -> "BACKLINE AMBUSH!"
                 defender.isKing -> "REGICIDE!"
                 else -> "CRIMSON SLASH!"
             }
@@ -128,6 +133,7 @@ object BattleTransitionFactory {
                 isBoss -> "BOSS AMBUSH!"
                 attacker.chessType == ChessPieceType.KNIGHT -> "SHADOW CHARGE!"
                 attacker.chessType == ChessPieceType.ROOK -> "IRON BREACH!"
+                attacker.chessType == ChessPieceType.ASSASSIN -> "SILENT STRIKE!"
                 defender.isKing -> "FALL OF REGENT!"
                 else -> "DARK AMBUSH!"
             }

@@ -3,6 +3,9 @@ package com.example.achievements
 import android.content.Context
 import androidx.core.content.edit
 import com.example.game.GameMode
+import com.example.game.RogueModifierCatalog
+import com.example.game.SynergyResonance
+import com.example.game.UpgradeRarity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,6 +14,7 @@ enum class AchievementCategory(val label: String) {
     SINGLE_PLAYER("Single Player"),
     LOCAL_PVP("Duel (2P)"),
     MASTERY("Mastery"),
+    GACHA("Collection"),
 }
 
 data class AchievementDef(
@@ -23,6 +27,9 @@ data class AchievementDef(
     val rewardComboSkinId: String? = null,
     val rewardFrameId: String? = null,
     val rewardMusicTrackId: String? = null,
+    val isRelicModifier: Boolean = false,
+    val isSynergyCombo: Boolean = false,
+    val isHiddenUntilUnlocked: Boolean = false,
     val isSecretReward: Boolean =
         rewardBoardSkinId != null ||
             rewardPieceSkinId != null ||
@@ -348,6 +355,257 @@ object AchievementCatalog {
             title = "Crypt Warlord",
             description = "Win 50 matches across Crypt Run or vs Computer modes.",
             category = AchievementCategory.MASTERY,
+        ),
+        // --- 16 Top-Tier Hard Play & Combo Achievements (Each Grants a New Unlock!) ---
+        AchievementDef(
+            id = "play_quad_jump_turn",
+            title = "Phantom Quad",
+            description = "Land a 4+ capture multi-jump chain in a single turn. Unlocks the Phantom Quad combo meter.",
+            category = AchievementCategory.MASTERY,
+            rewardComboSkinId = "combo_phantom_quad",
+        ),
+        AchievementDef(
+            id = "play_penta_elim_move",
+            title = "Board Breaker",
+            description = "Eliminate 5+ enemies in a single move via jumps, Pyre splash, or smites. Unlocks the Supernova Prism board.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardBoardSkinId = "supernova_prism",
+        ),
+        AchievementDef(
+            id = "play_combo_12_chain",
+            title = "Eternal Cascade",
+            description = "Reach a 12× consecutive capture combo in Crypt Run. Unlocks the Astral Cascade piece set.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardPieceSkinId = "astral_cascade",
+        ),
+        AchievementDef(
+            id = "play_combo_15_chain",
+            title = "Mythic Overdrive",
+            description = "Reach a 15× consecutive capture combo in Crypt Run. Unlocks the Overdrive Symphony music disc.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardMusicTrackId = "music_overdrive_symphony",
+        ),
+        AchievementDef(
+            id = "play_combo_20_chain",
+            title = "Godslayer Streak",
+            description = "Reach a 20× consecutive capture combo in Crypt Run. Unlocks the Godslayer Halo account frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_godslayer_halo",
+        ),
+        AchievementDef(
+            id = "play_flying_king_triple",
+            title = "Skyward Reaper",
+            description = "Land a 3+ jump chain in one turn with a Flying King on a 10×10+ board. Unlocks the Skyward Rift combo meter.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardComboSkinId = "combo_skyward_rift",
+        ),
+        AchievementDef(
+            id = "play_frost_shatter_combo",
+            title = "Absolute Zero",
+            description = "Capture a frozen enemy in Crypt Run. Unlocks the Cryo Sanctum animated board.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardBoardSkinId = "cryo_sanctum",
+        ),
+        AchievementDef(
+            id = "play_thorn_kill_king",
+            title = "Iron Counter",
+            description = "Slay an attacking foe via Thorn Mail retaliation. Unlocks the Iron Thorn animated piece set.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardPieceSkinId = "iron_thorn",
+        ),
+        AchievementDef(
+            id = "play_revive_and_win",
+            title = "Back from the Ashes",
+            description = "Have a fallen piece resurrect and still win the match. Unlocks the Ashes Requiem music disc.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardMusicTrackId = "music_ashes_requiem",
+        ),
+        AchievementDef(
+            id = "play_coronation_smite",
+            title = "Crown Thunderbolt",
+            description = "Trigger a Coronation Smite when promoting a pawn to King. Unlocks the Crown Thunderbolt frame.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardFrameId = "frame_crown_bolt",
+        ),
+        AchievementDef(
+            id = "play_chess_assassin",
+            title = "Royal Checkmate",
+            description = "Capture an enemy King or Chess piece using your own Chess Knight, Rook, or Backline Assassin. Unlocks the Obsidian Cavalier pieces.",
+            category = AchievementCategory.ROGUELIKE,
+            rewardPieceSkinId = "obsidian_cavalier",
+        ),
+        AchievementDef(
+            id = "play_triple_crown_match",
+            title = "Kingmaker",
+            description = "Promote 3+ pawns into Kings during a single match. Unlocks the Kingmaker Diadem frame.",
+            category = AchievementCategory.MASTERY,
+            rewardFrameId = "frame_kingmaker_diadem",
+        ),
+        AchievementDef(
+            id = "play_full_board_sweep",
+            title = "Total Annihilation",
+            description = "Win a match with 6+ captures while keeping 8+ of your pieces standing. Unlocks the Gilded Annihilation board.",
+            category = AchievementCategory.MASTERY,
+            rewardBoardSkinId = "gilded_annihilation",
+        ),
+        AchievementDef(
+            id = "play_sp_combo_6",
+            title = "Grandmaster Chain",
+            description = "Reach a 6× capture combo against the Knight or Inquisitor Computer. Unlocks the Grandmaster Arc combo meter.",
+            category = AchievementCategory.SINGLE_PLAYER,
+            rewardComboSkinId = "combo_grandmaster_arc",
+        ),
+        AchievementDef(
+            id = "play_pvp_combo_5",
+            title = "Rivalry Unchained",
+            description = "Reach a 5× capture combo in a local Duel (2P) match. Unlocks the Rivalry Spark frame.",
+            category = AchievementCategory.LOCAL_PVP,
+            rewardFrameId = "frame_rivalry_spark",
+        ),
+        AchievementDef(
+            id = "play_back_from_brink",
+            title = "Miracle Reversal",
+            description = "Win a match after losing 8 or more of your own pieces. Unlocks the Miracle Dawn music disc.",
+            category = AchievementCategory.MASTERY,
+            rewardMusicTrackId = "music_miracle_dawn",
+        ),
+    ) + synergyAchievements + relicModifierAchievements + gachaAchievements
+
+    private val synergyAchievements: List<AchievementDef>
+        get() = SynergyResonance.entries.map { syn ->
+            AchievementDef(
+                id = "synergy_${syn.id}",
+                title = "Synergy: ${syn.title}",
+                description = "Awaken ${syn.title} in Crypt Run (${syn.requirementText}).",
+                category = AchievementCategory.ROGUELIKE,
+                isSynergyCombo = true,
+            )
+        }
+
+    private val relicModifierAchievements: List<AchievementDef>
+        get() = RogueModifierCatalog.all
+            .filter { it.rarity == UpgradeRarity.RELIC }
+            .map { mod ->
+                AchievementDef(
+                    id = "relic_mod_${mod.id}",
+                    title = "Relic: ${mod.title}",
+                    description = "Bind the top-tier Relic modifier ${mod.title} in Crypt Run (${mod.description}).",
+                    category = AchievementCategory.ROGUELIKE,
+                    isRelicModifier = true,
+                )
+            }
+
+    private val gachaAchievements: List<AchievementDef>
+        get() = listOf(
+        AchievementDef(
+            id = "gacha_first_summon",
+            title = "First Invocation",
+            description = "Perform your first Sovereign Maidens summon.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_ten_pull",
+            title = "Grand Summoner",
+            description = "Perform a discounted 10× Sovereign Maidens summon (90,000¢).",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_equip_card",
+            title = "Bound Patron",
+            description = "Equip a Sovereign Maidens card from your binder for Roguelike runs.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_first_rare",
+            title = "Emerald Scout",
+            description = "Pull your first Rare card from Season 1.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_first_epic",
+            title = "Velvet Courtier",
+            description = "Pull your first Epic card from Season 1.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_first_legendary",
+            title = "Starlight Blessed",
+            description = "Pull your first Legendary card from Season 1.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_first_mythic",
+            title = "Celestial Audience",
+            description = "Pull your first Mythic card from Season 1.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_first_chase",
+            title = "Against All Odds",
+            description = "Pull any harder-rate Chase card from Season 1.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_binder_25",
+            title = "Novice Archivist",
+            description = "Collect 25 unique listed cards in the Season 1 binder.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_binder_50",
+            title = "Gilded Collector",
+            description = "Collect 50 unique listed cards in the Season 1 binder.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_binder_75",
+            title = "Master Archivist",
+            description = "Collect 75 unique listed cards in the Season 1 binder.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_season_1_complete",
+            title = "Sovereign Completionist",
+            description = "Collect all 100 listed cards in the Season 1 binder!",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_fifty_pulls",
+            title = "Devoted Patron",
+            description = "Complete 50 total Sovereign Maidens summons.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_dup_coins_100k",
+            title = "Alchemical Refund",
+            description = "Convert 100,000+ Sovereigns worth of duplicate card pulls into coins.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_rogue_win_with_card",
+            title = "Empowered Ascent",
+            description = "Clear a Crypt Run floor with a Sovereign Maidens card equipped.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_rogue_boss_with_card",
+            title = "Patron's Triumph",
+            description = "Defeat a Crypt Run boss floor with a Sovereign Maidens card equipped.",
+            category = AchievementCategory.GACHA,
+        ),
+        AchievementDef(
+            id = "gacha_secret_relic_first",
+            title = "Whisper of the Unlisted",
+            description = "Discover a secret unlisted Relic Rare card in Season 1.",
+            category = AchievementCategory.GACHA,
+            isHiddenUntilUnlocked = true,
+        ),
+        AchievementDef(
+            id = "gacha_secret_relic_all",
+            title = "Keeper of Forbidden Relics",
+            description = "Discover both secret unlisted Relic Rare cards in Season 1!",
+            category = AchievementCategory.GACHA,
+            isHiddenUntilUnlocked = true,
         ),
     )
 

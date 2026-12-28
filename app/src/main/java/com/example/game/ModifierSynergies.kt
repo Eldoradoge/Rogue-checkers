@@ -80,6 +80,13 @@ enum class SynergyResonance(
         description = "Binding 3+ Curse stacks grants +25% bonus Score & Coins and +1 free Revive every match!",
         requirementText = "3+ Active Curse Stacks",
     ),
+    NIGHTBLADE_VANGUARD(
+        id = "syn_nightblade_vanguard",
+        title = "Nightblade Vanguard",
+        shortLabel = "BLADE",
+        description = "Your Backline Assassins deploy with +1 bonus ward, Thorn Mail, and trigger an Ember blast on every capture!",
+        requirementText = "Backline Assassin + Knight / Rook / Pierce Ward",
+    ),
 }
 
 enum class ConflictSeverity {
@@ -141,6 +148,9 @@ object ModifierSynergies {
             }
             if (curseStacks >= 3) {
                 add(SynergyResonance.CURSED_ASCENDANCY)
+            }
+            if (mods.backlineAssassins > 0 && (mods.extraKnights > 0 || mods.extraRooks > 0 || mods.pierceShield)) {
+                add(SynergyResonance.NIGHTBLADE_VANGUARD)
             }
         }
     }
@@ -223,19 +233,19 @@ object ModifierSynergies {
             )
         }
 
-        // 4. Redundant capture-interval modifiers (keep lower interval via minOf)
+        // 4. Capture-interval modifiers (keep lower interval via minOf, plus bonus ward/pawn per extra stack!)
         if (e.shieldOnCaptureEvery > 0 && currentMods.shieldOnCaptureEvery in 1..e.shieldOnCaptureEvery) {
             warnings += ModifierConflictWarning(
                 title = "Redundant Ward Interval",
-                message = "You already gain a ward every ${currentMods.shieldOnCaptureEvery} captures, so this slower/equal ward-every-${e.shieldOnCaptureEvery} effect adds no extra speed.",
-                severity = ConflictSeverity.COUNTER,
+                message = "You already gain a ward every ${currentMods.shieldOnCaptureEvery} captures, so this slower/equal ward-every-${e.shieldOnCaptureEvery} effect adds +1 bonus ward charge on trigger instead of faster speed.",
+                severity = ConflictSeverity.CAUTION,
             )
         }
         if (e.spawnPawnOnCaptureEvery > 0 && currentMods.spawnPawnOnCaptureEvery in 1..e.spawnPawnOnCaptureEvery) {
             warnings += ModifierConflictWarning(
                 title = "Redundant Summon Interval",
-                message = "You already raise a pawn every ${currentMods.spawnPawnOnCaptureEvery} captures, so this slower/equal summon-every-${e.spawnPawnOnCaptureEvery} effect adds no extra speed.",
-                severity = ConflictSeverity.COUNTER,
+                message = "You already raise a pawn every ${currentMods.spawnPawnOnCaptureEvery} captures, so this slower/equal summon-every-${e.spawnPawnOnCaptureEvery} effect summons +1 extra pawn on trigger instead of faster speed.",
+                severity = ConflictSeverity.CAUTION,
             )
         }
 
@@ -279,6 +289,19 @@ object ModifierSynergies {
             warnings += ModifierConflictWarning(
                 title = "Promotion Row Capped",
                 message = "Your pawns already promote 2 rows early (max shift).",
+                severity = ConflictSeverity.COUNTER,
+            )
+        } else if (e.pawnPromotionRowShift > 0 && (currentMods.chainSmiteCount > 0 || currentMods.emberOnMultiJump || currentMods.fortifyOnMultiJump > 0 || currentMods.freezeOnMultiJump > 0)) {
+            warnings += ModifierConflictWarning(
+                title = "Ends Multi-Jump Chains Earlier",
+                message = "Under checkers rules, crowning stops a multi-jump turn immediately — early promotion can cut chain-jump triggers short on upper rows.",
+                severity = ConflictSeverity.CAUTION,
+            )
+        }
+        if (e.backlineAssassins > 0 && currentMods.backlineAssassins >= 2 && e.eliteCaptureSmite == 0 && !e.pierceShield) {
+            warnings += ModifierConflictWarning(
+                title = "Assassins Capped at 2",
+                message = "You already deploy the maximum of 2 starting Backline Assassins.",
                 severity = ConflictSeverity.COUNTER,
             )
         }

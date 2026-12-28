@@ -75,6 +75,9 @@ private enum class AchievementFilter(val label: String) {
     SINGLE_PLAYER("Single Player"),
     LOCAL_PVP("Duel (2P)"),
     MASTERY("Mastery"),
+    COLLECTION("Collection"),
+    SYNERGIES("Synergies"),
+    RELICS("Relics"),
     SECRET_SKINS("Rewards"),
 }
 
@@ -102,6 +105,9 @@ fun AchievementsScreen(
                 AchievementFilter.SINGLE_PLAYER -> ach.category == AchievementCategory.SINGLE_PLAYER
                 AchievementFilter.LOCAL_PVP -> ach.category == AchievementCategory.LOCAL_PVP
                 AchievementFilter.MASTERY -> ach.category == AchievementCategory.MASTERY
+                AchievementFilter.COLLECTION -> ach.category == AchievementCategory.GACHA
+                AchievementFilter.SYNERGIES -> ach.isSynergyCombo
+                AchievementFilter.RELICS -> ach.isRelicModifier
                 AchievementFilter.SECRET_SKINS -> ach.isSecretReward
             }
         }
@@ -298,7 +304,9 @@ private fun AchievementCard(
         AchievementCategory.SINGLE_PLAYER -> Color(0xFF63A8E8)
         AchievementCategory.LOCAL_PVP -> Color(0xFF2EA878)
         AchievementCategory.MASTERY -> BrassGoldBright
+        AchievementCategory.GACHA -> Color(0xFF4CF0FF)
     }
+    val isMaskedSecret = achievement.isHiddenUntilUnlocked && !isUnlocked
 
     val rewardLabels = buildList {
         achievement.rewardBoardSkinId?.let { add(SkinCatalog.getBoardSkin(it).name to "Animated Board") }
@@ -370,7 +378,7 @@ private fun AchievementCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = achievement.title,
+                            text = if (isMaskedSecret) "Secret Achievement" else achievement.title,
                             style = MaterialTheme.typography.titleMedium,
                             color = if (isUnlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                             modifier = Modifier.weight(1f, fill = false),
@@ -381,7 +389,7 @@ private fun AchievementCard(
                             border = BorderStroke(1.dp, categoryColor.copy(alpha = 0.55f)),
                         ) {
                             Text(
-                                text = achievement.category.label.uppercase(),
+                                text = if (isMaskedSecret) "SECRET" else achievement.category.label.uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = categoryColor,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -389,7 +397,7 @@ private fun AchievementCard(
                         }
                     }
                     Text(
-                        text = achievement.description,
+                        text = if (isMaskedSecret) "Unveil an unlisted mystery from the Summon Altar to reveal this trophy." else achievement.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

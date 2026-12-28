@@ -492,6 +492,8 @@ fun modifierStatTags(
     if (effect.freezeKingFirst) tags.add("Chill King 2T" to false)
     if (effect.smiteOnFrozenCapture) tags.add("Rime Smite" to false)
     if (effect.freezeOnMultiJump > 0) tags.add("Chain Freeze ${effect.freezeOnMultiJump}" to false)
+    if (effect.backlineAssassins > 0) tags.add("+${effect.backlineAssassins} Assassin" to false)
+    if (effect.eliteCaptureSmite > 0) tags.add("Elite Smite ${effect.eliteCaptureSmite}" to false)
     // Curse / tradeoff tags shown in crimson
     if (effect.playerPawnSacrifice > 0) tags.add("-${effect.playerPawnSacrifice} Own Pawn" to true)
     if (effect.enemyExtraShield > 0) tags.add("+${effect.enemyExtraShield} Foe Ward" to true)
@@ -895,6 +897,20 @@ private fun buildDetailedMechanics(mod: RogueModifier): DetailedBreakdown {
             label = "Tempest Shield",
             explanation = "When your ward absorbs an enemy capture, it blasts 1 adjacent enemy piece.",
             accent = aegisBlue,
+        )
+    }
+    if (e.backlineAssassins > 0) {
+        items += MechanicEntry(
+            label = "+${e.backlineAssassins} Backline Assassin${if (e.backlineAssassins > 1) "s" else ""}",
+            explanation = "Spawns behind enemy lines on an open light square (row 0–1) with +1 starting ward. Steps 1 square in any direction and ambush-jumps adjacent foes across both colors.",
+            accent = arcanaCyan,
+        )
+    }
+    if (e.eliteCaptureSmite > 0) {
+        items += MechanicEntry(
+            label = "Elite Capture Smite (${e.eliteCaptureSmite})",
+            explanation = "Whenever a Knight, Rook, or Backline Assassin captures an enemy, ${e.eliteCaptureSmite} smite bolt${if (e.eliteCaptureSmite > 1) "s strike" else " strikes"} a foe anywhere on the board.",
+            accent = bladeRed,
         )
     }
     if (e.chessPieceShields > 0) {

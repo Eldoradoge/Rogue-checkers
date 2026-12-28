@@ -126,7 +126,7 @@ object CheckersEngine {
                 .take(4)
                 .map { it.id }
         }
-        val redFrontRowIds = pieces.filter { it.owner == Player.RED && it.row == size - 3 }
+        val redFrontRowIds = pieces.filter { it.owner == Player.RED && (it.row == size - 3 || it.row == size - 4) }
             .map { it.id }
             .toSet()
 
@@ -437,6 +437,38 @@ object CheckersEngine {
             }
         }
 
+        // Spawn player Backline Assassins on open light squares in the enemy backline (rows 0..1)
+        // Uses 8-way stealth steps & ambush jumps, so it cleanly engages dark-square foes without parity clashes!
+        if (mods.backlineAssassins > 0) {
+            val nightbladeActive = SynergyResonance.NIGHTBLADE_VANGUARD in activeSynergies
+            val assassinRows = listOf(0, 1, 2, 3).filter { it in 0 until size }
+            val assassinCoords = assassinRows.flatMap { row ->
+                (0 until size)
+                    .filter { !isDarkSquare(row, it) }
+                    .sortedWith(compareBy<Int> { abs(it - centerCol) }.thenBy { it })
+                    .map { SquarePos(row, it) }
+            }
+            var assassinsAdded = 0
+            for (pos in assassinCoords) {
+                if (assassinsAdded >= mods.backlineAssassins) break
+                if (assembled.none { it.row == pos.row && it.col == pos.col }) {
+                    assembled += CheckerPiece(
+                        id = idCounter++,
+                        row = pos.row,
+                        col = pos.col,
+                        owner = Player.RED,
+                        shieldCharges = (1 + playerChessShields + if (nightbladeActive) 1 else 0).coerceAtMost(5),
+                        hasThornMail = mods.chessPieceThorns || nightbladeActive,
+                        hasEmberCapture = mods.emberForAllPieces || nightbladeActive,
+                        hasLeapFriendly = playerChessVault,
+                        frozenTurns = 0,
+                        chessType = ChessPieceType.ASSASSIN,
+                    )
+                    assassinsAdded++
+                }
+            }
+        }
+
         // Apply opening smite barrage (leaving at least 1 enemy alive)
         if (mods.smiteOnStart > 0) {
             repeat(mods.smiteOnStart) {
@@ -512,6 +544,11 @@ object CheckersEngine {
     }
 
     private val ROOK_DIRS = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+    private val ASSASSIN_DIRS = listOf(
+        -1 to -1, -1 to 0, -1 to 1,
+        0 to -1,           0 to 1,
+        1 to -1,  1 to 0,  1 to 1,
+    )
     private val KNIGHT_JUMPS = listOf(
         -2 to -1, -2 to 1,
         -1 to -2, -1 to 2,
@@ -609,6 +646,30 @@ object CheckersEngine {
                 }
                 return
             }
+            ChessPieceType.ASSASSIN -> {
+                for ((dr, dc) in ASSASSIN_DIRS) {
+                    val midR = piece.row + dr
+                    val midC = piece.col + dc
+                    val landR = piece.row + dr * 2
+                    val landC = piece.col + dc * 2
+                    if (!inBounds(landR, landC, boardSize)) continue
+                    val mid = occupied[midR * boardSize + midC] ?: continue
+                    if (mid.owner == piece.owner) continue
+                    if (occupied[landR * boardSize + landC] == null) {
+                        out += CheckerMove(
+                            pieceId = piece.id,
+                            fromRow = piece.row,
+                            fromCol = piece.col,
+                            toRow = landR,
+                            toCol = landC,
+                            capturedRow = mid.row,
+                            capturedCol = mid.col,
+                            capturedPieceId = mid.id,
+                        )
+                    }
+                }
+                return
+            }
             ChessPieceType.NONE -> Unit
         }
 
@@ -690,6 +751,17 @@ object CheckersEngine {
             }
             ChessPieceType.KNIGHT -> {
                 for ((dr, dc) in KNIGHT_JUMPS) {
+                    val toR = piece.row + dr
+                    val toC = piece.col + dc
+                    if (!inBounds(toR, toC, boardSize)) continue
+                    if (occupied[toR * boardSize + toC] == null) {
+                        out += CheckerMove(piece.id, piece.row, piece.col, toR, toC)
+                    }
+                }
+                return
+            }
+            ChessPieceType.ASSASSIN -> {
+                for ((dr, dc) in ASSASSIN_DIRS) {
                     val toR = piece.row + dr
                     val toC = piece.col + dc
                     if (!inBounds(toR, toC, boardSize)) continue
@@ -934,9 +1006,21 @@ object CheckersEngine {
                 bonusScore += blastRes.second
             }
 
-            // Shatter Blast: cracking an enemy shield blasts an adjacent enemy
+            // Shatter Blast / Cinder Wave: cracking an enemy shield blasts adjacent enemies (scaling with Ember Range & Infernal Pyre!)
             if (attacker.owner == Player.RED && mods.emberOnShieldBreak) {
-                val blastRes = applyAdjacentEmberBlast(nextBoard, target.row, target.col, attacker.owner, 1, effects)
+                val infernalOnBreak = SynergyResonance.INFERNAL_PYRE in ModifierSynergies.activeResonances(emptyMap(), mods)
+                val maxTargets = mods.emberRange.coerceAtLeast(1) + if (infernalOnBreak) 1 else 0
+                val shieldDmg = if (infernalOnBreak) 2 else 1
+                val blastRes = applyAdjacentEmberBlast(
+                    nextBoard,
+                    target.row,
+                    target.col,
+                    attacker.owner,
+                    maxTargets,
+                    effects,
+                    label = if (infernalOnBreak) "INFERNO!" else "SHATTER!",
+                    shieldDamage = shieldDmg,
+                )
                 emberKills += blastRes.first
                 enemyCaptured += blastRes.first
                 bonusScore += blastRes.second
@@ -1013,6 +1097,25 @@ object CheckersEngine {
             bonusScore += blastRes.second
         }
 
+        // Pierce + Shatter Blast fix: piercing through a ward also triggers emberOnShieldBreak!
+        if (pierceBypass && mods.emberOnShieldBreak) {
+            val infernalOnBreak = SynergyResonance.INFERNAL_PYRE in activeSynergies
+            val maxTargets = mods.emberRange.coerceAtLeast(1) + if (infernalOnBreak) 1 else 0
+            val shieldDmg = if (infernalOnBreak) 2 else 1
+            val blastRes = applyAdjacentEmberBlast(
+                nextBoard,
+                target.row,
+                target.col,
+                Player.RED,
+                maxTargets,
+                effects,
+                label = if (infernalOnBreak) "INFERNO!" else "SHATTER!",
+                shieldDamage = shieldDmg,
+            )
+            enemyCaptured += blastRes.first
+            bonusScore += blastRes.second
+        }
+
         // Glacial Execution Synergy: capturing a frozen foe detonates an Ember blast!
         if (attacker.owner == Player.RED && target.frozenTurns > 0 && SynergyResonance.GLACIAL_EXECUTION in activeSynergies) {
             val blastRes = applyAdjacentEmberBlast(nextBoard, target.row, target.col, Player.RED, 1, effects, label = "GLACIAL!")
@@ -1058,6 +1161,21 @@ object CheckersEngine {
                 effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "SLAY+!"))
             }
             val blastRes = applyAdjacentEmberBlast(nextBoard, move.toRow, move.toCol, Player.RED, 1, effects, label = "SLAY!")
+            enemyCaptured += blastRes.first
+            bonusScore += blastRes.second
+        }
+
+        // Crimson Ambush: Chess & Assassin captures fire smite bolt(s)
+        if (attacker.owner == Player.RED && attacker.chessType != ChessPieceType.NONE && mods.eliteCaptureSmite > 0) {
+            val smiteRes = applyCrownSmite(nextBoard, mods.eliteCaptureSmite, effects, label = "AMBUSH!")
+            crownSmiteCount += smiteRes.first
+            enemyCaptured += smiteRes.first
+            bonusScore += smiteRes.second
+        }
+
+        // Nightblade Vanguard Synergy: Backline Assassin captures blast 1 adjacent enemy!
+        if (attacker.owner == Player.RED && attacker.chessType == ChessPieceType.ASSASSIN && SynergyResonance.NIGHTBLADE_VANGUARD in activeSynergies) {
+            val blastRes = applyAdjacentEmberBlast(nextBoard, move.toRow, move.toCol, Player.RED, 1, effects, label = "NIGHTBLADE!")
             enemyCaptured += blastRes.first
             bonusScore += blastRes.second
         }
@@ -1123,7 +1241,7 @@ object CheckersEngine {
             }
         }
 
-        // Royal Levy: slaying an enemy King immediately crowns your furthest-forward pawn!
+        // Royal Levy: slaying an enemy King immediately crowns your furthest-forward pawn with ALL crown buffs!
         if (attacker.owner == Player.RED && target.isKing && mods.crownOnKingSlay) {
             val candidatePawn = nextBoard
                 .filter { it.owner == Player.RED && !it.isKing && it.chessType == ChessPieceType.NONE }
@@ -1131,8 +1249,25 @@ object CheckersEngine {
             if (candidatePawn != null) {
                 val pIdx = nextBoard.indexOfFirst { it.id == candidatePawn.id }
                 if (pIdx != -1) {
-                    nextBoard[pIdx] = candidatePawn.copy(isKing = true)
+                    nextBoard[pIdx] = candidatePawn.copy(
+                        isKing = true,
+                        shieldCharges = candidatePawn.shieldCharges + mods.shieldOnCrown,
+                        hasThornMail = candidatePawn.hasThornMail || mods.thornOnCrown,
+                    )
                     effects?.add(BoardEffect(nextEffectId(), candidatePawn.row, candidatePawn.col, EffectType.CROWNED, Color(0xFFF0C66B), label = "LEVY!"))
+                    if (mods.wardAllKingsOnCrown) {
+                        applyWardToAllKings(nextBoard, Player.RED, effects)
+                    }
+                    if (mods.spawnPawnOnCrown > 0) {
+                        summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects, boardSize = boardSize)
+                    }
+                    val totalLevySmites = mods.burnEnemyOnCrown + if (SynergyResonance.SOVEREIGNS_DECREE in activeSynergies) 1 else 0
+                    if (totalLevySmites > 0) {
+                        val smiteRes = applyCrownSmite(nextBoard, totalLevySmites, effects, label = "DECREE!")
+                        crownSmiteCount += smiteRes.first
+                        enemyCaptured += smiteRes.first
+                        bonusScore += smiteRes.second
+                    }
                 }
             }
         }
@@ -1180,24 +1315,25 @@ object CheckersEngine {
             }
         }
 
-        // Shield regeneration every N player captures
+        // Shield regeneration every N player captures (extra stacked sources add +1 bonus ward charge!)
         if (attacker.owner == Player.RED && mods.shieldOnCaptureEvery > 0) {
             val totalCapNow = playerCapturesSoFar + 1
             if (totalCapNow % mods.shieldOnCaptureEvery == 0) {
                 val idxNow = nextBoard.indexOfFirst { it.id == movedAttacker.id }
                 if (idxNow != -1) {
-                    movedAttacker = movedAttacker.copy(shieldCharges = movedAttacker.shieldCharges + 1)
+                    val wardBonus = 1 + mods.extraShieldIntervalStacks
+                    movedAttacker = nextBoard[idxNow].copy(shieldCharges = nextBoard[idxNow].shieldCharges + wardBonus)
                     nextBoard[idxNow] = movedAttacker
-                    effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = "+WARD!"))
+                    effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.SHIELD_GAIN, Color(0xFF63A8E8), label = if (wardBonus > 1) "+$wardBonus WARD!" else "+WARD!"))
                 }
             }
         }
 
-        // Necromancy / Endless Legion: summon pawn every N captures
+        // Necromancy / Endless Legion: summon pawn every N captures (extra stacked sources summon +1 bonus pawn!)
         if (attacker.owner == Player.RED && mods.spawnPawnOnCaptureEvery > 0) {
             val totalCapNow = playerCapturesSoFar + 1
             if (totalCapNow % mods.spawnPawnOnCaptureEvery == 0) {
-                summonedCount += summonFriendlyPawns(nextBoard, 1, mods, effects, boardSize = boardSize)
+                summonedCount += summonFriendlyPawns(nextBoard, 1 + mods.extraSummonIntervalStacks, mods, effects, boardSize = boardSize)
             }
         }
 
@@ -1274,7 +1410,17 @@ object CheckersEngine {
                 } else {
                     nextBoard.removeAt(attIdxNow)
                     attackerAlive = false
-                    if (movedAttacker.owner == Player.DARK) enemyCaptured++ else playerLost++
+                    if (movedAttacker.owner == Player.DARK) {
+                        enemyCaptured++
+                    } else {
+                        playerLost++
+                        // Fix: Martyr's Banner / Crimson Spite also detonates when a RED attacker falls to enemy Thorn Mail!
+                        if (mods.martyrExplode) {
+                            val blastRes = applyAdjacentEmberBlast(nextBoard, move.toRow, move.toCol, Player.RED, 1, effects, label = "MARTYR!")
+                            enemyCaptured += blastRes.first
+                            bonusScore += blastRes.second
+                        }
+                    }
                 }
                 effects?.add(BoardEffect(nextEffectId(), move.toRow, move.toCol, EffectType.THORN_STRIKE, Color(0xFFD84359), label = "THORNS!"))
             }
@@ -1286,9 +1432,10 @@ object CheckersEngine {
             }
         }
 
-        // Soul Revive when a RED piece is destroyed and revivesRemaining > 0
+        // Soul Revive when RED piece(s) are destroyed and revivesRemaining > 0 (supports multi-loss clashes!)
         if (playerLost > 0 && revivesRemaining > 0 && emitEffects) {
-            val raised = summonFriendlyPawns(nextBoard, 1, mods, effects, label = "REVIVED!", boardSize = boardSize)
+            val toRevive = minOf(playerLost, revivesRemaining)
+            val raised = summonFriendlyPawns(nextBoard, toRevive, mods, effects, label = "REVIVED!", boardSize = boardSize)
             revivedCount += raised
         }
 

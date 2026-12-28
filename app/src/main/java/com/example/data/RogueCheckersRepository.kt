@@ -41,6 +41,10 @@ interface RogueCheckersRepository {
         currentProfile: UserProfile,
     ): Result<Unit>
 
+    suspend fun grantCoins(
+        amountCoins: Long,
+    ): Result<Unit>
+
     suspend fun recordMatchResult(
         mode: GameMode,
         won: Boolean,

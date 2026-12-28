@@ -3,6 +3,7 @@ package com.example
 import com.example.game.AggregatedModifiers
 import com.example.game.CheckerMove
 import com.example.game.CheckerPiece
+import com.example.game.CheckersAi
 import com.example.game.CheckersEngine
 import com.example.game.ChessPieceType
 import com.example.game.ConflictSeverity
@@ -208,5 +209,120 @@ class SynergyAndConflictTest {
         val backstep = RogueModifierCatalog.getById("core_backstep")!!
         val dupAnalysis = ModifierSynergies.analyzeDraftChoice(mapOf(phantomCloak.id to 1), backstep)
         assertTrue(dupAnalysis.conflicts.any { it.title == "Already Owned" })
+
+        // Early Ascension + multi-jump chain relic warns that crowning stops chains
+        val chainLightning = RogueModifierCatalog.getById("blade_chain_lightning")!!
+        val earlyAscension = RogueModifierCatalog.getById("roy_short_coronation")!!
+        val chainAnalysis = ModifierSynergies.analyzeDraftChoice(mapOf(chainLightning.id to 1), earlyAscension)
+        assertTrue(chainAnalysis.conflicts.any { it.title == "Ends Multi-Jump Chains Earlier" })
+    }
+
+    @Test
+    fun modifierClashFixes_pierceShatterMartyrLevyFrontRowAndIntervalsWorkTogether() {
+        // 1. Pierce + Shatter Blast now BOTH trigger instead of skipping Shatter Blast
+        val pierceShatter = AggregatedModifiers(pierceShield = true, emberOnShieldBreak = true)
+        val psOut = CheckersEngine.applyMove(
+            listOf(
+                CheckerPiece(id = 1, row = 4, col = 3, owner = Player.RED),
+                CheckerPiece(id = 2, row = 3, col = 4, owner = Player.DARK, shieldCharges = 2),
+                CheckerPiece(id = 3, row = 2, col = 3, owner = Player.DARK),
+            ),
+            CheckerMove(1, 4, 3, 2, 5, 3, 4, 2),
+            mods = pierceShatter,
+        )
+        assertTrue("Pierced shielded target should be slain", psOut.board.none { it.id == 2 })
+        assertTrue("Shatter Blast should also fire on pierced ward", psOut.board.none { it.id == 3 })
+
+        // 2. Martyr's Banner triggers when a RED attacker dies to enemy Thorn Mail
+        val martyrMods = AggregatedModifiers(martyrExplode = true)
+        val mOut = CheckersEngine.applyMove(
+            listOf(
+                CheckerPiece(id = 1, row = 4, col = 3, owner = Player.RED, shieldCharges = 0),
+                CheckerPiece(id = 2, row = 3, col = 4, owner = Player.DARK, hasThornMail = true),
+                CheckerPiece(id = 3, row = 2, col = 4, owner = Player.DARK),
+            ),
+            CheckerMove(1, 4, 3, 2, 5, 3, 4, 2),
+            mods = martyrMods,
+        )
+        assertTrue("RED attacker should die to thorns", mOut.board.none { it.id == 1 })
+        assertTrue("Martyr blast should slay adjacent foe on thorn death", mOut.board.none { it.id == 3 })
+
+        // 3. Royal Levy triggers crown buffs (shieldOnCrown, thornOnCrown, burnEnemyOnCrown)
+        val levyMods = AggregatedModifiers(
+            crownOnKingSlay = true,
+            shieldOnCrown = 2,
+            thornOnCrown = true,
+            burnEnemyOnCrown = 1,
+        )
+        val lOut = CheckersEngine.applyMove(
+            listOf(
+                CheckerPiece(id = 1, row = 4, col = 3, owner = Player.RED, isKing = true),
+                CheckerPiece(id = 2, row = 3, col = 4, owner = Player.DARK, isKing = true),
+                CheckerPiece(id = 3, row = 2, col = 1, owner = Player.RED),
+                CheckerPiece(id = 4, row = 1, col = 2, owner = Player.DARK),
+            ),
+            CheckerMove(1, 4, 3, 2, 5, 3, 4, 2),
+            mods = levyMods,
+        )
+        val promoted = lOut.board.first { it.id == 3 }
+        assertTrue("Royal Levy should crown pawn", promoted.isKing)
+        assertEquals(2, promoted.shieldCharges)
+        assertTrue(promoted.hasThornMail)
+        assertTrue("Royal Levy should trigger burnEnemyOnCrown smite", lOut.crownSmiteCount >= 1)
+
+        // 4. Sanctified Plate (shieldFrontRow) also shields extraPawns on row size - 4
+        val frontMods = AggregatedModifiers(shieldFrontRow = true, extraPawns = 2)
+        val frontBoard = CheckersEngine.createInitialBoard(GameMode.ROGUELIKE, floor = 2, mods = frontMods)
+        val bonusFront = frontBoard.filter { it.owner == Player.RED && it.row == CheckersEngine.BOARD_SIZE - 4 }
+        assertEquals(2, bonusFront.size)
+        assertTrue("Extra forward pawns should also receive Sanctified Plate", bonusFront.all { it.shieldCharges >= 1 })
+
+        // 5. Stacking capture-interval modifiers grants bonus ward / bonus summoned pawn instead of wasting the pick
+        val intervalMods = AggregatedModifiers.from(
+            mapOf("aegis_blood_sip" to 1, "aegis_stoneform" to 1, "arc_necromancy" to 1, "arc_dark_legion" to 1),
+        )
+        assertEquals(2, intervalMods.shieldOnCaptureEvery)
+        assertEquals(1, intervalMods.extraShieldIntervalStacks)
+        assertEquals(2, intervalMods.spawnPawnOnCaptureEvery)
+        assertEquals(1, intervalMods.extraSummonIntervalStacks)
+    }
+
+    @Test
+    fun backlineAssassin_spawnsInEnemyBacklineCapturesAcrossColorsAndAwakensNightblade() {
+        val active = mapOf(
+            "shdw_backline_assassin" to 1,
+            "roy_chess_knight" to 1,
+            "blade_shadow_gambit" to 1,
+        )
+        val mods = AggregatedModifiers.from(active)
+        val synergies = ModifierSynergies.activeResonances(active, mods)
+        assertTrue(SynergyResonance.NIGHTBLADE_VANGUARD in synergies)
+
+        val board = CheckersEngine.createInitialBoard(GameMode.ROGUELIKE, floor = 10, mods = mods)
+        val assassins = board.filter { it.owner == Player.RED && it.chessType == ChessPieceType.ASSASSIN }
+        assertEquals(2, assassins.size)
+        assertTrue("Assassins must spawn in enemy backline rows 0..1 on light squares", assassins.all { it.row in 0..1 && !CheckersEngine.isDarkSquare(it.row, it.col) })
+        assertTrue("Nightblade Assassins must start shielded, thorned, and unfrozen", assassins.all { it.shieldCharges >= 2 && it.hasThornMail && it.frozenTurns == 0 })
+
+        // Verify no square overlap
+        val coords = board.map { it.row to it.col }
+        assertEquals(coords.size, coords.toSet().size)
+
+        // Verify AI safely handles Assassins on board
+        val aiMove = CheckersAi.chooseMove(board, Player.DARK, GameMode.ROGUELIKE, floor = 10, mods = mods)
+        assertNotNull("AI should produce a legal move with Assassins present", aiMove)
+
+        // Verify Assassin can ambush-jump an adjacent dark-square enemy across colors & trigger Nightblade Vanguard blast
+        val assassin = CheckerPiece(id = 1, row = 0, col = 2, owner = Player.RED, chessType = ChessPieceType.ASSASSIN, shieldCharges = 2)
+        val darkVictim = CheckerPiece(id = 2, row = 1, col = 2, owner = Player.DARK)
+        val darkAdj = CheckerPiece(id = 3, row = 2, col = 3, owner = Player.DARK)
+        val legal = CheckersEngine.getLegalMoves(listOf(assassin, darkVictim, darkAdj), Player.RED)
+        val jump = legal.firstOrNull { it.capturedPieceId == 2 }
+        assertNotNull("Assassin should jump orthogonal dark-square enemy", jump)
+
+        val out = CheckersEngine.applyMove(listOf(assassin, darkVictim, darkAdj), jump!!, mods = mods)
+        assertTrue(out.board.none { it.id == 2 })
+        assertTrue("Nightblade Vanguard should blast adjacent foe", out.board.none { it.id == 3 })
+        assertTrue("Crimson Ambush eliteCaptureSmite should trigger", out.crownSmiteCount >= 1)
     }
 }

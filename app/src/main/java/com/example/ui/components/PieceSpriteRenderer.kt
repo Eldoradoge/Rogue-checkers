@@ -535,6 +535,7 @@ fun DrawScope.drawStyledCheckerPiece(
         when (piece.chessType) {
             ChessPieceType.KNIGHT -> drawKnightEmblem(center, radius, pieceSkin.crownColor, isLow = true, isUltra = false)
             ChessPieceType.ROOK -> drawRookEmblem(center, radius, pieceSkin.crownColor, isLow = true, isUltra = false)
+            ChessPieceType.ASSASSIN -> drawAssassinEmblem(center, radius, pieceSkin.crownColor, isLow = true, isUltra = false)
             ChessPieceType.NONE -> if (piece.isKing) {
                 val w = radius * 0.50f
                 val h = radius * 0.38f
@@ -1448,6 +1449,8 @@ fun DrawScope.drawStyledCheckerPiece(
         drawKnightEmblem(center, radius, pieceSkin.crownColor, isLow = false, isUltra = isUltra, owner = piece.owner)
     } else if (piece.chessType == ChessPieceType.ROOK) {
         drawRookEmblem(center, radius, pieceSkin.crownColor, isLow = false, isUltra = isUltra, owner = piece.owner)
+    } else if (piece.chessType == ChessPieceType.ASSASSIN) {
+        drawAssassinEmblem(center, radius, pieceSkin.crownColor, isLow = false, isUltra = isUltra, owner = piece.owner)
     } else if (piece.isKing) {
         val w = radius * 0.58f
         val h = radius * 0.44f
@@ -1834,6 +1837,95 @@ private fun DrawScope.drawRookEmblem(
             style = Stroke(width = radius * 0.032f),
         )
     }
+}
+
+private fun DrawScope.drawAssassinEmblem(
+    center: Offset,
+    radius: Float,
+    accentColor: Color,
+    isLow: Boolean,
+    isUltra: Boolean,
+    owner: Player = Player.RED,
+) {
+    val s = radius * 0.56f
+    val bladeColor = if (owner == Player.RED) liftColor(accentColor, 0.25f) else Color(0xFFD8D0F5)
+    val shadowColor = Color.Black.copy(alpha = 0.55f)
+    val leftBlade = Path().apply {
+        moveTo(center.x - s * 0.78f, center.y - s * 0.80f)
+        lineTo(center.x + s * 0.22f, center.y - s * 0.05f)
+        lineTo(center.x + s * 0.34f, center.y + s * 0.34f)
+        lineTo(center.x - s * 0.05f, center.y + s * 0.22f)
+        close()
+    }
+    val rightBlade = Path().apply {
+        moveTo(center.x + s * 0.78f, center.y - s * 0.80f)
+        lineTo(center.x + s * 0.05f, center.y + s * 0.22f)
+        lineTo(center.x - s * 0.34f, center.y + s * 0.34f)
+        lineTo(center.x - s * 0.22f, center.y - s * 0.05f)
+        close()
+    }
+    if (isLow) {
+        drawPath(leftBlade, color = accentColor)
+        drawPath(rightBlade, color = accentColor)
+        return
+    }
+    if (isUltra) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFA855F7).copy(alpha = 0.38f), Color.Transparent),
+                center = center,
+                radius = radius * 0.88f,
+            ),
+            radius = radius * 0.88f,
+            center = center,
+        )
+    }
+    // Crossed shadow silhouette
+    drawPath(leftBlade, color = shadowColor, style = Stroke(width = radius * 0.14f, join = StrokeJoin.Round))
+    drawPath(rightBlade, color = shadowColor, style = Stroke(width = radius * 0.14f, join = StrokeJoin.Round))
+    // Steel dagger blades
+    drawPath(leftBlade, color = bladeColor)
+    drawPath(rightBlade, color = bladeColor)
+    // Hilts & crossguards
+    drawLine(
+        color = accentColor,
+        start = Offset(center.x - s * 0.42f, center.y + s * 0.28f),
+        end = Offset(center.x - s * 0.04f, center.y + s * 0.66f),
+        strokeWidth = radius * 0.11f,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = accentColor,
+        start = Offset(center.x + s * 0.42f, center.y + s * 0.28f),
+        end = Offset(center.x + s * 0.04f, center.y + s * 0.66f),
+        strokeWidth = radius * 0.11f,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = Color(0xFF2B1B3D),
+        start = Offset(center.x + s * 0.20f, center.y + s * 0.20f),
+        end = Offset(center.x + s * 0.56f, center.y + s * 0.64f),
+        strokeWidth = radius * 0.11f,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = Color(0xFF2B1B3D),
+        start = Offset(center.x - s * 0.20f, center.y + s * 0.20f),
+        end = Offset(center.x - s * 0.56f, center.y + s * 0.64f),
+        strokeWidth = radius * 0.11f,
+        cap = StrokeCap.Round,
+    )
+    // Glowing diamond shadow gem at blade crossing
+    drawCircle(
+        color = Color(0xFFD946EF),
+        radius = radius * 0.11f,
+        center = Offset(center.x, center.y + s * 0.06f),
+    )
+    drawCircle(
+        color = Color.White,
+        radius = radius * 0.045f,
+        center = Offset(center.x, center.y + s * 0.06f),
+    )
 }
 
 fun DrawScope.drawSparkleStar(center: Offset, size: Float, color: Color) {

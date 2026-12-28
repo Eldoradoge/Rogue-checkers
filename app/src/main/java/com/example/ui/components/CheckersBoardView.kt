@@ -633,6 +633,7 @@ fun CheckersBoardView(
                     val pieceDesc = when (pieceHere?.chessType) {
                         com.example.game.ChessPieceType.KNIGHT -> ", ${pieceHere.owner.name.lowercase()} knight"
                         com.example.game.ChessPieceType.ROOK -> ", ${pieceHere.owner.name.lowercase()} rook"
+                        com.example.game.ChessPieceType.ASSASSIN -> ", ${pieceHere.owner.name.lowercase()} assassin"
                         else -> ""
                     }
                     Box(

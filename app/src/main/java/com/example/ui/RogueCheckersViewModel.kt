@@ -30,6 +30,8 @@ import com.example.data.RogueCheckersRepository
 import com.example.data.SavedGameSnapshot
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
+import com.example.data.WaifuGachaState
+import com.example.data.WaifuGachaStore
 import com.example.game.AccountFrame
 import com.example.game.AccountFrameCatalog
 import com.example.game.AggregatedModifiers
@@ -41,6 +43,7 @@ import com.example.game.CheckerMove
 import com.example.game.CheckerPiece
 import com.example.game.CheckersAi
 import com.example.game.CheckersEngine
+import com.example.game.ChessPieceType
 import com.example.game.ComboSkin
 import com.example.game.ComboSkinCatalog
 import com.example.game.CutInDisplayMode
@@ -61,6 +64,10 @@ import com.example.game.SkinCatalog
 import com.example.game.SquarePos
 import com.example.game.SynergyResonance
 import com.example.game.TowerClimbEvent
+import com.example.game.UpgradeRarity
+import com.example.game.WaifuCard
+import com.example.game.WaifuCardCatalog
+import com.example.game.WaifuPullResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,6 +93,7 @@ enum class AppScreen {
     LEADERBOARD,
     ACHIEVEMENTS,
     GRIMOIRE,
+    GACHA_BINDER,
     EULA,
     GAME,
     UPGRADE_DRAFT,
@@ -166,6 +174,10 @@ data class GameUiState(
     val turnJumpCount: Int = 0,
     val kingsCapturedThisMatch: Int = 0,
     val darkCapturesThisMatch: Int = 0,
+    val revivedThisMatch: Boolean = false,
+    val crownsThisMatch: Int = 0,
+    val waifuLootBonusPct: Int = 0,
+    val waifuAltarExtraChoices: Int = 0,
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -175,7 +187,7 @@ data class GameUiState(
 
     fun draftChoiceCount(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
-        return (3 + mods.altarExtraChoices).coerceIn(3, 5)
+        return (3 + mods.altarExtraChoices + waifuAltarExtraChoices).coerceIn(3, 5)
     }
 
     fun activeCurseStacks(): Int = RogueModifierCatalog.countCurseStacks(activeModifiers)
@@ -184,13 +196,15 @@ data class GameUiState(
 
     fun activeBoardBonusStacks(): Int = AggregatedModifiers.from(activeModifiers).extraBoardColumns
 
-    fun activeBoardBonusPct(): Int = AggregatedModifiers.from(activeModifiers).rewardBonusPct
+    fun activeBoardBonusPct(): Int = AggregatedModifiers.from(activeModifiers).rewardBonusPct + waifuLootBonusPct
 
     fun activeAscensionBonusPct(): Int = RoguelikeScaling.ascensionRewardBonusPct(floor)
 
     fun activeAscensionLabel(): String = RoguelikeScaling.forFloor(floor).shortBadge
 
-    fun activeRewardMultiplier(): Double = RogueModifierCatalog.totalRewardMultiplier(activeModifiers, floor)
+    fun activeRewardMultiplier(): Double =
+        RogueModifierCatalog.totalRewardMultiplier(activeModifiers, floor) *
+            (1.0 + waifuLootBonusPct / 100.0)
 
     fun activeSynergies(): Set<SynergyResonance> = ModifierSynergies.activeResonances(activeModifiers)
 
@@ -213,6 +227,7 @@ class RogueCheckersViewModel(
     private val rivalSkinStore: RivalSkinStore? = null,
     private val appContext: android.content.Context? = null,
     private val accountFrameStore: AccountFrameStore? = null,
+    private val waifuGachaStore: WaifuGachaStore? = null,
 ) : ViewModel() {
 
     private val _currentScreen = MutableStateFlow(AppScreen.HOME)
@@ -271,6 +286,12 @@ class RogueCheckersViewModel(
         if (rivalSkinStore != null && appContext != null) rivalSkinStore.load(appContext) else RivalSkinState(),
     )
     val rivalSkinState: StateFlow<RivalSkinState> = _rivalSkinState.asStateFlow()
+
+    private val _waifuGachaState = MutableStateFlow(waifuGachaStore?.load() ?: WaifuGachaState())
+    val waifuGachaState: StateFlow<WaifuGachaState> = _waifuGachaState.asStateFlow()
+
+    private val _lastPullResults = MutableStateFlow<List<WaifuPullResult>>(emptyList())
+    val lastPullResults: StateFlow<List<WaifuPullResult>> = _lastPullResults.asStateFlow()
 
     private val _activeCutIn = MutableStateFlow<RivalCutInEvent?>(null)
     val activeCutIn: StateFlow<RivalCutInEvent?> = _activeCutIn.asStateFlow()
@@ -378,7 +399,7 @@ class RogueCheckersViewModel(
             when (screen) {
                 AppScreen.HOME -> emitUiReaction(RivalUiTrigger.HOME_GREET)
                 AppScreen.SKINS -> emitUiReaction(RivalUiTrigger.SKINS_BROWSE)
-                AppScreen.ACHIEVEMENTS, AppScreen.GRIMOIRE, AppScreen.LEADERBOARD, AppScreen.EULA ->
+                AppScreen.ACHIEVEMENTS, AppScreen.GRIMOIRE, AppScreen.GACHA_BINDER, AppScreen.LEADERBOARD, AppScreen.EULA ->
                     emitUiReaction(RivalUiTrigger.MENU_PEEK)
                 AppScreen.GAME -> emitUiReaction(RivalUiTrigger.PLAY_MODE_PICK, force = true)
                 else -> Unit
@@ -394,8 +415,123 @@ class RogueCheckersViewModel(
                 _activeTowerClimb.value = null
                 _currentScreen.value = AppScreen.HOME
             }
-            AppScreen.SKINS, AppScreen.LEADERBOARD, AppScreen.ACHIEVEMENTS, AppScreen.GRIMOIRE, AppScreen.EULA -> _currentScreen.value = AppScreen.HOME
+            AppScreen.SKINS, AppScreen.LEADERBOARD, AppScreen.ACHIEVEMENTS, AppScreen.GRIMOIRE, AppScreen.GACHA_BINDER, AppScreen.EULA -> _currentScreen.value = AppScreen.HOME
             AppScreen.HOME -> Unit
+        }
+    }
+
+    fun equippedWaifuCard(): WaifuCard? = _waifuGachaState.value.equippedCard
+
+    private fun effectiveRogueMods(activeModifiers: Map<String, Int>): AggregatedModifiers =
+        WaifuCardCatalog.applyBoost(AggregatedModifiers.from(activeModifiers), equippedWaifuCard())
+
+    fun clearLastPullResults() {
+        _lastPullResults.value = emptyList()
+    }
+
+    fun equipWaifuCard(cardId: String?) {
+        val current = _waifuGachaState.value
+        val nextId = cardId?.takeIf { it in current.ownedIds }
+        val updated = current.copy(equippedCardId = nextId)
+        _waifuGachaState.value = updated
+        waifuGachaStore?.save(updated)
+        val equipped = WaifuCardCatalog.getById(nextId)
+        if (equipped != null) {
+            _toastMessage.tryEmit("Equipped ${equipped.name} (${equipped.boost.summary})")
+            _hapticCue.tryEmit(HapticCue.CROWN)
+        } else {
+            _toastMessage.tryEmit("Card unequipped")
+            _hapticCue.tryEmit(HapticCue.SELECT)
+        }
+        evaluateGachaAchievements(updated)
+        // Keep active game's loot/altar preview fields synced if currently on a Roguelike run
+        val waifu = equipped?.boost
+        _game.update { state ->
+            if (state.mode == GameMode.ROGUELIKE) {
+                state.copy(
+                    waifuLootBonusPct = waifu?.bonusRewardPct ?: 0,
+                    waifuAltarExtraChoices = waifu?.bonusAltarChoices ?: 0,
+                )
+            } else state
+        }
+    }
+
+    private fun evaluateGachaAchievements(state: WaifuGachaState, wasTenPull: Boolean = false) {
+        val ownedCards = state.ownedIds.mapNotNull(WaifuCardCatalog::getById)
+        val listedCount = state.uniqueOwnedCount
+        val secretCount = state.secretRelicsOwnedCount
+        val toUnlock = buildList {
+            if (state.totalPulls >= 1) add("gacha_first_summon")
+            if (wasTenPull) add("gacha_ten_pull")
+            if (state.equippedCardId != null) add("gacha_equip_card")
+            if (ownedCards.any { it.rarity == com.example.game.WaifuRarity.RARE }) add("gacha_first_rare")
+            if (ownedCards.any { it.rarity == com.example.game.WaifuRarity.EPIC }) add("gacha_first_epic")
+            if (ownedCards.any { it.rarity == com.example.game.WaifuRarity.LEGENDARY }) add("gacha_first_legendary")
+            if (ownedCards.any { it.rarity == com.example.game.WaifuRarity.MYTHIC }) add("gacha_first_mythic")
+            if (ownedCards.any { it.isChase && !it.isSecret }) add("gacha_first_chase")
+            if (listedCount >= 25) add("gacha_binder_25")
+            if (listedCount >= 50) add("gacha_binder_50")
+            if (listedCount >= 75) add("gacha_binder_75")
+            if (listedCount >= WaifuCardCatalog.season1Cards.size) add("gacha_season_1_complete")
+            if (state.totalPulls >= 50) add("gacha_fifty_pulls")
+            if (state.duplicateCoinsConverted >= 100_000L) add("gacha_dup_coins_100k")
+            if (secretCount >= 1) add("gacha_secret_relic_first")
+            if (secretCount >= WaifuCardCatalog.secretRelicCards.size) add("gacha_secret_relic_all")
+        }
+        if (toUnlock.isNotEmpty()) unlockInstantFeats(toUnlock)
+    }
+
+    fun pullWaifuCards(count: Int) {
+        val normalizedCount = if (count == 10) 10 else 1
+        val cost = WaifuCardCatalog.costForPullCount(normalizedCount)
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        if (profile.coins < cost) {
+            val missing = cost - profile.coins
+            _toastMessage.tryEmit("Need $missing more Sovereigns for a ${if (normalizedCount == 10) "10×" else "1×"} summon.")
+            return
+        }
+        viewModelScope.launch {
+            repository.spendCoins(cost, profile)
+                .onSuccess {
+                    val prev = _waifuGachaState.value
+                    val roll = WaifuCardCatalog.rollPulls(
+                        count = normalizedCount,
+                        alreadyOwnedIds = prev.ownedIds,
+                        currentPity = prev.pityCounter,
+                    )
+                    val newOwned = prev.ownedIds + roll.results.map { it.card.id }
+                    val autoEquipId = prev.equippedCardId ?: roll.results.maxByOrNull { it.card.rarity.sortOrder }?.card?.id
+                    val updated = prev.copy(
+                        ownedIds = newOwned,
+                        equippedCardId = autoEquipId,
+                        totalPulls = prev.totalPulls + normalizedCount,
+                        pityCounter = roll.updatedPityCounter,
+                        duplicateCoinsConverted = prev.duplicateCoinsConverted + roll.totalRefundCoins,
+                    )
+                    _waifuGachaState.value = updated
+                    waifuGachaStore?.save(updated)
+                    if (roll.totalRefundCoins > 0L) {
+                        repository.grantCoins(roll.totalRefundCoins)
+                    }
+                    _lastPullResults.value = roll.results
+                    evaluateGachaAchievements(updated, wasTenPull = normalizedCount == 10)
+                    val newCount = roll.results.count { it.isNew }
+                    val bestRarity = roll.results.maxByOrNull { it.card.rarity.sortOrder }?.card?.rarity
+                    _hapticCue.tryEmit(
+                        if (bestRarity == com.example.game.WaifuRarity.MYTHIC || bestRarity == com.example.game.WaifuRarity.LEGENDARY) {
+                            HapticCue.WIN
+                        } else {
+                            HapticCue.CROWN
+                        },
+                    )
+                    val dupNote = if (roll.totalRefundCoins > 0L) {
+                        " • +${roll.totalRefundCoins}¢ from dupes"
+                    } else ""
+                    _toastMessage.tryEmit("Summoned $normalizedCount card${if (normalizedCount > 1) "s" else ""}: $newCount new!$dupNote")
+                }
+                .onFailure {
+                    _toastMessage.tryEmit(it.message ?: "Could not complete summon.")
+                }
         }
     }
 
@@ -682,6 +818,7 @@ class RogueCheckersViewModel(
         _musicTrackState.value = musicTrackStore?.load() ?: MusicTrackState()
         _accountFrameState.value = accountFrameStore?.load() ?: AccountFrameState()
         _rivalSkinState.value = if (rivalSkinStore != null && appContext != null) rivalSkinStore.load(appContext) else RivalSkinState()
+        _waifuGachaState.value = waifuGachaStore?.load() ?: WaifuGachaState()
         hasReconciledProfileAchievements = false
     }
 
@@ -705,6 +842,7 @@ class RogueCheckersViewModel(
                     comboSkinStore.clear()
                     musicTrackStore?.clear()
                     accountFrameStore?.clear()
+                    waifuGachaStore?.clear()
                     appContext?.let { rivalSkinStore?.reset(it) }
                     _savedGames.value = emptyMap()
                     _achievementProgress.value = AchievementProgress()
@@ -712,6 +850,8 @@ class RogueCheckersViewModel(
                     _musicTrackState.value = MusicTrackState()
                     _accountFrameState.value = AccountFrameState()
                     _rivalSkinState.value = RivalSkinState()
+                    _waifuGachaState.value = WaifuGachaState()
+                    _lastPullResults.value = emptyList()
                     hasReconciledProfileAchievements = false
                     _isDeletingAccount.value = false
                     onDeleted()
@@ -1003,10 +1143,12 @@ class RogueCheckersViewModel(
         } else {
             _selectedAiDifficulty.value
         }
+        val waifu = if (mode == GameMode.ROGUELIKE) equippedWaifuCard() else null
+        val startMods = if (mode == GameMode.ROGUELIKE) effectiveRogueMods(emptyMap()) else AggregatedModifiers()
         val board = CheckersEngine.createInitialBoard(
             mode = mode,
             floor = 1,
-            mods = AggregatedModifiers(),
+            mods = startMods,
             boardSize = CheckersEngine.BOARD_SIZE,
         )
         positionVisitCounts[CheckersAi.positionSignature(board, Player.RED)] = 1
@@ -1017,11 +1159,16 @@ class RogueCheckersViewModel(
             turn = Player.RED,
             legalMoves = legal,
             floor = if (mode == GameMode.ROGUELIKE) 1 else 0,
+            revivesRemaining = startMods.reviveCount,
+            draftRerollsRemaining = (1 + startMods.draftRerolls).coerceAtLeast(1),
             statusBanner = if (mode == GameMode.ROGUELIKE) {
-                "Floor 1 • ${CheckersEngine.getFloorTitle(1)} (${aiDifficultyShortLabel(resolvedDifficulty)})"
+                val cardTag = waifu?.let { " • ${it.name}" } ?: ""
+                "Floor 1 • ${CheckersEngine.getFloorTitle(1)} (${aiDifficultyShortLabel(resolvedDifficulty)})$cardTag"
             } else null,
             boardSize = CheckersEngine.BOARD_SIZE,
             aiDifficulty = resolvedDifficulty,
+            waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
+            waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
         )
         _currentScreen.value = AppScreen.GAME
     }
@@ -1044,7 +1191,8 @@ class RogueCheckersViewModel(
         }
 
         if (snap.isUpgradeDraft && mode == GameMode.ROGUELIKE) {
-            val choiceCount = (3 + AggregatedModifiers.from(snap.activeModifiers).altarExtraChoices).coerceIn(3, 5)
+            val waifu = equippedWaifuCard()
+            val choiceCount = (3 + effectiveRogueMods(snap.activeModifiers).altarExtraChoices).coerceIn(3, 5)
             val restoredDraft = snap.upgradeDraftOptionIds
                 .mapNotNull(RogueModifierCatalog::getById)
                 .ifEmpty {
@@ -1076,6 +1224,8 @@ class RogueCheckersViewModel(
                 undoAvailable = false,
                 boardSize = restoredBoardSize,
                 aiDifficulty = snap.aiDifficulty,
+                waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
+                waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
             )
             _currentScreen.value = AppScreen.UPGRADE_DRAFT
             return
@@ -1126,6 +1276,8 @@ class RogueCheckersViewModel(
             darkBestCaptureCombo = snap.darkBestCaptureCombo,
             activeComboOwner = snap.activeComboOwner,
             aiDifficulty = snap.aiDifficulty,
+            waifuLootBonusPct = if (snap.mode == GameMode.ROGUELIKE) equippedWaifuCard()?.boost?.bonusRewardPct ?: 0 else 0,
+            waifuAltarExtraChoices = if (snap.mode == GameMode.ROGUELIKE) equippedWaifuCard()?.boost?.bonusAltarChoices ?: 0 else 0,
         )
         _currentScreen.value = AppScreen.GAME
 
@@ -1150,7 +1302,7 @@ class RogueCheckersViewModel(
 
     fun proceedToUpgradeDraft() {
         val current = _game.value
-        val mods = AggregatedModifiers.from(current.activeModifiers)
+        val mods = effectiveRogueMods(current.activeModifiers)
         val draft = current.upgradeDraftOptions.ifEmpty {
             RogueModifierCatalog.draftChoices(
                 activeModifiers = current.activeModifiers,
@@ -1235,7 +1387,8 @@ class RogueCheckersViewModel(
         val updatedMods = current.activeModifiers.toMutableMap().apply {
             put(modifier.id, ((get(modifier.id) ?: 0) + 1).coerceAtMost(modifier.maxStacks))
         }
-        val aggregated = AggregatedModifiers.from(updatedMods)
+        val waifu = equippedWaifuCard()
+        val aggregated = effectiveRogueMods(updatedMods)
         val nextFloor = current.floor + 1
         val nextBoardSize = RogueModifierCatalog.boardSizeFor(updatedMods)
         val nextDiff = RoguelikeScaling.forFloor(nextFloor)
@@ -1248,6 +1401,13 @@ class RogueCheckersViewModel(
         val nextSynergies = ModifierSynergies.activeResonances(updatedMods, aggregated)
         val newlyUnlockedSynergies = (nextSynergies - prevSynergies).toList()
         val bonusRevive = if (SynergyResonance.CURSED_ASCENDANCY in nextSynergies) 1 else 0
+        val instantModFeats = buildList {
+            if (modifier.rarity == UpgradeRarity.RELIC) add("relic_mod_${modifier.id}")
+            nextSynergies.forEach { add("synergy_${it.id}") }
+        }
+        if (instantModFeats.isNotEmpty()) {
+            unlockInstantFeats(instantModFeats)
+        }
         val synergyToast = if (newlyUnlockedSynergies.isNotEmpty()) {
             " • SYNERGY AWAKENED: ${newlyUnlockedSynergies.joinToString(", ") { it.title }}!"
         } else ""
@@ -1306,6 +1466,8 @@ class RogueCheckersViewModel(
             bossModifiers = nextBossModifiers,
             enemyCapturesForRegen = 0,
             aiDifficulty = current.aiDifficulty,
+            waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
+            waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
         )
         _activeTowerClimb.value = TowerClimbEvent(
             id = System.nanoTime(),
@@ -1316,6 +1478,8 @@ class RogueCheckersViewModel(
             ascensionLabel = nextDiff.shortBadge,
             synergyUnlocked = newlyUnlockedSynergies.firstOrNull()?.title,
             difficultyLabel = aiDifficultyShortLabel(current.aiDifficulty),
+            decadeTier = nextDiff.decadeTier,
+            decadeBonusPct = nextDiff.decadeBonusPct,
         )
         persistCurrentState(isUpgradeDraft = false)
         _currentScreen.value = AppScreen.GAME
@@ -1433,7 +1597,7 @@ class RogueCheckersViewModel(
         }
 
         val mods = if (current.mode == GameMode.ROGUELIKE) {
-            AggregatedModifiers.from(current.activeModifiers)
+            effectiveRogueMods(current.activeModifiers)
         } else {
             AggregatedModifiers()
         }
@@ -1832,6 +1996,8 @@ class RogueCheckersViewModel(
         } else {
             current.turnJumpCount
         }
+        val nextRevivedThisMatch = current.revivedThisMatch || outcome.revivedCount > 0 || outcome.kingCaptureReviveTriggered
+        val nextCrownsThisMatch = current.crownsThisMatch + if (current.turn == Player.RED && outcome.crowned) 1 else 0
 
         _game.update {
             it.copy(
@@ -1869,12 +2035,29 @@ class RogueCheckersViewModel(
                 turnJumpCount = nextTurnJumpCount,
                 kingsCapturedThisMatch = nextKingsCaptured,
                 darkCapturesThisMatch = nextDarkCaptures,
+                revivedThisMatch = nextRevivedThisMatch,
+                crownsThisMatch = nextCrownsThisMatch,
             )
         }
 
+        val crossModeFeats = mutableListOf<String>()
+        if (current.turn == Player.RED) {
+            if (nextTurnJumpCount >= 4) crossModeFeats += "play_quad_jump_turn"
+            if (nextCrownsThisMatch >= 3) crossModeFeats += "play_triple_crown_match"
+        }
+        if (current.turn == Player.DARK &&
+            outcome.thornTriggered &&
+            defenderPiece?.hasThornMail == true &&
+            attackerPiece != null &&
+            outcome.board.none { it.id == attackerPiece.id }
+        ) {
+            crossModeFeats += "play_thorn_kill_king"
+        }
         if (current.mode == GameMode.ROGUELIKE && current.turn == Player.RED) {
-            val featIds = mutableListOf<String>()
-            if (nextTurnJumpCount >= 3) featIds += "feat_triple_jump_turn"
+            if (nextTurnJumpCount >= 3) crossModeFeats += "feat_triple_jump_turn"
+            if (current.boardSize >= 10 && attackerPiece?.isKing == true && mods.grantFlyingKing && nextTurnJumpCount >= 3) {
+                crossModeFeats += "play_flying_king_triple"
+            }
             if (
                 defenderPiece != null &&
                 defenderPiece.isKing &&
@@ -1883,14 +2066,30 @@ class RogueCheckersViewModel(
                 outcome.wasCapture &&
                 !outcome.shieldBlocked
             ) {
-                featIds += "feat_pierce_shielded_king"
+                crossModeFeats += "feat_pierce_shielded_king"
             }
-            if ((outcome.enemyCapturedCount + outcome.emberKills + outcome.crownSmiteCount) >= 3) {
-                featIds += "feat_triple_elim_move"
+            val totalElims = outcome.enemyCapturedCount + outcome.emberKills + outcome.crownSmiteCount
+            if (totalElims >= 3) crossModeFeats += "feat_triple_elim_move"
+            if (totalElims >= 5) crossModeFeats += "play_penta_elim_move"
+            if (defenderPiece != null && defenderPiece.frozenTurns > 0 && outcome.wasCapture) {
+                crossModeFeats += "play_frost_shatter_combo"
             }
-            if (nextKingsCaptured >= 3) featIds += "feat_king_hunter_3"
-            if (featIds.isNotEmpty()) unlockInstantFeats(featIds)
+            if (outcome.crowned && outcome.crownSmiteCount > 0) {
+                crossModeFeats += "play_coronation_smite"
+            }
+            if (
+                attackerPiece != null &&
+                attackerPiece.chessType != ChessPieceType.NONE &&
+                defenderPiece != null &&
+                (defenderPiece.isKing || defenderPiece.chessType != ChessPieceType.NONE) &&
+                outcome.wasCapture &&
+                !outcome.shieldBlocked
+            ) {
+                crossModeFeats += "play_chess_assassin"
+            }
+            if (nextKingsCaptured >= 3) crossModeFeats += "feat_king_hunter_3"
         }
+        if (crossModeFeats.isNotEmpty()) unlockInstantFeats(crossModeFeats)
 
         val activeComboAfterMove = if (isLocalPvp && current.turn == Player.DARK) nextDarkCombo else nextCombo
         if (activeComboAfterMove >= 3) {
@@ -1937,7 +2136,7 @@ class RogueCheckersViewModel(
             val currentSig = CheckersAi.positionSignature(snapshot.board, Player.DARK)
             val repeats = positionVisitCounts[currentSig] ?: 1
             val simFloor = if (snapshot.mode == GameMode.ROGUELIKE) snapshot.floor else 1
-            val aiMods = if (snapshot.mode == GameMode.ROGUELIKE) AggregatedModifiers.from(snapshot.activeModifiers) else AggregatedModifiers()
+            val aiMods = if (snapshot.mode == GameMode.ROGUELIKE) effectiveRogueMods(snapshot.activeModifiers) else AggregatedModifiers()
             val aiBossMods = if (snapshot.mode == GameMode.ROGUELIKE) AggregatedModifiers.from(snapshot.bossModifiers) else AggregatedModifiers()
             val concessionReason = withContext(Dispatchers.Default) {
                 CheckersAi.evaluateCpuConcession(
@@ -1980,7 +2179,7 @@ class RogueCheckersViewModel(
     private fun handleGameOver(winner: Player?, aiConcededReason: String? = null) {
         val state = _game.value
         val mods = if (state.mode == GameMode.ROGUELIKE) {
-            AggregatedModifiers.from(state.activeModifiers)
+            effectiveRogueMods(state.activeModifiers)
         } else {
             AggregatedModifiers()
         }
@@ -2149,7 +2348,17 @@ class RogueCheckersViewModel(
             aiDifficulty = state.aiDifficulty,
             boardSize = state.boardSize,
             darkCapturesThisMatch = state.darkCapturesThisMatch,
+            revivedThisMatch = state.revivedThisMatch,
+            activeModifierIds = state.activeModifiers.keys,
+            activeSynergyIds = if (state.mode == GameMode.ROGUELIKE) state.activeSynergies().map { it.id }.toSet() else emptySet(),
         )
+        if (playerWon && state.mode == GameMode.ROGUELIKE && equippedWaifuCard() != null) {
+            val cardRunFeats = buildList {
+                add("gacha_rogue_win_with_card")
+                if (CheckersEngine.isBossFloor(state.floor)) add("gacha_rogue_boss_with_card")
+            }
+            unlockInstantFeats(cardRunFeats)
+        }
         val boardRewards = newlyUnlocked.mapNotNull { it.rewardBoardSkinId }
         val pieceRewards = newlyUnlocked.mapNotNull { it.rewardPieceSkinId }
         val comboRewards = newlyUnlocked.mapNotNull { it.rewardComboSkinId }
@@ -2210,6 +2419,9 @@ class RogueCheckersViewModel(
         aiDifficulty: GameMode = GameMode.AI_MEDIUM,
         boardSize: Int = CheckersEngine.BOARD_SIZE,
         darkCapturesThisMatch: Int = 0,
+        revivedThisMatch: Boolean = false,
+        activeModifierIds: Set<String> = emptySet(),
+        activeSynergyIds: Set<String> = emptySet(),
     ): List<AchievementDef> {
         val current = _achievementProgress.value
         val updatedAiModes = if (playerWon && mode in listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD)) {
@@ -2244,6 +2456,21 @@ class RogueCheckersViewModel(
             }
             if (remainingRedPieces == 1) candidates += "feat_one_piece_win"
             if (boardSize >= 12 && activeSynergyCount >= 4) candidates += "feat_grand_board_synergy"
+            if (revivedThisMatch) candidates += "play_revive_and_win"
+            activeModifierIds.forEach { id ->
+                if (RogueModifierCatalog.getById(id)?.rarity == UpgradeRarity.RELIC) {
+                    candidates += "relic_mod_$id"
+                }
+            }
+            activeSynergyIds.forEach { synId ->
+                candidates += "synergy_$synId"
+            }
+        }
+        if (playerWon && capturesThisMatch >= 6 && remainingRedPieces >= 8) {
+            candidates += "play_full_board_sweep"
+        }
+        if (playerWon && playerLossesThisMatch >= 8) {
+            candidates += "play_back_from_brink"
         }
         if (mode == GameMode.ROGUELIKE && runScore >= 5000) {
             candidates += "rogue_score_5000"
@@ -2332,6 +2559,18 @@ class RogueCheckersViewModel(
         _achievementProgress.value = updated
 
         val defs = newlyUnlockedIds.mapNotNull(AchievementCatalog::getById)
+        val boardRewards = defs.mapNotNull { it.rewardBoardSkinId }
+        val pieceRewards = defs.mapNotNull { it.rewardPieceSkinId }
+        if (boardRewards.isNotEmpty() || pieceRewards.isNotEmpty()) {
+            val profile = currentProfileOrDefault()
+            viewModelScope.launch {
+                repository.grantAchievementSkins(
+                    boardSkinIds = boardRewards,
+                    pieceSkinIds = pieceRewards,
+                    currentProfile = profile,
+                )
+            }
+        }
         val frameRewards = defs.mapNotNull { it.rewardFrameId }
         if (frameRewards.isNotEmpty()) {
             val nextFrames = _accountFrameState.value.copy(
@@ -2348,12 +2587,22 @@ class RogueCheckersViewModel(
             comboSkinStore.save(nextSkins)
             _comboSkinState.value = nextSkins
         }
+        val musicRewards = defs.mapNotNull { it.rewardMusicTrackId }
+        if (musicRewards.isNotEmpty()) {
+            val nextMusic = _musicTrackState.value.copy(
+                unlockedIds = _musicTrackState.value.unlockedIds + musicRewards,
+            )
+            musicTrackStore?.save(nextMusic)
+            _musicTrackState.value = nextMusic
+        }
         if (defs.size == 1) {
             val d = defs.first()
-            val rewardTag = if (d.rewardFrameId != null) " New Account Frame unlocked!" else ""
+            val rewardTag = if (d.isSecretReward) " New unlock awarded in Unlocks!" else ""
             _toastMessage.tryEmit("Feat: ${d.title}!$rewardTag")
         } else {
-            _toastMessage.tryEmit("Unlocked ${defs.size} feats & Account Frames!")
+            val hasReward = defs.any { it.isSecretReward }
+            val rewardTag = if (hasReward) " Check Unlocks for new rewards!" else ""
+            _toastMessage.tryEmit("Unlocked ${defs.size} achievements!$rewardTag")
         }
     }
 
@@ -2369,12 +2618,21 @@ class RogueCheckersViewModel(
             if (combo >= 5) candidates += "combo_5_chain"
             if (combo >= 8) candidates += "combo_8_chain"
             if (combo >= 10) candidates += "feat_combo_10_chain"
+            if (combo >= 12) candidates += "play_combo_12_chain"
+            if (combo >= 15) candidates += "play_combo_15_chain"
+            if (combo >= 20) candidates += "play_combo_20_chain"
         }
         if (mode in listOf(GameMode.AI_EASY, GameMode.AI_MEDIUM, GameMode.AI_HARD) && isPlayerTurn && combo >= 4) {
             candidates += "ai_combo_4_sp"
         }
+        if (mode in listOf(GameMode.AI_MEDIUM, GameMode.AI_HARD) && isPlayerTurn && combo >= 6) {
+            candidates += "play_sp_combo_6"
+        }
         if (mode == GameMode.LOCAL_PVP && combo >= 3) {
             candidates += "pvp_combo_3"
+        }
+        if (mode == GameMode.LOCAL_PVP && combo >= 5) {
+            candidates += "play_pvp_combo_5"
         }
         val newlyUnlockedIds = candidates.filterNot { it in current.unlockedIds }.distinct()
         if (newlyUnlockedIds.isEmpty()) return
@@ -2384,6 +2642,18 @@ class RogueCheckersViewModel(
         _achievementProgress.value = updated
 
         val defs = newlyUnlockedIds.mapNotNull(AchievementCatalog::getById)
+        val boardRewards = defs.mapNotNull { it.rewardBoardSkinId }
+        val pieceRewards = defs.mapNotNull { it.rewardPieceSkinId }
+        if (boardRewards.isNotEmpty() || pieceRewards.isNotEmpty()) {
+            val profile = currentProfileOrDefault()
+            viewModelScope.launch {
+                repository.grantAchievementSkins(
+                    boardSkinIds = boardRewards,
+                    pieceSkinIds = pieceRewards,
+                    currentProfile = profile,
+                )
+            }
+        }
         val comboRewards = defs.mapNotNull { it.rewardComboSkinId }
         if (comboRewards.isNotEmpty()) {
             val nextSkins = _comboSkinState.value.copy(
@@ -2400,16 +2670,29 @@ class RogueCheckersViewModel(
             accountFrameStore?.save(nextFrames)
             _accountFrameState.value = nextFrames
         }
+        val musicRewards = defs.mapNotNull { it.rewardMusicTrackId }
+        if (musicRewards.isNotEmpty()) {
+            val nextMusic = _musicTrackState.value.copy(
+                unlockedIds = _musicTrackState.value.unlockedIds + musicRewards,
+            )
+            musicTrackStore?.save(nextMusic)
+            _musicTrackState.value = nextMusic
+        }
         if (defs.size == 1) {
             val d = defs.first()
             val extra = when {
+                d.rewardBoardSkinId != null -> " Secret animated board unlocked!"
+                d.rewardPieceSkinId != null -> " Secret animated piece set unlocked!"
+                d.rewardMusicTrackId != null -> " Secret music disc unlocked!"
                 d.rewardFrameId != null -> " Account Frame unlocked!"
                 d.rewardComboSkinId != null -> " Secret animated combo meter unlocked!"
                 else -> ""
             }
             _toastMessage.tryEmit("Achievement: ${d.title}!$extra")
         } else {
-            _toastMessage.tryEmit("Unlocked ${defs.size} combo achievements!")
+            val hasSecret = defs.any { it.isSecretReward }
+            val extra = if (hasSecret) " Check Unlocks for new rewards!" else ""
+            _toastMessage.tryEmit("Unlocked ${defs.size} combo achievements!$extra")
         }
     }
 

@@ -224,6 +224,22 @@ class LocalGameRepository(
         }
     }
 
+    override suspend fun grantCoins(amountCoins: Long): Result<Unit> {
+        return runCatching {
+            require(amountCoins >= 0L) { "Invalid coin amount." }
+            if (amountCoins == 0L) return@runCatching
+            synchronized(lock) {
+                val latest = profileFlow.value
+                val updated = latest.copy(
+                    coins = (latest.coins + amountCoins).coerceAtMost(999_999_999L),
+                    updatedAt = System.currentTimeMillis(),
+                )
+                saveProfileLocked(updated)
+                profileFlow.value = updated
+            }
+        }
+    }
+
     override suspend fun recordMatchResult(
         mode: GameMode,
         won: Boolean,

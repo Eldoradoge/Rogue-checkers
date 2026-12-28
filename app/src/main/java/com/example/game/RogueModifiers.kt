@@ -36,6 +36,7 @@ object RogueModifierCatalog {
         RogueModifier("blade_shockwave_leap", "Shockwave Leap", "SHOCK", "Multi-jump continuations blast 1 adjacent enemy around your landing square.", ModifierCategory.BLADE, UpgradeRarity.RELIC, 1, ModifierEffect(emberOnMultiJump = true)),
         RogueModifier("blade_giant_slayer", "Giant Slayer", "SLAY", "Slaying an enemy King or Chess piece blasts 1 adjacent foe and grants +1 ward.", ModifierCategory.BLADE, UpgradeRarity.RARE, 2, ModifierEffect(slayEliteBlast = true)),
         RogueModifier("blade_siege_breaker", "Siege Breaker", "SIEGE", "Strip 2 enemy starting shields and 1 enemy Thorn Mail before Turn 1.", ModifierCategory.BLADE, UpgradeRarity.EPIC, 2, ModifierEffect(enemyShieldStrip = 2, enemyThornStrip = 1)),
+        RogueModifier("blade_shadow_gambit", "Crimson Ambush", "AMBSH", "Deploy 1 Backline Assassin with Thorn Mail. Any Chess/Assassin capture fires 1 smite bolt!", ModifierCategory.BLADE, UpgradeRarity.RELIC, 1, ModifierEffect(backlineAssassins = 1, chessPieceThorns = true, eliteCaptureSmite = 1)),
 
         // ============================================================
         // AEGIS — Defense, Wards, Thorns & Survival (18)
@@ -61,7 +62,8 @@ object RogueModifierCatalog {
         RogueModifier("aegis_paladin_oath", "Paladin's Oath", "OATH", "Whenever you crown a piece, ALL your Kings gain +1 shield charge.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(wardAllKingsOnCrown = true)),
         RogueModifier("aegis_mirror_spikes", "Mirror Spikes", "MIRSP", "Equip 2 back-rank guardians with Thorn Mail AND +1 shield charge each.", ModifierCategory.AEGIS, UpgradeRarity.RARE, 2, ModifierEffect(backRankThorns = 2, backrankShields = 2)),
         RogueModifier("aegis_tempest_shield", "Tempest Shield", "TMPS", "Whenever your ward absorbs an attack, blast 1 adjacent enemy!", ModifierCategory.AEGIS, UpgradeRarity.RELIC, 1, ModifierEffect(emberOnDefendBlock = true)),
-        RogueModifier("aegis_phalanx", "Steel Phalanx", "PHLNX", "Every starting Chess Knight and Rook begins with +2 shield charges.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(chessPieceShields = 2)),
+        RogueModifier("aegis_phalanx", "Steel Phalanx", "PHLNX", "Every starting Chess Knight, Rook, and Assassin begins with +2 shield charges.", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(chessPieceShields = 2)),
+        RogueModifier("aegis_eternal_ward", "Aegis Overcharge", "OVER", "Grant +3 frontline wards, ward all Kings on crown, and fortify +1 on multi-jumps!", ModifierCategory.AEGIS, UpgradeRarity.EPIC, 2, ModifierEffect(extraShields = 3, wardAllKingsOnCrown = true, fortifyOnMultiJump = 1)),
 
         // ============================================================
         // ROYALTY — Crowning, Kings & Army Growth (18)
@@ -87,7 +89,8 @@ object RogueModifierCatalog {
         RogueModifier("roy_knight_vanguard", "Lancer Cohort", "LNCER", "Adds 1 Chess Knight outfitted with +1 shield and Thorn Mail.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(extraKnights = 1, chessPieceShields = 1, chessPieceThorns = true)),
         RogueModifier("roy_rook_bastion", "Fortress Bastion", "FORT", "Adds 1 Chess Rook and fortifies your back rank with +2 shields.", ModifierCategory.ROYALTY, UpgradeRarity.EPIC, 2, ModifierEffect(extraRooks = 1, backrankShields = 2)),
         RogueModifier("roy_regent_command", "Regent's Command", "CMND", "Your Chess Knights & Rooks gain Thorn Mail and ALL pieces deal Ember Blast!", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 1, ModifierEffect(chessPieceThorns = true, grantEmberCapture = true, emberForAllPieces = true)),
-        RogueModifier("roy_royal_levy", "Royal Levy", "LEVY", "Slaying an enemy King immediately crowns your furthest-forward pawn!", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(crownOnKingSlay = true)),
+        RogueModifier("roy_royal_levy", "Royal Levy", "LEVY", "Slaying an enemy King immediately crowns your furthest-forward pawn with all crown buffs!", ModifierCategory.ROYALTY, UpgradeRarity.RARE, 2, ModifierEffect(crownOnKingSlay = true)),
+        RogueModifier("roy_sovereign_command", "Grand Conclave", "CONCL", "Late-game apex: +1 Knight, +1 Rook, +2 wards on Chess/Assassins, and +1 Crown Smite!", ModifierCategory.ROYALTY, UpgradeRarity.RELIC, 2, ModifierEffect(extraKnights = 1, extraRooks = 1, chessPieceShields = 2, burnEnemyOnCrown = 1)),
 
         // ============================================================
         // SHADOW — Mobility, Vaulting & Frostbite Control (15)
@@ -111,6 +114,7 @@ object RogueModifierCatalog {
         RogueModifier("shdw_rime_shatter", "Rime Shatter", "RIME", "Capturing a frozen enemy triggers a smite bolt against another foe!", ModifierCategory.SHADOW, UpgradeRarity.RELIC, 1, ModifierEffect(smiteOnFrozenCapture = true)),
         RogueModifier("shdw_silent_blade", "Silent Blade", "SILNT", "Demote 1 enemy King, freeze 1 frontline foe, and strip 1 Thorn Mail.", ModifierCategory.SHADOW, UpgradeRarity.RARE, 2, ModifierEffect(enemyKingDemote = 1, freezeOnStart = 1, enemyThornStrip = 1)),
         RogueModifier("shdw_wraith_stride", "Wraith Stride", "WRTHS", "Gain Backstep pawns, Ally Vault, and freeze 1 adjacent foe on every capture.", ModifierCategory.SHADOW, UpgradeRarity.EPIC, 1, ModifierEffect(grantBackstep = true, grantLeapFriendly = true, freezeOnCapture = 1)),
+        RogueModifier("shdw_backline_assassin", "Nightblade Assassin", "ASSN", "Deploys 1 Shadow Assassin behind enemy lines (row 0–1 light square) with +1 ward. Moves 1 step any direction and ambush-jumps adjacent foes!", ModifierCategory.SHADOW, UpgradeRarity.RELIC, 2, ModifierEffect(backlineAssassins = 1)),
 
         // ============================================================
         // ARCANA — Altar Mastery, Fate & Summoning (15)
@@ -134,6 +138,7 @@ object RogueModifierCatalog {
         RogueModifier("arc_blood_tithe", "Phoenix Tithe", "PHNX", "Every 4th capture raises a back-rank pawn AND grants your captor +1 ward.", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 1, ModifierEffect(spawnPawnOnCaptureEvery = 4, shieldOnCaptureEvery = 4)),
         RogueModifier("arc_chronos_bell", "Chronos Bell", "CHRN", "Multi-jump continuations freeze 1 adjacent enemy and unleash a Chain Smite.", ModifierCategory.ARCANA, UpgradeRarity.EPIC, 2, ModifierEffect(freezeOnMultiJump = 1, chainSmiteCount = 1)),
         RogueModifier("arc_ascendant_seal", "Ascendant Seal", "ASCND", "Apex relic: +1 King, +2 wards, +1 opening smite, and +15% Score & Coins!", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 5, ModifierEffect(startKings = 1, extraShields = 2, smiteOnStart = 1, rewardBonusPct = 15)),
+        RogueModifier("arc_apex_conduit", "Apex Conduit", "CNDT", "Multi-jumps chain smite 1 foe, crowning blasts 1 foe, every 2nd capture raises a pawn, and +10% rewards!", ModifierCategory.ARCANA, UpgradeRarity.RELIC, 2, ModifierEffect(chainSmiteCount = 1, burnEnemyOnCrown = 1, spawnPawnOnCaptureEvery = 2, rewardBonusPct = 10)),
 
         // ============================================================
         // CURSE — High-Risk Pacts (+25% Score & Coin Multiplier each!) (16)
@@ -158,6 +163,7 @@ object RogueModifierCatalog {
         RogueModifier("curse_citadel_siege", "Citadel Siege", "CSGE", "Curse (+25% mult): Foe gains 1 Rook & 1 King; gain 1 Rook & Pierce Ward!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 2, ModifierEffect(enemyExtraRook = 1, enemyExtraKing = 1, extraRooks = 1, pierceShield = true)),
         RogueModifier("curse_frost_reckoning", "Frost Reckoning", "FRECK", "Curse (+25% mult): 1 own pawn starts frozen; freeze 3 foes & fire 2 smites!", ModifierCategory.CURSE, UpgradeRarity.EPIC, 2, ModifierEffect(playerStartFrozen = 1, freezeOnStart = 3, smiteOnStart = 2)),
         RogueModifier("curse_abyssal_pact", "Abyssal Pact", "ABYSS", "Curse (+25% mult): Foe gains +1 Pawn, +1 King, +2 Wards; All-Piece Pyre, Pierce & +1 Revive!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 5, ModifierEffect(enemyExtraPawn = 1, enemyExtraKing = 1, enemyExtraShield = 2, grantEmberCapture = true, emberForAllPieces = true, pierceShield = true, reviveCount = 1)),
+        RogueModifier("curse_assassin_pact", "Dagger Pact", "DPACT", "Curse (+25% mult): Foe gains +1 Knight & +1 Ward; deploy 1 Backline Assassin with Pierce Ward & All-Piece Pyre!", ModifierCategory.CURSE, UpgradeRarity.RELIC, 2, ModifierEffect(enemyExtraKnight = 1, enemyExtraShield = 1, backlineAssassins = 1, pierceShield = true, grantEmberCapture = true, emberForAllPieces = true)),
     )
 
     /**

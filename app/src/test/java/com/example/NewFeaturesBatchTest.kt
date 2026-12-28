@@ -12,12 +12,17 @@ import com.example.audio.armorIntegrityFraction
 import com.example.game.AccountFrameCatalog
 import com.example.game.CheckersAi
 import com.example.game.CheckersEngine
+import com.example.game.ComboSkinCatalog
 import com.example.game.GameMode
+import com.example.game.MusicTrackCatalog
 import com.example.game.Player
 import com.example.game.RivalSkinCatalog
 import com.example.game.RogueModifierCatalog
+import com.example.game.RoguelikeScaling
 import com.example.game.SkinCatalog
+import com.example.game.SynergyResonance
 import com.example.game.TowerClimbEvent
+import com.example.game.UpgradeRarity
 import com.example.ui.components.lewdAnimeColorMatrix
 import com.example.ui.components.mangaInkColorMatrix
 import org.junit.Assert.assertEquals
@@ -63,11 +68,13 @@ class NewFeaturesBatchTest {
     @Test
     fun accountFramesAndAchievements_haveExpectedCountsAndValidLinks() {
         val frames = AccountFrameCatalog.frames
-        assertEquals(28, frames.size)
+        assertEquals(32, frames.size)
         assertEquals(frames.size, frames.map { it.id }.toSet().size)
 
         val achievements = AchievementCatalog.all
-        assertEquals(46, achievements.size)
+        val expectedRelics = RogueModifierCatalog.all.count { it.rarity == UpgradeRarity.RELIC }
+        val expectedSynergies = SynergyResonance.entries.size
+        assertEquals(46 + 16 + expectedSynergies + expectedRelics + 18, achievements.size)
         assertEquals(achievements.size, achievements.map { it.id }.toSet().size)
 
         // All 4 categories populated
@@ -195,7 +202,7 @@ class NewFeaturesBatchTest {
         val normalBoards = SkinCatalog.boardSkins.filter { !it.isYandereExclusive }
         val normalPieces = SkinCatalog.pieceSkins.filter { !it.isYandereExclusive }
 
-        assertEquals(22, normalFrames.size)
+        assertEquals(26, normalFrames.size)
         assertTrue(normalBoards.none { it.isYandereExclusive })
         assertTrue(normalPieces.none { it.isYandereExclusive })
     }
@@ -219,5 +226,100 @@ class NewFeaturesBatchTest {
             val matrix = lewdAnimeColorMatrix(stage)
             assertEquals(20, matrix.values.size)
         }
+    }
+
+    @Test
+    fun topTierPlaysRelicsAndSynergies_allHaveAchievementsAndValidUnlocks() {
+        val playIds = listOf(
+            "play_quad_jump_turn",
+            "play_penta_elim_move",
+            "play_combo_12_chain",
+            "play_combo_15_chain",
+            "play_combo_20_chain",
+            "play_flying_king_triple",
+            "play_frost_shatter_combo",
+            "play_thorn_kill_king",
+            "play_revive_and_win",
+            "play_coronation_smite",
+            "play_chess_assassin",
+            "play_triple_crown_match",
+            "play_full_board_sweep",
+            "play_sp_combo_6",
+            "play_pvp_combo_5",
+            "play_back_from_brink",
+        )
+        playIds.forEach { id ->
+            val def = AchievementCatalog.getById(id)
+            assertNotNull("Missing play/combo achievement $id", def)
+            assertTrue("Play/combo $id must grant a new unlock", def?.isSecretReward == true)
+        }
+
+        // Verify all synergy combinations have achievements
+        SynergyResonance.entries.forEach { syn ->
+            val def = AchievementCatalog.getById("synergy_${syn.id}")
+            assertNotNull("Missing synergy achievement for ${syn.id}", def)
+            assertTrue(def?.isSynergyCombo == true)
+        }
+
+        // Verify every player-obtainable RELIC modifier has an achievement
+        RogueModifierCatalog.all
+            .filter { it.rarity == UpgradeRarity.RELIC }
+            .forEach { mod ->
+                val def = AchievementCatalog.getById("relic_mod_${mod.id}")
+                assertNotNull("Missing relic achievement for ${mod.id}", def)
+                assertTrue(def?.isRelicModifier == true)
+            }
+
+        // Verify every reward ID across all achievements resolves to a real catalog item
+        val boardsById = SkinCatalog.boardSkins.associateBy { it.id }
+        val piecesById = SkinCatalog.pieceSkins.associateBy { it.id }
+        val combosById = ComboSkinCatalog.comboSkins.associateBy { it.id }
+        val tracksById = MusicTrackCatalog.tracks.associateBy { it.id }
+        val framesById = AccountFrameCatalog.frames.associateBy { it.id }
+
+        AchievementCatalog.all.forEach { ach ->
+            ach.rewardBoardSkinId?.let { assertNotNull("Missing board $it", boardsById[it]) }
+            ach.rewardPieceSkinId?.let { assertNotNull("Missing piece $it", piecesById[it]) }
+            ach.rewardComboSkinId?.let { assertNotNull("Missing combo $it", combosById[it]) }
+            ach.rewardMusicTrackId?.let { assertNotNull("Missing music $it", tracksById[it]) }
+            ach.rewardFrameId?.let { assertNotNull("Missing frame $it", framesById[it]) }
+        }
+    }
+
+    @Test
+    fun everyTenFloors_progressivelyIncreasesNpcDifficultyAndAiBudget() {
+        val milestones = listOf(1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110)
+        for (i in 0 until milestones.lastIndex) {
+            val lower = RoguelikeScaling.forFloor(milestones[i])
+            val higher = RoguelikeScaling.forFloor(milestones[i + 1])
+            assertTrue(
+                "Expected decadeTier at floor ${higher.floor} > floor ${lower.floor}",
+                higher.decadeTier > lower.decadeTier,
+            )
+            assertTrue(
+                "Expected threatRating at floor ${higher.floor} (${higher.threatRating}) > floor ${lower.floor} (${lower.threatRating})",
+                higher.threatRating > lower.threatRating,
+            )
+            assertTrue(
+                "Expected shieldCount at floor ${higher.floor} >= floor ${lower.floor}",
+                higher.enemyShieldCount >= lower.enemyShieldCount,
+            )
+            val (lowExt, lowNodes) = RoguelikeScaling.aiQuiescenceBudget(lower.floor, boardSize = 8)
+            val (highExt, highNodes) = RoguelikeScaling.aiQuiescenceBudget(higher.floor, boardSize = 8)
+            assertTrue("Expected AI extension plies non-decreasing", highExt >= lowExt)
+            assertTrue("Expected AI node budget non-decreasing", highNodes >= lowNodes)
+        }
+        val ev = TowerClimbEvent(
+            id = 99L,
+            fromFloor = 19,
+            toFloor = 20,
+            floorTitle = CheckersEngine.getFloorTitle(20),
+            isBossFloor = true,
+            ascensionLabel = RoguelikeScaling.forFloor(20).shortBadge,
+            decadeTier = RoguelikeScaling.forFloor(20).decadeTier,
+            decadeBonusPct = RoguelikeScaling.forFloor(20).decadeBonusPct,
+        )
+        assertEquals(2, ev.decadeTier)
+        assertEquals(10, ev.decadeBonusPct)
     }
 }

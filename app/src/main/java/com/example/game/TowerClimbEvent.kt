@@ -13,5 +13,7 @@ data class TowerClimbEvent(
     val ascensionLabel: String,
     val synergyUnlocked: String? = null,
     val difficultyLabel: String = "Knight",
+    val decadeTier: Int = 0,
+    val decadeBonusPct: Int = 0,
     val durationMs: Long = 2250L,
 )

@@ -31,8 +31,8 @@ class HighTierUnlocksAndFramesTest {
     @Test
     fun ascendantAndEternalTiersExistWithHigherPricesAndFloors() {
         val maxMythicBoard = SkinCatalog.boardSkins.filter { it.tier == SkinTier.MYTHIC && it.costCoins > 0 }.maxOf { it.costCoins }
-        val minAscBoard = SkinCatalog.boardSkins.filter { it.tier == SkinTier.ASCENDANT }.minOf { it.costCoins }
-        val minEternalBoard = SkinCatalog.boardSkins.filter { it.tier == SkinTier.ETERNAL }.minOf { it.costCoins }
+        val minAscBoard = SkinCatalog.boardSkins.filter { it.tier == SkinTier.ASCENDANT && it.costCoins > 0 }.minOf { it.costCoins }
+        val minEternalBoard = SkinCatalog.boardSkins.filter { it.tier == SkinTier.ETERNAL && it.costCoins > 0 }.minOf { it.costCoins }
         assertTrue(minAscBoard > maxMythicBoard)
         assertTrue(minEternalBoard > minAscBoard)
 

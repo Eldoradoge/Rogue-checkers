@@ -68,6 +68,9 @@ import com.example.game.AccountFrame
 import com.example.game.AccountFrameCatalog
 import com.example.game.GameMode
 import com.example.game.RogueModifierCatalog
+import com.example.game.WaifuCard
+import com.example.game.WaifuCardCatalog
+import com.example.game.WaifuRarity
 import com.example.ui.GraphicsQuality
 import com.example.ui.LocalGraphicsQuality
 import com.example.ui.components.AccountAvatarButton
@@ -75,6 +78,7 @@ import com.example.ui.components.AccountMenuSheet
 import com.example.ui.components.CoinPill
 import com.example.ui.components.EditNameDialog
 import com.example.ui.components.GothicFrameCard
+import com.example.ui.components.WaifuCardArtwork
 import com.example.ui.components.gothicCryptBackdrop
 import com.example.ui.theme.BloodRose
 import com.example.ui.theme.BrassGold
@@ -127,6 +131,10 @@ fun HomeScreen(
     onToggleUiFlirt: (Boolean) -> Unit = {},
     onMenuPeekReaction: () -> Unit = {},
     accountFrame: AccountFrame = AccountFrameCatalog.getFrame(AccountFrameCatalog.DEFAULT_FRAME_ID),
+    gachaOwnedCount: Int = 0,
+    gachaTotalCount: Int = WaifuCardCatalog.season1Cards.size,
+    equippedWaifuCard: WaifuCard? = null,
+    onOpenGachaBinder: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -965,7 +973,123 @@ fun HomeScreen(
                 classicPlayCard(Modifier.fillMaxWidth())
             }
 
+            // Bottom main menu: Season 1 Anime Card Gacha & Binder entry
+            GachaMainMenuCard(
+                ownedCount = gachaOwnedCount,
+                totalCount = gachaTotalCount,
+                equippedCard = equippedWaifuCard,
+                onClick = onOpenGachaBinder,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun GachaMainMenuCard(
+    ownedCount: Int,
+    totalCount: Int,
+    equippedCard: WaifuCard?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val previewCard = equippedCard ?: remember {
+        WaifuCardCatalog.season1Cards.first { it.rarity == WaifuRarity.MYTHIC }
+    }
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("open_gacha_binder_card"),
+        shape = RoundedCornerShape(14.dp),
+        color = ObsidianNight,
+        border = BorderStroke(
+            1.5.dp,
+            (equippedCard?.rarity?.accentColor ?: WaifuRarity.MYTHIC.accentColor).copy(alpha = 0.72f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF281226),
+                            Color(0xFF16111D),
+                        ),
+                    ),
+                )
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 56.dp, height = 74.dp)
+                    .clip(RoundedCornerShape(9.dp)),
+            ) {
+                WaifuCardArtwork(
+                    card = previewCard,
+                    showShimmer = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = WaifuRarity.MYTHIC.accentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Sovereign Maidens Gacha",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "Season 1 • $ownedCount / $totalCount in Binder • 10k / 90k (10×)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BrassGoldBright,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = equippedCard?.let {
+                        "Equipped: ${it.name} (${it.boost.summary})"
+                    } ?: "Collect 100 anime cards • Equip boosts for Roguelike • Dupes → coins",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = WaifuRarity.MYTHIC.accentColor.copy(alpha = 0.2f),
+                border = BorderStroke(1.dp, WaifuRarity.MYTHIC.accentColor.copy(alpha = 0.65f)),
+            ) {
+                Text(
+                    text = "OPEN",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = WaifuRarity.MYTHIC.accentColor,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }

@@ -46,13 +46,33 @@ data class FloorDifficulty(
     val enemyAffixCount: Int,
     val maxAffixStack: Int,
     val rewardBonusPct: Int,
+    val decadeTier: Int = 0,
+    val decadeBonusPct: Int = 0,
+    val aiJitterPenalty: Double = 0.0,
 ) {
     val isAscended: Boolean get() = ascensionTier != AscensionTier.NONE
     val isEliteFloor: Boolean get() = !isBoss && floor >= 51
+    val decadeLabel: String
+        get() = if (decadeTier > 0) "TIER ${decadeTier + 1}" else ""
+    val threatRating: Int
+        get() = (enemyShieldCount * 2) +
+            (enemyKingCount * 4) +
+            (enemyThornCount * 3) +
+            (enemyExtraPawns * 3) +
+            (enemyExtraKnights * 6) +
+            (enemyExtraRooks * 7) +
+            (enemyAffixCount * 5) +
+            (decadeTier * 10) +
+            (if (enemyBackstep) 2 else 0) +
+            (if (enemyFlyingKing) 4 else 0) +
+            (if (enemyEmber) 3 else 0) +
+            (if (enemyBossCarapace) 6 else 0) +
+            (enemyOpeningFreeze * 4)
     val shortBadge: String
         get() = when {
             ascensionTier == AscensionTier.PARAGON && paragonLevel > 1 -> "PARAGON $paragonLevel"
             ascensionTier != AscensionTier.NONE -> ascensionTier.shortLabel
+            decadeTier > 0 -> "TIER ${decadeTier + 1}"
             else -> ""
         }
 }
@@ -85,9 +105,11 @@ object RoguelikeScaling {
         val tier = tierForFloor(safeFloor)
         val paragon = paragonLevelFor(safeFloor)
         val post50Steps = (safeFloor - 50).coerceAtLeast(0)
+        val decadeTier = safeFloor / 10
+        val decadeBonusPct = decadeTier * 5
 
-        // Smooth 1–50 curve, then continued post-50 scaling so fights stay engaging
-        val shieldCount = when {
+        // Smooth base curve PLUS a crisp escalation step every 10 floors (10, 20, 30, ...)
+        val baseShields = when {
             safeFloor <= 2 -> 0
             safeFloor in 3..4 -> 1
             safeFloor in 5..6 -> 2
@@ -95,44 +117,49 @@ object RoguelikeScaling {
             safeFloor in 10..12 -> 4
             safeFloor in 13..15 -> 5
             safeFloor <= 50 -> (5 + (safeFloor - 15) / 3).coerceAtMost(8)
-            else -> (8 + (post50Steps + 2) / 4).coerceAtMost(20)
+            else -> (8 + (post50Steps + 2) / 4).coerceAtMost(18)
         }
+        val shieldCount = (baseShields + decadeTier).coerceAtMost(28)
 
-        val kingCount = when {
+        val baseKings = when {
             safeFloor <= 4 -> 0
             safeFloor in 5..8 -> 1
             safeFloor in 9..13 -> 2
             safeFloor <= 50 -> (2 + (safeFloor - 13) / 4).coerceAtMost(4)
             else -> (4 + (post50Steps + 4) / 10).coerceAtMost(8)
         }
+        val kingCount = (baseKings + decadeTier / 2).coerceAtMost(12)
 
-        val thornCount = when {
+        val baseThorns = when {
             safeFloor <= 5 -> 0
             safeFloor in 6..9 -> 1
             safeFloor in 10..13 -> 2
             safeFloor <= 50 -> (2 + (safeFloor - 13) / 3).coerceAtMost(5)
             else -> (5 + (post50Steps + 3) / 8).coerceAtMost(10)
         }
+        val thornCount = (baseThorns + (decadeTier + 1) / 2).coerceAtMost(14)
 
         val extraPawns = when {
-            safeFloor <= 50 -> 0
-            safeFloor <= 64 -> 1
-            safeFloor <= 79 -> 2
-            safeFloor <= 99 -> 3
-            else -> 4
+            safeFloor < 30 -> 0
+            safeFloor < 40 -> 1
+            safeFloor < 51 -> 1
+            safeFloor <= 64 -> 2
+            safeFloor <= 79 -> 3
+            safeFloor <= 99 -> 4
+            else -> (4 + ((safeFloor - 100) / 10)).coerceAtMost(8)
         }
 
         val extraKnights = when {
             safeFloor <= 54 -> 0
-            safeFloor <= 84 -> 1
-            isBoss || safeFloor >= 95 -> 2
+            safeFloor <= 79 -> 1
+            isBoss || safeFloor >= 90 -> (2 + ((safeFloor - 90) / 20).coerceAtLeast(0)).coerceAtMost(4)
             else -> 1
         }
 
         val extraRooks = when {
             safeFloor <= 64 -> 0
             safeFloor <= 89 -> 1
-            isBoss || safeFloor >= 105 -> 2
+            isBoss || safeFloor >= 100 -> (2 + ((safeFloor - 100) / 20).coerceAtLeast(0)).coerceAtMost(4)
             else -> 1
         }
 
@@ -141,12 +168,12 @@ object RoguelikeScaling {
             isBoss && safeFloor <= 65 -> 5
             isBoss && safeFloor <= 85 -> 6
             isBoss && safeFloor <= 100 -> 7
-            isBoss -> (7 + (paragon - 1).coerceAtMost(2)).coerceAtMost(9)
+            isBoss -> (7 + (paragon - 1).coerceAtMost(3)).coerceAtMost(10)
             safeFloor <= 50 -> 0
             safeFloor <= 65 -> 1
             safeFloor <= 80 -> 2
             safeFloor <= 99 -> 3
-            else -> 4
+            else -> (4 + ((safeFloor - 100) / 20)).coerceAtMost(6)
         }
 
         val maxAffixStack = when {
@@ -165,6 +192,7 @@ object RoguelikeScaling {
         val wardRegenEvery = when {
             safeFloor >= 100 -> 3
             safeFloor >= 75 -> 4
+            safeFloor >= 40 && isBoss -> 5
             else -> 0
         }
 
@@ -194,24 +222,29 @@ object RoguelikeScaling {
             enemyAffixCount = affixCount,
             maxAffixStack = maxAffixStack,
             rewardBonusPct = ascensionRewardBonusPct(safeFloor),
+            decadeTier = decadeTier,
+            decadeBonusPct = decadeBonusPct,
+            aiJitterPenalty = (decadeTier * 0.04).coerceAtMost(0.30),
         )
     }
 
     /**
      * Maximum extra search extension (capture quiescence plies) on top of base depth.
-     * Adds genuine tactical sharpness past Floor 50 without causing mobile lag.
+     * Escalates every 10 floors starting at Floor 10 while capping safely for mobile performance.
      */
     fun aiQuiescenceBudget(floor: Int, boardSize: Int): Pair<Int, Int> {
+        val decadeTier = floor.coerceAtLeast(1) / 10
         val maxExtPlies = when {
             boardSize >= 12 -> 0
-            floor >= 81 -> 2
-            floor >= 51 -> 1
+            floor >= 80 -> 3
+            floor >= 50 -> 2
+            floor >= 20 -> 1
             else -> 0
         }
         val maxNodes = when {
-            boardSize >= 11 -> 2_500
-            floor >= 81 -> 7_000
-            floor >= 51 -> 4_500
+            boardSize >= 11 -> (2_500 + decadeTier * 200).coerceAtMost(4_500)
+            floor >= 20 -> (2_200 + decadeTier * 700).coerceAtMost(9_500)
+            floor >= 10 -> 1_800
             else -> 0
         }
         return maxExtPlies to maxNodes
@@ -270,9 +303,13 @@ object RoguelikeScaling {
                     append(chess)
                 }
             }
-            diff.isBoss -> "BOSS • Rolled $affixNum NPC Relics"
+            diff.isBoss -> buildString {
+                if (diff.decadeLabel.isNotEmpty()) append("${diff.decadeLabel} • ")
+                append("BOSS • Rolled $affixNum NPC Relics")
+            }
             diff.isAscended -> buildString {
                 append(diff.shortBadge)
+                if (diff.decadeLabel.isNotEmpty()) append(" • ${diff.decadeLabel}")
                 append(" • ")
                 append(affixNum)
                 append(" Affix")
@@ -286,8 +323,11 @@ object RoguelikeScaling {
             floor in 3..4 -> "Foe: 1 Warden"
             floor in 6..7 -> "Foe: 2-3 Wardens • 1 Regent"
             floor in 8..9 -> "Foe: 3 Wardens • 1-2 Regents • Backstep"
-            floor in 11..14 -> "Foe: 4-5 Wardens • 2 Regents • Thorns"
-            else -> "Foe: ${diff.enemyShieldCount} Wards • ${diff.enemyKingCount} Regents • Pyre"
+            floor in 11..14 -> "${diff.decadeLabel} • ${diff.enemyShieldCount} Wards • ${diff.enemyKingCount} Regents • Thorns"
+            else -> buildString {
+                if (diff.decadeLabel.isNotEmpty()) append("${diff.decadeLabel} • ")
+                append("Foe: ${diff.enemyShieldCount} Wards • ${diff.enemyKingCount} Regents • Pyre")
+            }
         }
     }
 }

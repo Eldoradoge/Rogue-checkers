@@ -83,7 +83,9 @@ import com.example.data.MusicTrackStore
 import com.example.data.RivalSkinStore
 import com.example.data.SavedGameStore
 import com.example.data.UserProfile
+import com.example.data.WaifuGachaStore
 import com.example.game.RivalSkinCatalog
+import com.example.game.WaifuCardCatalog
 import com.example.legal.EulaPreferences
 import com.example.ui.AppScreen
 import com.example.ui.GraphicsQuality
@@ -97,6 +99,7 @@ import com.example.ui.components.YandereAmbientBackdrop
 import com.example.ui.screens.AchievementsScreen
 import com.example.ui.screens.AgeGateScreen
 import com.example.ui.screens.EulaScreen
+import com.example.ui.screens.GachaBinderScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.GrimoireScreen
 import com.example.ui.screens.HomeScreen
@@ -231,6 +234,7 @@ private fun OfflineGameShell(
                     rivalSkinStore = RivalSkinStore,
                     appContext = app.applicationContext,
                     accountFrameStore = AccountFrameStore(app, currentUserId),
+                    waifuGachaStore = WaifuGachaStore(app, currentUserId),
                 ).apply {
                     setMusicEnabled(savedMusic)
                     setSoundEnabled(savedSound)
@@ -578,6 +582,8 @@ private fun OfflineGameShell(
     val comboSkinState by vm.comboSkinState.collectAsStateWithLifecycle()
     val musicTrackState by vm.musicTrackState.collectAsStateWithLifecycle()
     val accountFrameState by vm.accountFrameState.collectAsStateWithLifecycle()
+    val waifuGachaState by vm.waifuGachaState.collectAsStateWithLifecycle()
+    val lastPullResults by vm.lastPullResults.collectAsStateWithLifecycle()
     val rivalSkinState by vm.rivalSkinState.collectAsStateWithLifecycle()
     val activeCutIn by vm.activeCutIn.collectAsStateWithLifecycle()
     val activeBattleTransition by vm.activeBattleTransition.collectAsStateWithLifecycle()
@@ -881,6 +887,22 @@ private fun OfflineGameShell(
         return@Box
     }
 
+    if (screen == AppScreen.GACHA_BINDER) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            GachaBinderScreen(
+                coins = profile.coins,
+                gachaState = waifuGachaState,
+                lastPullResults = lastPullResults,
+                onPull = vm::pullWaifuCards,
+                onEquipCard = vm::equipWaifuCard,
+                onDismissPullResults = vm::clearLastPullResults,
+                onBack = { vm.navigateBack() },
+            )
+            YandereAmbientBackdrop()
+        }
+        return@Box
+    }
+
     if (screen == AppScreen.EULA) {
         Box(modifier = Modifier.fillMaxSize()) {
             EulaScreen(
@@ -1048,6 +1070,10 @@ private fun OfflineGameShell(
                                 vm.emitUiReaction(com.example.audio.RivalUiTrigger.MENU_PEEK)
                             },
                             accountFrame = com.example.game.AccountFrameCatalog.getFrame(accountFrameState.equippedId),
+                            gachaOwnedCount = waifuGachaState.uniqueOwnedCount,
+                            gachaTotalCount = WaifuCardCatalog.season1Cards.size,
+                            equippedWaifuCard = waifuGachaState.equippedCard,
+                            onOpenGachaBinder = { vm.navigateTo(AppScreen.GACHA_BINDER) },
                         )
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,

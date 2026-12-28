@@ -566,6 +566,7 @@ private fun ClashCombatantCrest(
                     hasThorn -> Icons.Filled.Whatshot
                     chessType == ChessPieceType.ROOK -> Icons.Filled.Castle
                     chessType == ChessPieceType.KNIGHT -> Icons.Filled.Shield
+                    chessType == ChessPieceType.ASSASSIN -> Icons.Filled.Whatshot
                     isKing -> Icons.Filled.WorkspacePremium
                     else -> Icons.Filled.Close
                 }
