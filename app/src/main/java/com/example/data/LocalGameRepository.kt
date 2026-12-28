@@ -93,7 +93,7 @@ class LocalGameRepository(
     override suspend fun deleteAccountData(): Result<Unit> {
         return runCatching {
             synchronized(lock) {
-                prefs.edit {
+                prefs.edit(commit = true) {
                     remove(KEY_PROFILE)
                     remove(KEY_MATCHES)
                     remove(KEY_LEADERBOARDS)
@@ -430,7 +430,7 @@ class LocalGameRepository(
                 }
             )
         }
-        prefs.edit { putString(KEY_MATCHES, arr.toString()) }
+        prefs.edit(commit = true) { putString(KEY_MATCHES, arr.toString()) }
     }
 
     private fun loadLeaderboards(): Map<String, LeaderboardEntry> {
@@ -473,7 +473,7 @@ class LocalGameRepository(
                 },
             )
         }
-        prefs.edit { putString(KEY_LEADERBOARDS, obj.toString()) }
+        prefs.edit(commit = true) { putString(KEY_LEADERBOARDS, obj.toString()) }
     }
 
     private fun readStringList(array: JSONArray?): List<String> {

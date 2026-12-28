@@ -15,6 +15,7 @@ import com.example.audio.RivalUiTrigger
 import com.example.audio.RivalVoiceBank
 import com.example.audio.RivalVoiceCue
 import com.example.audio.armorBreakStageForLosses
+import com.example.data.AccountCacheManager
 import com.example.data.AccountFrameState
 import com.example.data.AccountFrameStore
 import com.example.data.ComboSkinState
@@ -293,6 +294,18 @@ class RogueCheckersViewModel(
     private val _lastPullResults = MutableStateFlow<List<WaifuPullResult>>(emptyList())
     val lastPullResults: StateFlow<List<WaifuPullResult>> = _lastPullResults.asStateFlow()
 
+    private var isPullingWaifu = false
+
+    private fun persistAccountCacheNow(savedAtMillis: Long = System.currentTimeMillis()) {
+        val ctx = appContext ?: return
+        if (!AccountCacheManager.hasMeaningfulLocalProgress(ctx)) return
+        AccountCacheManager.saveAccountCacheSync(
+            context = ctx,
+            avatarStore = null,
+            savedAtMillis = savedAtMillis,
+        )
+    }
+
     private val _activeCutIn = MutableStateFlow<RivalCutInEvent?>(null)
     val activeCutIn: StateFlow<RivalCutInEvent?> = _activeCutIn.asStateFlow()
 
@@ -433,8 +446,10 @@ class RogueCheckersViewModel(
         val current = _waifuGachaState.value
         val nextId = cardId?.takeIf { it in current.ownedIds }
         val updated = current.copy(equippedCardId = nextId)
-        _waifuGachaState.value = updated
-        waifuGachaStore?.save(updated)
+        val savedAt = waifuGachaStore?.save(updated) ?: System.currentTimeMillis()
+        val committed = updated.copy(lastSavedAtMillis = savedAt)
+        _waifuGachaState.value = committed
+        persistAccountCacheNow(savedAt)
         val equipped = WaifuCardCatalog.getById(nextId)
         if (equipped != null) {
             _toastMessage.tryEmit("Equipped ${equipped.name} (${equipped.boost.summary})")
@@ -443,7 +458,7 @@ class RogueCheckersViewModel(
             _toastMessage.tryEmit("Card unequipped")
             _hapticCue.tryEmit(HapticCue.SELECT)
         }
-        evaluateGachaAchievements(updated)
+        evaluateGachaAchievements(committed)
         // Keep active game's loot/altar preview fields synced if currently on a Roguelike run
         val waifu = equipped?.boost
         _game.update { state ->
@@ -482,6 +497,7 @@ class RogueCheckersViewModel(
     }
 
     fun pullWaifuCards(count: Int) {
+        if (isPullingWaifu) return
         val normalizedCount = if (count == 10) 10 else 1
         val cost = WaifuCardCatalog.costForPullCount(normalizedCount)
         val profile = (profileState.value as? UiState.Success)?.data ?: return
@@ -490,48 +506,64 @@ class RogueCheckersViewModel(
             _toastMessage.tryEmit("Need $missing more Sovereigns for a ${if (normalizedCount == 10) "10×" else "1×"} summon.")
             return
         }
+        isPullingWaifu = true
         viewModelScope.launch {
-            repository.spendCoins(cost, profile)
-                .onSuccess {
-                    val prev = _waifuGachaState.value
-                    val roll = WaifuCardCatalog.rollPulls(
-                        count = normalizedCount,
-                        alreadyOwnedIds = prev.ownedIds,
-                        currentPity = prev.pityCounter,
-                    )
-                    val newOwned = prev.ownedIds + roll.results.map { it.card.id }
-                    val autoEquipId = prev.equippedCardId ?: roll.results.maxByOrNull { it.card.rarity.sortOrder }?.card?.id
-                    val updated = prev.copy(
-                        ownedIds = newOwned,
-                        equippedCardId = autoEquipId,
-                        totalPulls = prev.totalPulls + normalizedCount,
-                        pityCounter = roll.updatedPityCounter,
-                        duplicateCoinsConverted = prev.duplicateCoinsConverted + roll.totalRefundCoins,
-                    )
-                    _waifuGachaState.value = updated
-                    waifuGachaStore?.save(updated)
-                    if (roll.totalRefundCoins > 0L) {
-                        repository.grantCoins(roll.totalRefundCoins)
+            try {
+                repository.spendCoins(cost, profile)
+                    .onSuccess {
+                        val prev = _waifuGachaState.value
+                        val roll = WaifuCardCatalog.rollPulls(
+                            count = normalizedCount,
+                            alreadyOwnedIds = prev.ownedIds,
+                            currentPity = prev.pityCounter,
+                        )
+                        val newCounts = prev.ownedCounts.toMutableMap()
+                        prev.ownedIds.forEach { id -> newCounts.putIfAbsent(id, 1) }
+                        roll.results.forEach { res ->
+                            newCounts[res.card.id] = (newCounts[res.card.id] ?: 0) + 1
+                        }
+                        val newOwned = prev.ownedIds + newCounts.keys
+                        val autoEquipId = prev.equippedCardId ?: roll.results.maxByOrNull { it.card.rarity.sortOrder }?.card?.id
+                        val updated = prev.copy(
+                            ownedIds = newOwned,
+                            ownedCounts = newCounts,
+                            equippedCardId = autoEquipId,
+                            totalPulls = prev.totalPulls + normalizedCount,
+                            pityCounter = roll.updatedPityCounter,
+                            duplicateCoinsConverted = prev.duplicateCoinsConverted + roll.totalRefundCoins,
+                        )
+                        val savedAt = waifuGachaStore?.save(updated) ?: System.currentTimeMillis()
+                        val committed = updated.copy(lastSavedAtMillis = savedAt)
+                        _waifuGachaState.value = committed
+                        if (roll.totalRefundCoins > 0L) {
+                            repository.grantCoins(roll.totalRefundCoins)
+                        }
+                        evaluateGachaAchievements(committed, wasTenPull = normalizedCount == 10)
+                        persistAccountCacheNow(savedAt)
+                        _lastPullResults.value = roll.results
+                        val newCount = roll.results.count { it.isNew }
+                        val bestRarity = roll.results.maxByOrNull { it.card.rarity.sortOrder }?.card?.rarity
+                        _hapticCue.tryEmit(
+                            if (bestRarity == com.example.game.WaifuRarity.MYTHIC ||
+                                bestRarity == com.example.game.WaifuRarity.LEGENDARY ||
+                                bestRarity == com.example.game.WaifuRarity.RELIC
+                            ) {
+                                HapticCue.WIN
+                            } else {
+                                HapticCue.CROWN
+                            },
+                        )
+                        val dupNote = if (roll.totalRefundCoins > 0L) {
+                            " • +${roll.totalRefundCoins}¢ from dupes"
+                        } else ""
+                        _toastMessage.tryEmit("Summoned $normalizedCount card${if (normalizedCount > 1) "s" else ""}: $newCount new!$dupNote")
                     }
-                    _lastPullResults.value = roll.results
-                    evaluateGachaAchievements(updated, wasTenPull = normalizedCount == 10)
-                    val newCount = roll.results.count { it.isNew }
-                    val bestRarity = roll.results.maxByOrNull { it.card.rarity.sortOrder }?.card?.rarity
-                    _hapticCue.tryEmit(
-                        if (bestRarity == com.example.game.WaifuRarity.MYTHIC || bestRarity == com.example.game.WaifuRarity.LEGENDARY) {
-                            HapticCue.WIN
-                        } else {
-                            HapticCue.CROWN
-                        },
-                    )
-                    val dupNote = if (roll.totalRefundCoins > 0L) {
-                        " • +${roll.totalRefundCoins}¢ from dupes"
-                    } else ""
-                    _toastMessage.tryEmit("Summoned $normalizedCount card${if (normalizedCount > 1) "s" else ""}: $newCount new!$dupNote")
-                }
-                .onFailure {
-                    _toastMessage.tryEmit(it.message ?: "Could not complete summon.")
-                }
+                    .onFailure {
+                        _toastMessage.tryEmit(it.message ?: "Could not complete summon.")
+                    }
+            } finally {
+                isPullingWaifu = false
+            }
         }
     }
 
@@ -1026,6 +1058,7 @@ class RogueCheckersViewModel(
             )
             comboSkinStore.save(next)
             _comboSkinState.value = next
+            persistAccountCacheNow()
             _toastMessage.tryEmit(
                 if (unlocked) "Equipped ${skin.name} meter" else "Claimed & equipped ${skin.name} meter",
             )
@@ -1064,6 +1097,7 @@ class RogueCheckersViewModel(
             )
             musicTrackStore?.save(next)
             _musicTrackState.value = next
+            persistAccountCacheNow()
             _toastMessage.tryEmit(
                 if (unlocked) "Now spinning: ${track.title}" else "Unlocked & playing: ${track.title}",
             )
@@ -1109,6 +1143,7 @@ class RogueCheckersViewModel(
             )
             accountFrameStore?.save(next)
             _accountFrameState.value = next
+            persistAccountCacheNow()
             _toastMessage.tryEmit(
                 if (unlocked) "Equipped ${frame.name} frame" else "Unlocked & equipped ${frame.name} frame",
             )
@@ -2735,6 +2770,7 @@ class RogueCheckersViewModel(
         )
         savedGameStore.save(snapshot)
         _savedGames.update { it + (st.mode to snapshot) }
+        persistAccountCacheNow(snapshot.savedAtMillis)
     }
 
     private fun clearSavedMode(mode: GameMode) {

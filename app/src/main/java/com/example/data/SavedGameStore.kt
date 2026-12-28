@@ -93,7 +93,7 @@ class SavedGameStore(
 
     fun save(snapshot: SavedGameSnapshot) {
         val json = encodeSnapshot(snapshot)
-        prefs.edit { putString(keyFor(snapshot.mode), json.toString()) }
+        prefs.edit(commit = true) { putString(keyFor(snapshot.mode), json.toString()) }
     }
 
     fun load(mode: GameMode): SavedGameSnapshot? {
@@ -110,11 +110,11 @@ class SavedGameStore(
     }
 
     fun clear(mode: GameMode) {
-        prefs.edit { remove(keyFor(mode)) }
+        prefs.edit(commit = true) { remove(keyFor(mode)) }
     }
 
     fun clearAll() {
-        prefs.edit {
+        prefs.edit(commit = true) {
             for (mode in GameMode.entries) {
                 remove(keyFor(mode))
             }

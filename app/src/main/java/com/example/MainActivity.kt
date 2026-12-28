@@ -615,6 +615,18 @@ private fun OfflineGameShell(
         musicManager.setTrack(activeId)
     }
 
+    LaunchedEffect(waifuGachaState.lastSavedAtMillis) {
+        if (waifuGachaState.lastSavedAtMillis > cloudSaveState.lastLocalSaveMillis) {
+            cloudSaveState = cloudSaveState.copy(lastLocalSaveMillis = waifuGachaState.lastSavedAtMillis)
+        }
+    }
+
+    LaunchedEffect(autoLoadedSaveMillis) {
+        if (autoLoadedSaveMillis != null) {
+            snackbarHostState.showSnackbar("Auto-loaded most recent save file.")
+        }
+    }
+
     LaunchedEffect(screen) {
         if (screen != AppScreen.SKINS && previewingMusicId != null) {
             previewingMusicId = null
@@ -887,6 +899,13 @@ private fun OfflineGameShell(
         Box(modifier = Modifier.fillMaxSize()) {
             GrimoireScreen(onBack = { vm.navigateBack() })
             YandereAmbientBackdrop()
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(16.dp),
+            )
         }
         return@Box
     }
@@ -903,6 +922,13 @@ private fun OfflineGameShell(
                 onBack = { vm.navigateBack() },
             )
             YandereAmbientBackdrop()
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(16.dp),
+            )
         }
         return@Box
     }
@@ -915,6 +941,13 @@ private fun OfflineGameShell(
                 onBack = { vm.navigateBack() },
             )
             YandereAmbientBackdrop()
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(16.dp),
+            )
         }
         return@Box
     }

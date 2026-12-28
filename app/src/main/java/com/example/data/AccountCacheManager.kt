@@ -207,6 +207,7 @@ object AccountCacheManager {
         val safeKey = sanitizeKey(accountKey)
         val payloadJson = payloadJsonOverride ?: buildStoresPayloadJson(appContext)
         val avatarB64 = avatarStore?.exportBase64()
+            ?: loadAccountCacheSync(appContext, safeKey)?.avatarBase64
 
         val envelope = JSONObject().apply {
             put("format", FORMAT_ID)

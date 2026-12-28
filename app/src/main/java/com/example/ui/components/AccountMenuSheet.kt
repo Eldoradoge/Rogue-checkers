@@ -33,7 +33,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
@@ -791,7 +791,7 @@ fun AccountMenuSheet(
                 )
                 HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
                 SettingActionRow(
-                    icon = Icons.Filled.MenuBook,
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
                     title = "Relic Guide",
                     subtitle = "All roguelike perks & curses explained",
                     tint = MaterialTheme.colorScheme.onSurface,

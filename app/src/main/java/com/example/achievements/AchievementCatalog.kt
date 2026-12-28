@@ -658,11 +658,11 @@ class AchievementStore(
             put("beatenAi", JSONArray(progress.beatenAiModes.map { it.apiKey }))
             put("hardAiWins", progress.hardAiWins)
         }
-        prefs.edit { putString(storageKey, obj.toString()) }
+        prefs.edit(commit = true) { putString(storageKey, obj.toString()) }
     }
 
     fun clear() {
-        prefs.edit { remove(storageKey) }
+        prefs.edit(commit = true) { remove(storageKey) }
     }
 
     private companion object {

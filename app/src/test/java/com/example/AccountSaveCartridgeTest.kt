@@ -125,4 +125,87 @@ class AccountSaveCartridgeTest {
         val second = AccountCacheManager.restoreAccountCacheIfNewerSync(context)
         assertNull(second)
     }
+
+    @Test
+    fun `waifu binder persists ownedIds, duplicate counts, equipped card, and pity across reloads`() {
+        val store1 = com.example.data.WaifuGachaStore(context, "offline_local")
+        val state = com.example.data.WaifuGachaState(
+            ownedIds = setOf("s1_001", "s1_100", "s1_r01"),
+            ownedCounts = mapOf("s1_001" to 4, "s1_100" to 2, "s1_r01" to 1),
+            equippedCardId = "s1_100",
+            totalPulls = 32,
+            pityCounter = 12,
+            duplicateCoinsConverted = 25_000L,
+        )
+        val savedAt = store1.save(state)
+        assertTrue(savedAt > 0L)
+
+        // Reload from a brand-new WaifuGachaStore instance
+        val store2 = com.example.data.WaifuGachaStore(context, "offline_local")
+        val loaded = store2.load()
+        assertEquals(setOf("s1_001", "s1_100", "s1_r01"), loaded.ownedIds)
+        assertEquals(4, loaded.countFor("s1_001"))
+        assertEquals(2, loaded.countFor("s1_100"))
+        assertEquals(1, loaded.countFor("s1_r01"))
+        assertEquals(7, loaded.totalCopiesOwned)
+        assertEquals("s1_100", loaded.equippedCardId)
+        assertEquals(32, loaded.totalPulls)
+        assertEquals(12, loaded.pityCounter)
+        assertEquals(25_000L, loaded.duplicateCoinsConverted)
+        assertTrue(loaded.lastSavedAtMillis >= savedAt)
+    }
+
+    @Test
+    fun `waifu binder loads legacy json without owned_counts cleanly`() {
+        context.getSharedPreferences(GACHA_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(
+                "waifu_gacha_v1_offline_local",
+                """{"owned":["s1_001","s1_050"],"equipped":"s1_050","total_pulls":10,"pity_counter":10,"dup_coins":1500}""",
+            )
+            .commit()
+
+        val loaded = com.example.data.WaifuGachaStore(context, "offline_local").load()
+        assertEquals(setOf("s1_001", "s1_050"), loaded.ownedIds)
+        assertEquals(1, loaded.countFor("s1_001"))
+        assertEquals(1, loaded.countFor("s1_050"))
+        assertEquals("s1_050", loaded.equippedCardId)
+    }
+
+    @Test
+    fun `account cache round-trips binder progress cleanly without losing cards`() {
+        context.getSharedPreferences("rogue_checkers_offline_v1", Context.MODE_PRIVATE)
+            .edit()
+            .putString("profile_json", """{"displayName":"Collector","coins":50000}""")
+            .commit()
+        val store = com.example.data.WaifuGachaStore(context, "offline_local")
+        val savedAt = store.save(
+            com.example.data.WaifuGachaState(
+                ownedIds = setOf("s1_001", "s1_099"),
+                ownedCounts = mapOf("s1_001" to 3, "s1_099" to 1),
+                equippedCardId = "s1_099",
+                totalPulls = 15,
+                pityCounter = 5,
+                duplicateCoinsConverted = 3000L,
+            ),
+        )
+        AccountCacheManager.saveAccountCacheSync(
+            context = context,
+            accountKey = "local",
+            savedAtMillis = savedAt,
+        ).getOrThrow()
+
+        // Wipe prefs to simulate process data loss / restore
+        context.getSharedPreferences(GACHA_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("rogue_checkers_offline_v1", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(AccountCacheManager.AUDIO_PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+
+        val restored = AccountCacheManager.restoreAccountCacheIfNewerSync(context)
+        assertNotNull(restored)
+
+        val reloaded = com.example.data.WaifuGachaStore(context, "offline_local").load()
+        assertEquals(setOf("s1_001", "s1_099"), reloaded.ownedIds)
+        assertEquals(3, reloaded.countFor("s1_001"))
+        assertEquals("s1_099", reloaded.equippedCardId)
+    }
 }

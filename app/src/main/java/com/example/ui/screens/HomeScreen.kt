@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -227,7 +228,7 @@ fun HomeScreen(
             },
             text = {
                 Text(
-                    text = "This permanently resets your local profile, Sovereign coins, unlocked skins, music discs, match history, personal records, saved games, and trophy progress on this device. This cannot be undone.",
+                    text = "This permanently resets your local profile, Sovereign coins, unlocked skins, account frames, music discs, Season 1 card binder, match history, personal records, saved games, and trophy progress on this device. This cannot be undone.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -490,6 +491,18 @@ fun HomeScreen(
                     )
                 }
             }
+
+            // Modern compact progress strip for instant at-a-glance status
+            HomeQuickStatsStrip(
+                bestFloor = profile.bestRogueFloor,
+                totalWins = profile.totalWins,
+                unlockedAchievements = unlockedAchievementsCount,
+                totalAchievements = totalAchievementsCount,
+                binderOwned = gachaOwnedCount,
+                binderTotal = gachaTotalCount,
+                onOpenAchievements = onOpenAchievements,
+                onOpenBinder = onOpenGachaBinder,
+            )
 
             // Slim Resume Bar (only appears when there is an in-progress match)
             if (latestSave != null) {
@@ -1076,6 +1089,16 @@ private fun GachaMainMenuCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (ownedCount.toFloat() / totalCount.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 3.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = equippedCard?.rarity?.accentColor ?: WaifuRarity.MYTHIC.accentColor,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                )
             }
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -1140,3 +1163,91 @@ private fun ClassicSegmentButton(
         }
     }
 }
+
+@Composable
+private fun HomeQuickStatsStrip(
+    bestFloor: Long,
+    totalWins: Long,
+    unlockedAchievements: Int,
+    totalAchievements: Int,
+    binderOwned: Int,
+    binderTotal: Int,
+    onOpenAchievements: () -> Unit,
+    onOpenBinder: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_quick_stats_strip"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        QuickStatTile(
+            label = "Best Floor",
+            value = if (bestFloor > 0L) "F$bestFloor" else "—",
+            accent = BrassGoldBright,
+            modifier = Modifier.weight(1f),
+        )
+        QuickStatTile(
+            label = "Wins",
+            value = totalWins.toString(),
+            accent = EmeraldRelic,
+            modifier = Modifier.weight(1f),
+        )
+        QuickStatTile(
+            label = "Trophies",
+            value = "$unlockedAchievements/$totalAchievements",
+            accent = BrassGoldBright,
+            onClick = onOpenAchievements,
+            modifier = Modifier.weight(1f),
+        )
+        QuickStatTile(
+            label = "Binder",
+            value = "$binderOwned/$binderTotal",
+            accent = WaifuRarity.MYTHIC.accentColor,
+            onClick = onOpenBinder,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun QuickStatTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+        border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.45f)),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+

@@ -11,6 +11,8 @@
         <include domain="sharedpref" path="rogue_checkers_audio_prefs.xml" />
         <include domain="sharedpref" path="rogue_checkers_rival_voices_v1.xml" />
         <include domain="sharedpref" path="rogue_checkers_rival_skins_v1.xml" />
+        <include domain="sharedpref" path="rogue_checkers_account_frames_v1.xml" />
+        <include domain="sharedpref" path="rogue_checkers_waifu_gacha_v1.xml" />
         <include domain="file" path="account_avatar.jpg" />
         <include domain="file" path="rival_portraits" />
         <include domain="file" path="rogue_checkers_accounts" />
@@ -24,6 +26,8 @@
         <include domain="sharedpref" path="rogue_checkers_audio_prefs.xml" />
         <include domain="sharedpref" path="rogue_checkers_rival_voices_v1.xml" />
         <include domain="sharedpref" path="rogue_checkers_rival_skins_v1.xml" />
+        <include domain="sharedpref" path="rogue_checkers_account_frames_v1.xml" />
+        <include domain="sharedpref" path="rogue_checkers_waifu_gacha_v1.xml" />
         <include domain="file" path="account_avatar.jpg" />
         <include domain="file" path="rival_portraits" />
         <include domain="file" path="rogue_checkers_accounts" />

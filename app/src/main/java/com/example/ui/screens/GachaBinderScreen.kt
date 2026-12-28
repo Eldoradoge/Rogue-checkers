@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,14 +30,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -44,16 +52,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +95,15 @@ import com.example.ui.theme.EmeraldRelic
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.ObsidianOutline
 
+private enum class BinderSort(val label: String) {
+    NUMBER("Card #"),
+    RARITY("Rarity ↓"),
+    OWNED_FIRST("Owned First"),
+    COPIES("Copies ↓"),
+    NAME("Name A–Z"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GachaBinderScreen(
     coins: Long,
@@ -96,48 +117,125 @@ fun GachaBinderScreen(
 ) {
     BackHandler { onBack() }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Summon, 1 = Binder (100)
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Summon, 1 = Binder (100)
     var showRatesDialog by remember { mutableStateOf(false) }
-    var inspectedCard by remember { mutableStateOf<WaifuCard?>(null) }
-    var rarityFilter by remember { mutableStateOf<WaifuRarity?>(null) }
-    var ownedOnly by remember { mutableStateOf(false) }
-    var chaseOnly by remember { mutableStateOf(false) }
+    var inspectedCardId by remember { mutableStateOf<String?>(null) }
+    var rarityFilterName by rememberSaveable { mutableStateOf<String?>(null) }
+    val rarityFilter = rarityFilterName?.let { name -> WaifuRarity.entries.firstOrNull { it.name == name } }
+    var ownedOnly by rememberSaveable { mutableStateOf(false) }
+    var missingOnly by rememberSaveable { mutableStateOf(false) }
+    var chaseOnly by rememberSaveable { mutableStateOf(false) }
+    var foilOnly by rememberSaveable { mutableStateOf(false) }
+    var beachOnly by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var sortName by rememberSaveable { mutableStateOf(BinderSort.NUMBER.name) }
+    val sortMode = BinderSort.entries.firstOrNull { it.name == sortName } ?: BinderSort.NUMBER
+    var showRarityBreakdown by rememberSaveable { mutableStateOf(false) }
 
     if (showRatesDialog) {
         DropRatesDialog(onDismiss = { showRatesDialog = false })
     }
 
+    val filteredCards = remember(
+        rarityFilter,
+        ownedOnly,
+        missingOnly,
+        chaseOnly,
+        foilOnly,
+        beachOnly,
+        searchQuery,
+        sortMode,
+        gachaState.ownedIds,
+        gachaState.ownedCounts,
+    ) {
+        val discoveredSecrets = WaifuCardCatalog.secretRelicCards.filter { it.id in gachaState.ownedIds }
+        val pool = discoveredSecrets + WaifuCardCatalog.season1Cards
+        val q = searchQuery.trim().lowercase()
+        val matched = pool.filter { card ->
+            val owned = card.id in gachaState.ownedIds
+            val matchesQuery = q.isEmpty() ||
+                card.name.lowercase().contains(q) ||
+                card.title.lowercase().contains(q) ||
+                card.element.displayName.lowercase().contains(q) ||
+                card.rarity.displayName.lowercase().contains(q) ||
+                card.boost.summary.lowercase().contains(q) ||
+                card.formattedNumber.lowercase().contains(q)
+            (rarityFilter == null || card.rarity == rarityFilter) &&
+                (!ownedOnly || owned) &&
+                (!missingOnly || !owned) &&
+                (!chaseOnly || card.isChase) &&
+                (!foilOnly || card.isFoil) &&
+                (!beachOnly || card.isBeachVariant) &&
+                matchesQuery
+        }
+        when (sortMode) {
+            BinderSort.NUMBER -> matched
+            BinderSort.RARITY -> matched.sortedWith(
+                compareByDescending<WaifuCard> { it.rarity.sortOrder }.thenBy { it.cardNumber },
+            )
+            BinderSort.OWNED_FIRST -> matched.sortedWith(
+                compareByDescending<WaifuCard> { it.id in gachaState.ownedIds }
+                    .thenByDescending { it.rarity.sortOrder }
+                    .thenBy { it.cardNumber },
+            )
+            BinderSort.COPIES -> matched.sortedWith(
+                compareByDescending<WaifuCard> { gachaState.countFor(it.id) }
+                    .thenByDescending { it.rarity.sortOrder }
+                    .thenBy { it.cardNumber },
+            )
+            BinderSort.NAME -> matched.sortedWith(
+                compareBy<WaifuCard> { it.name }.thenByDescending { it.rarity.sortOrder },
+            )
+        }
+    }
+
+    val inspectedCard = inspectedCardId?.let(WaifuCardCatalog::getById)
     inspectedCard?.let { card ->
         val isOwned = card.id in gachaState.ownedIds
         val isEquipped = gachaState.equippedCardId == card.id
+        val indexInList = filteredCards.indexOfFirst { it.id == card.id }
+        val hasPrev = indexInList > 0
+        val hasNext = indexInList >= 0 && indexInList < filteredCards.lastIndex
         WaifuCardDetailDialog(
             card = card,
             isOwned = isOwned,
             isEquipped = isEquipped,
+            ownedCount = gachaState.countFor(card.id),
+            hasPrev = hasPrev,
+            hasNext = hasNext,
+            onPrev = {
+                if (hasPrev) inspectedCardId = filteredCards[indexInList - 1].id
+            },
+            onNext = {
+                if (hasNext) inspectedCardId = filteredCards[indexInList + 1].id
+            },
             onEquipToggle = {
                 onEquipCard(if (isEquipped) null else card.id)
-                inspectedCard = null
+                inspectedCardId = null
             },
-            onDismiss = { inspectedCard = null },
+            onDismiss = { inspectedCardId = null },
         )
     }
 
     if (lastPullResults.isNotEmpty()) {
+        val nextCost = WaifuCardCatalog.costForPullCount(if (lastPullResults.size == 10) 10 else 1)
         WaifuPullRevealDialog(
             results = lastPullResults,
             onEquipCard = { onEquipCard(it.id) },
             onDismiss = onDismissPullResults,
+            canPullAgain = coins >= nextCost,
+            onPullAgain = { count -> onPull(count) },
         )
     }
 
-    val filteredCards = remember(rarityFilter, ownedOnly, chaseOnly, gachaState.ownedIds) {
-        val discoveredSecrets = WaifuCardCatalog.secretRelicCards.filter { it.id in gachaState.ownedIds }
-        val pool = discoveredSecrets + WaifuCardCatalog.season1Cards
-        pool.filter { card ->
-            (rarityFilter == null || card.rarity == rarityFilter) &&
-                (!ownedOnly || card.id in gachaState.ownedIds) &&
-                (!chaseOnly || card.isChase)
-        }
+    val clearFilters: () -> Unit = {
+        rarityFilterName = null
+        ownedOnly = false
+        missingOnly = false
+        chaseOnly = false
+        foilOnly = false
+        beachOnly = false
+        searchQuery = ""
     }
 
     Scaffold(
@@ -151,95 +249,150 @@ fun GachaBinderScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 840.dp),
-        ) {
-            // Top bar
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxSize()
+                    .widthIn(max = 840.dp),
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("gacha_back_button"),
+                // Top bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Home")
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("gacha_back_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Home")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Sovereign Maidens",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Season 1 • ${gachaState.uniqueOwnedCount} / ${WaifuCardCatalog.season1Cards.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassGoldBright,
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = EmeraldRelic.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.45f)),
+                                modifier = Modifier.testTag("binder_saved_pill"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = "Binder progress auto-saved",
+                                        tint = EmeraldRelic,
+                                        modifier = Modifier.size(10.dp),
+                                    )
+                                    Text(
+                                        text = "Saved",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldRelic,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    CoinPill(coins = coins)
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Sovereign Maidens",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+
+                // Equipped card boost banner (visible across both tabs)
+                EquippedCardBanner(
+                    card = gachaState.equippedCard,
+                    onTap = {
+                        gachaState.equippedCard?.let { inspectedCardId = it.id } ?: run { selectedTab = 1 }
+                    },
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+
+                PrimaryTabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = BrassGoldBright,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("Summon Altar", fontWeight = FontWeight.Bold) },
+                        icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("gacha_tab_summon"),
                     )
-                    Text(
-                        text = "Season 1 • ${gachaState.uniqueOwnedCount} / ${WaifuCardCatalog.season1Cards.size} Collected",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BrassGoldBright,
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text("Binder (${gachaState.uniqueOwnedCount}/100)", fontWeight = FontWeight.Bold) },
+                        icon = { Icon(Icons.Filled.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("gacha_tab_binder"),
                     )
                 }
-                CoinPill(coins = coins)
-            }
 
-            // Equipped card boost banner (visible across both tabs)
-            EquippedCardBanner(
-                card = gachaState.equippedCard,
-                onTap = {
-                    gachaState.equippedCard?.let { inspectedCard = it } ?: run { selectedTab = 1 }
-                },
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
-
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = BrassGoldBright,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Summon Altar", fontWeight = FontWeight.Bold) },
-                    icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("gacha_tab_summon"),
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Binder (${gachaState.uniqueOwnedCount}/100)", fontWeight = FontWeight.Bold) },
-                    icon = { Icon(Icons.Filled.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("gacha_tab_binder"),
-                )
+                if (selectedTab == 0) {
+                    SummonAltarTab(
+                        coins = coins,
+                        gachaState = gachaState,
+                        onPull = onPull,
+                        onOpenRates = { showRatesDialog = true },
+                        onInspectFeatured = { inspectedCardId = it.id },
+                    )
+                } else {
+                    BinderGridTab(
+                        cards = filteredCards,
+                        gachaState = gachaState,
+                        rarityFilter = rarityFilter,
+                        ownedOnly = ownedOnly,
+                        missingOnly = missingOnly,
+                        chaseOnly = chaseOnly,
+                        foilOnly = foilOnly,
+                        beachOnly = beachOnly,
+                        searchQuery = searchQuery,
+                        sortMode = sortMode,
+                        showBreakdown = showRarityBreakdown,
+                        onSearchQueryChange = { searchQuery = it },
+                        onCycleSort = {
+                            val entries = BinderSort.entries
+                            val nextIdx = (entries.indexOf(sortMode) + 1) % entries.size
+                            sortName = entries[nextIdx].name
+                        },
+                        onToggleBreakdown = { showRarityBreakdown = !showRarityBreakdown },
+                        onSelectRarity = { rarity ->
+                            rarityFilterName = if (rarityFilter == rarity) null else rarity.name
+                        },
+                        onToggleOwnedOnly = {
+                            ownedOnly = !ownedOnly
+                            if (ownedOnly) missingOnly = false
+                        },
+                        onToggleMissingOnly = {
+                            missingOnly = !missingOnly
+                            if (missingOnly) ownedOnly = false
+                        },
+                        onToggleChaseOnly = { chaseOnly = !chaseOnly },
+                        onToggleFoilOnly = { foilOnly = !foilOnly },
+                        onToggleBeachOnly = { beachOnly = !beachOnly },
+                        onClearFilters = clearFilters,
+                        onCardClick = { inspectedCardId = it.id },
+                    )
+                }
             }
-
-            if (selectedTab == 0) {
-                SummonAltarTab(
-                    coins = coins,
-                    gachaState = gachaState,
-                    onPull = onPull,
-                    onOpenRates = { showRatesDialog = true },
-                    onInspectFeatured = { inspectedCard = it },
-                )
-            } else {
-                BinderGridTab(
-                    cards = filteredCards,
-                    gachaState = gachaState,
-                    rarityFilter = rarityFilter,
-                    ownedOnly = ownedOnly,
-                    chaseOnly = chaseOnly,
-                    onSelectRarity = { rarityFilter = if (rarityFilter == it) null else it },
-                    onToggleOwnedOnly = { ownedOnly = !ownedOnly },
-                    onToggleChaseOnly = { chaseOnly = !chaseOnly },
-                    onCardClick = { inspectedCard = it },
-                )
-            }
-        }
         }
     }
 }
@@ -479,12 +632,12 @@ private fun SummonAltarTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Total Summons: ${gachaState.totalPulls}",
+                        text = "Total Summons: ${gachaState.totalPulls} (${gachaState.totalCopiesOwned} copies)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "Dupes Converted: ${formatCoinCount(gachaState.duplicateCoinsConverted)}¢",
+                        text = "Dupes: +${formatCoinCount(gachaState.duplicateCoinsConverted)}¢",
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldRelic,
                         fontWeight = FontWeight.SemiBold,
@@ -513,7 +666,7 @@ private fun SummonAltarTab(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(78.dp)
+                    .height(80.dp)
                     .testTag("summon_single_button"),
             ) {
                 Column(
@@ -537,9 +690,11 @@ private fun SummonAltarTab(
                         )
                     }
                     Text(
-                        text = "10 separate = 100k",
+                        text = if (canAffordSingle) "10 separate = 100k" else "Need ${formatCoinCount(WaifuCardCatalog.SINGLE_PULL_COST - coins)}¢",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -555,7 +710,7 @@ private fun SummonAltarTab(
                 ),
                 modifier = Modifier
                     .weight(1.15f)
-                    .height(78.dp)
+                    .height(80.dp)
                     .testTag("summon_ten_button"),
             ) {
                 Column(
@@ -590,9 +745,11 @@ private fun SummonAltarTab(
                         )
                     }
                     Text(
-                        text = "Guaranteed Epic+ slot",
+                        text = if (canAffordTen) "Guaranteed Epic+ slot" else "Need ${formatCoinCount(WaifuCardCatalog.TEN_PULL_COST - coins)}¢",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -623,13 +780,28 @@ private fun BinderGridTab(
     gachaState: WaifuGachaState,
     rarityFilter: WaifuRarity?,
     ownedOnly: Boolean,
+    missingOnly: Boolean,
     chaseOnly: Boolean,
+    foilOnly: Boolean,
+    beachOnly: Boolean,
+    searchQuery: String,
+    sortMode: BinderSort,
+    showBreakdown: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onCycleSort: () -> Unit,
+    onToggleBreakdown: () -> Unit,
     onSelectRarity: (WaifuRarity) -> Unit,
     onToggleOwnedOnly: () -> Unit,
+    onToggleMissingOnly: () -> Unit,
     onToggleChaseOnly: () -> Unit,
+    onToggleFoilOnly: () -> Unit,
+    onToggleBeachOnly: () -> Unit,
+    onClearFilters: () -> Unit,
     onCardClick: (WaifuCard) -> Unit,
 ) {
     val progress = gachaState.uniqueOwnedCount.toFloat() / WaifuCardCatalog.season1Cards.size.toFloat()
+    val hasActiveFilters = rarityFilter != null || ownedOnly || missingOnly || chaseOnly ||
+        foilOnly || beachOnly || searchQuery.isNotBlank()
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -645,21 +817,53 @@ private fun BinderGridTab(
             ) {
                 Text(
                     text = buildString {
-                        append("Binder Completion: ${gachaState.uniqueOwnedCount} / 100")
+                        append("Binder: ${gachaState.uniqueOwnedCount} / 100")
                         if (gachaState.secretRelicsOwnedCount > 0) {
-                            append(" • +${gachaState.secretRelicsOwnedCount} Secret Relic")
+                            append(" • +${gachaState.secretRelicsOwnedCount} Relic")
                         }
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = if (gachaState.secretRelicsOwnedCount > 0) WaifuRarity.RELIC.accentColor else BrassGoldBright,
                 )
-                Text(
-                    text = "${(progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = EmeraldRelic,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "${(progress * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = EmeraldRelic,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onToggleBreakdown)
+                            .testTag("binder_breakdown_toggle"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Stats",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                imageVector = if (showBreakdown) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (showBreakdown) "Hide rarity breakdown" else "Show rarity breakdown",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
             LinearProgressIndicator(
                 progress = { progress },
@@ -670,6 +874,129 @@ private fun BinderGridTab(
                 color = BrassGoldBright,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             )
+
+            AnimatedVisibility(visible = showBreakdown) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WaifuRarity.entries
+                            .filter { !it.isSecret || gachaState.secretRelicsOwnedCount > 0 }
+                            .forEach { rarity ->
+                                val pool = if (rarity.isSecret) WaifuCardCatalog.secretRelicCards else WaifuCardCatalog.season1Cards.filter { it.rarity == rarity }
+                                val owned = pool.count { it.id in gachaState.ownedIds }
+                                val frac = if (pool.isEmpty()) 0f else owned.toFloat() / pool.size.toFloat()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = if (rarity.isSecret) "Relic" else rarity.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = rarity.accentColor,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.width(68.dp),
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp)),
+                                        color = rarity.accentColor,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    )
+                                    Text(
+                                        text = "$owned/${pool.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(42.dp),
+                                    )
+                                }
+                            }
+                    }
+                }
+            }
+
+            // Modern Search + Sort bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = {
+                        Text(
+                            "Search name, element, or boost…",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.testTag("binder_search_clear"),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Clear,
+                                    contentDescription = "Clear search",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrassGold,
+                        unfocusedBorderColor = ObsidianOutline.copy(alpha = 0.55f),
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("binder_search_input"),
+                )
+                OutlinedButton(
+                    onClick = onCycleSort,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(52.dp)
+                        .testTag("binder_sort_button"),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = "Sort binder",
+                        modifier = Modifier.size(16.dp),
+                        tint = BrassGoldBright,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = sortMode.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BrassGoldBright,
+                        maxLines = 1,
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -682,6 +1009,11 @@ private fun BinderGridTab(
                     label = { Text("Owned") },
                 )
                 FilterChip(
+                    selected = missingOnly,
+                    onClick = onToggleMissingOnly,
+                    label = { Text("Missing") },
+                )
+                FilterChip(
                     selected = chaseOnly,
                     onClick = onToggleChaseOnly,
                     label = { Text("Chase ★") },
@@ -690,19 +1022,37 @@ private fun BinderGridTab(
                         selectedLabelColor = WaifuRarity.MYTHIC.accentColor,
                     ),
                 )
+                FilterChip(
+                    selected = foilOnly,
+                    onClick = onToggleFoilOnly,
+                    label = { Text("Foil") },
+                )
+                FilterChip(
+                    selected = beachOnly,
+                    onClick = onToggleBeachOnly,
+                    label = { Text("Beach") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF2EDBFF).copy(alpha = 0.24f),
+                        selectedLabelColor = Color(0xFF4CF0FF),
+                    ),
+                )
                 WaifuRarity.entries
                     .filter { !it.isSecret || gachaState.secretRelicsOwnedCount > 0 }
                     .forEach { rarity ->
-                    FilterChip(
-                        selected = rarityFilter == rarity,
-                        onClick = { onSelectRarity(rarity) },
-                        label = { Text(if (rarity.isSecret) "Relic ★" else rarity.displayName) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = rarity.accentColor.copy(alpha = 0.25f),
-                            selectedLabelColor = rarity.accentColor,
-                        ),
-                    )
-                }
+                        val pool = if (rarity.isSecret) WaifuCardCatalog.secretRelicCards else WaifuCardCatalog.season1Cards.filter { it.rarity == rarity }
+                        val owned = pool.count { it.id in gachaState.ownedIds }
+                        FilterChip(
+                            selected = rarityFilter == rarity,
+                            onClick = { onSelectRarity(rarity) },
+                            label = {
+                                Text("${if (rarity.isSecret) "Relic ★" else rarity.displayName} $owned/${pool.size}")
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = rarity.accentColor.copy(alpha = 0.25f),
+                                selectedLabelColor = rarity.accentColor,
+                            ),
+                        )
+                    }
             }
         }
 
@@ -713,11 +1063,34 @@ private fun BinderGridTab(
                     .padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "No Season 1 cards match those filters yet. Pull at the Summon Altar!",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CollectionsBookmark,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Text(
+                        text = if (hasActiveFilters) {
+                            "No cards match your search or filters."
+                        } else {
+                            "Your binder is empty. Pull at the Summon Altar to begin!"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (hasActiveFilters) {
+                        TextButton(
+                            onClick = onClearFilters,
+                            modifier = Modifier.testTag("binder_clear_filters_button"),
+                        ) {
+                            Text("Clear Filters", color = BrassGoldBright, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         } else {
             LazyVerticalGrid(
@@ -734,6 +1107,7 @@ private fun BinderGridTab(
                         card = card,
                         isOwned = card.id in gachaState.ownedIds,
                         isEquipped = gachaState.equippedCardId == card.id,
+                        ownedCount = gachaState.countFor(card.id),
                         onClick = { onCardClick(card) },
                     )
                 }

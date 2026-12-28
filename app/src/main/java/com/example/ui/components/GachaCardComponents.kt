@@ -35,11 +35,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -200,6 +203,7 @@ fun WaifuBinderCardTile(
     isEquipped: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    ownedCount: Int = if (isOwned) 1 else 0,
 ) {
     val borderColor = when {
         isEquipped -> BrassGoldBright
@@ -226,7 +230,7 @@ fun WaifuBinderCardTile(
                     showShimmer = card.isChase || card.rarity == WaifuRarity.MYTHIC,
                     modifier = Modifier.fillMaxSize(),
                 )
-                // Top badges: card number + chase/equipped
+                // Top badges: card number + copy count + chase/equipped
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -234,17 +238,36 @@ fun WaifuBinderCardTile(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.68f),
-                        shape = RoundedCornerShape(5.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = card.formattedNumber,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.68f),
+                            shape = RoundedCornerShape(5.dp),
+                        ) {
+                            Text(
+                                text = card.formattedNumber,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                        if (ownedCount > 1) {
+                            Surface(
+                                color = EmeraldRelic.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(5.dp),
+                            ) {
+                                Text(
+                                    text = "×$ownedCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
                     }
                     when {
                         isEquipped -> Icon(
@@ -389,6 +412,11 @@ fun WaifuCardDetailDialog(
     isEquipped: Boolean,
     onEquipToggle: () -> Unit,
     onDismiss: () -> Unit,
+    ownedCount: Int = if (isOwned) 1 else 0,
+    hasPrev: Boolean = false,
+    hasNext: Boolean = false,
+    onPrev: () -> Unit = {},
+    onNext: () -> Unit = {},
 ) {
     val boostLines = remember(card) { card.boost.detailLines() }
     val exactRate = remember(card) { WaifuCardCatalog.exactCardRatePct(card) }
@@ -400,7 +428,7 @@ fun WaifuCardDetailDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 680.dp),
+                .heightIn(max = 700.dp),
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.5.dp, card.rarity.accentColor.copy(alpha = 0.85f)),
@@ -416,11 +444,40 @@ fun WaifuCardDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Season ${card.season} • ${card.formattedNumber}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (hasPrev || hasNext) {
+                            IconButton(
+                                onClick = onPrev,
+                                enabled = hasPrev,
+                                modifier = Modifier.testTag("waifu_detail_prev"),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Previous card",
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Season ${card.season} • ${card.formattedNumber}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (hasPrev || hasNext) {
+                            IconButton(
+                                onClick = onNext,
+                                enabled = hasNext,
+                                modifier = Modifier.testTag("waifu_detail_next"),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Next card",
+                                )
+                            }
+                        }
+                    }
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("close_waifu_detail"),
@@ -494,6 +551,7 @@ fun WaifuCardDetailDialog(
                     if (card.isFoil) SmallTag(card.foilLabel ?: "FOIL", Color(0xFFE6FAFF))
                     if (card.isBeachVariant) SmallTag("BEACH EPISODE", Color(0xFF4CF0FF))
                     if (card.isChase) SmallTag("CHASE CARD", Color(0xFFFF5A9E))
+                    if (isOwned && ownedCount > 0) SmallTag("Copies: ×$ownedCount", EmeraldRelic)
                     SmallTag("Rate: ${formatRatePct(exactRate)}", EmeraldRelic)
                 }
 
@@ -609,10 +667,13 @@ fun WaifuPullRevealDialog(
     results: List<WaifuPullResult>,
     onEquipCard: (WaifuCard) -> Unit,
     onDismiss: () -> Unit,
+    canPullAgain: Boolean = false,
+    onPullAgain: ((Int) -> Unit)? = null,
 ) {
     val totalRefund = remember(results) { results.sumOf { it.coinsRefunded } }
     val newCount = remember(results) { results.count { it.isNew } }
     val best = remember(results) { results.maxByOrNull { it.card.rarity.sortOrder } }
+    val pullCount = results.size
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -809,6 +870,32 @@ fun WaifuPullRevealDialog(
                                 .height(48.dp),
                         ) {
                             Text("Equip Best", maxLines = 1)
+                        }
+                    }
+                    if (onPullAgain != null && canPullAgain) {
+                        OutlinedButton(
+                            onClick = {
+                                onPullAgain(if (pullCount == 10) 10 else 1)
+                            },
+                            border = BorderStroke(1.dp, BrassGold),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("pull_again_button"),
+                        ) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = null,
+                                tint = BrassGoldBright,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (pullCount == 10) "10×" else "1×",
+                                color = BrassGoldBright,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
                         }
                     }
                     Button(
