@@ -6,8 +6,9 @@ import kotlin.random.Random
 
 /**
  * Rarity tiers for Season 1 Sovereign Maidens collectible cards.
- * Attire progresses tastefully from heavy gothic vanguard armor down to
- * light scout gear, ceremonial court gowns, and ethereal celestial vestments.
+ * Each unique character has dedicated portrait artwork; higher-rarity cards
+ * of the same character are explicitly styled as Foil upgrades, and the top
+ * two rarities (Mythic & Secret Relic) feature Summer Beach Episode variants.
  */
 enum class WaifuRarity(
     val displayName: String,
@@ -21,7 +22,7 @@ enum class WaifuRarity(
 ) {
     COMMON(
         displayName = "Common",
-        attireTierLabel = "Plate Vanguard",
+        attireTierLabel = "Vanguard Edition",
         dropRatePct = 57.92,
         duplicateRefundCoins = 1_500L,
         accentColor = Color(0xFF9BA7B4),
@@ -30,7 +31,7 @@ enum class WaifuRarity(
     ),
     RARE(
         displayName = "Rare",
-        attireTierLabel = "Scout Brigandine",
+        attireTierLabel = "Prism Foil",
         dropRatePct = 27.0,
         duplicateRefundCoins = 3_500L,
         accentColor = Color(0xFF3CC48D),
@@ -39,7 +40,7 @@ enum class WaifuRarity(
     ),
     EPIC(
         displayName = "Epic",
-        attireTierLabel = "Court Ceremonial",
+        attireTierLabel = "Royal Foil",
         dropRatePct = 11.0,
         duplicateRefundCoins = 7_500L,
         accentColor = Color(0xFFB36CFF),
@@ -48,7 +49,7 @@ enum class WaifuRarity(
     ),
     LEGENDARY(
         displayName = "Legendary",
-        attireTierLabel = "Starlight Vestment",
+        attireTierLabel = "Gilded Foil",
         dropRatePct = 3.4,
         duplicateRefundCoins = 15_000L,
         accentColor = Color(0xFFFFB53D),
@@ -57,7 +58,7 @@ enum class WaifuRarity(
     ),
     MYTHIC(
         displayName = "Mythic",
-        attireTierLabel = "Celestial Sovereign",
+        attireTierLabel = "Beach Episode Foil",
         dropRatePct = 0.6,
         duplicateRefundCoins = 30_000L,
         accentColor = Color(0xFFFF5A9E),
@@ -66,7 +67,7 @@ enum class WaifuRarity(
     ),
     RELIC(
         displayName = "Relic",
-        attireTierLabel = "Secret Relic",
+        attireTierLabel = "Secret Beach Relic",
         dropRatePct = 0.08,
         duplicateRefundCoins = 60_000L,
         accentColor = Color(0xFF4CF0FF),
@@ -156,6 +157,9 @@ data class WaifuCard(
     val attireDescription: String,
     val boost: WaifuBoost,
     val isSecret: Boolean = false,
+    val isFoil: Boolean = false,
+    val foilLabel: String? = null,
+    val isBeachVariant: Boolean = false,
 ) {
     val formattedNumber: String
         get() = if (isSecret) "R${cardNumber.toString().padStart(2, '0')}" else "#${cardNumber.toString().padStart(3, '0')}"
@@ -174,12 +178,20 @@ data class WaifuRollOutcome(
     val totalRefundCoins: Long,
 )
 
+private data class CharacterSpec(
+    val name: String,
+    val title: String,
+    val element: WaifuElement,
+    val portraitKey: String,
+    val attireDescription: String,
+)
+
 /**
- * Season 1: Sovereign Maidens — 100 collectible anime cards.
- * - Single Pull: 10,000 Sovereigns
- * - 10× Pull: 90,000 Sovereigns (10% discount from 100,000)
- * - Duplicate pulls automatically convert into Sovereign coins.
- * - Hard pity guarantees a Mythic card on the 50th pull without one.
+ * Season 1: Sovereign Maidens — 100 listed collectible cards + 2 unlisted Secret Relics.
+ * - Every distinct character name maps 1:1 to its own unique portrait artwork.
+ * - Upgraded cards sharing the same character name are explicitly Foil editions.
+ * - The top two rarities (Mythic & Secret Relic) feature Summer Beach Episode variants.
+ * - Single Pull: 10,000 Sovereigns | 10× Pull: 90,000 Sovereigns (10% discount).
  */
 object WaifuCardCatalog {
     const val SEASON_NUMBER = 1
@@ -194,23 +206,41 @@ object WaifuCardCatalog {
     }
 
     fun portraitResFor(card: WaifuCard): Int = when (card.portraitKey) {
+        // 20 unique listed character portraits
         "vanguard" -> R.drawable.img_waifu_vanguard_1798493922939
+        "valeria" -> R.drawable.img_waifu_valeria_1798497902967
+        "isolde" -> R.drawable.img_waifu_isolde_1798497905058
+        "freya" -> R.drawable.img_waifu_freya_1798497903354
+        "brigitte" -> R.drawable.img_waifu_brigitte_1798497920060
+        "dahlia" -> R.drawable.img_waifu_dahlia_1798497919132
         "scout" -> R.drawable.img_waifu_scout_1798493923988
+        "sable" -> R.drawable.img_waifu_sable_1798497905540
+        "iris" -> R.drawable.img_waifu_iris_1798497918185
+        "lyra" -> R.drawable.img_waifu_lyra_1798497904996
         "court" -> R.drawable.img_waifu_court_1798493924221
-        "celestial" -> R.drawable.img_waifu_celestial_1798493923752
+        "katarina" -> R.drawable.img_waifu_katarina_1798497905775
+        "morgana" -> R.drawable.img_waifu_morgana_1798497919122
+        "natasha" -> R.drawable.img_waifu_natasha_1798497918397
+        "elysia" -> R.drawable.img_waifu_elysia_1798497920052
         "aurelia" -> R.drawable.img_rival_aurelia_1798339319506
         "carmilla" -> R.drawable.img_rival_carmilla_1798339320294
         "celeste" -> R.drawable.img_rival_celeste_1798339321482
         "vespera" -> R.drawable.img_rival_vespera_1798339320063
-        "relic_ribbon" -> R.drawable.img_waifu_relic_ribbon_1798494918208
-        "relic_nature" -> R.drawable.img_waifu_relic_nature_1798494918854
+        "celestial" -> R.drawable.img_waifu_celestial_1798493923752
+        // Top 2 rarity Beach Episode portraits (4 Mythic + 2 Secret Relic)
+        "beach_lumia" -> R.drawable.img_waifu_beach_lumia_1798497934443
+        "beach_aurelia" -> R.drawable.img_waifu_beach_aurelia_1798497935095
+        "beach_carmilla" -> R.drawable.img_waifu_beach_carmilla_1798497935760
+        "beach_vespera" -> R.drawable.img_waifu_beach_vespera_1798497937254
+        "beach_relic_vaelora" -> R.drawable.img_waifu_beach_vaelora_1798497936683
+        "beach_relic_sylphira" -> R.drawable.img_waifu_beach_sylphira_1798497935965
         else -> R.drawable.img_waifu_vanguard_1798493922939
     }
 
     /** Listed 100-card checklist for Season 1. */
     val season1Cards: List<WaifuCard> by lazy { buildSeason1Cards() }
 
-    /** Two secret unlisted Relic Rare cards for Season 1. */
+    /** Two secret unlisted Relic Rare Beach Episode cards for Season 1. */
     val secretRelicCards: List<WaifuCard> by lazy { buildSecretRelicCards() }
 
     /** Full summonable pool including the 100 listed cards and secret Relics. */
@@ -230,17 +260,13 @@ object WaifuCardCatalog {
 
     fun getById(id: String?): WaifuCard? = id?.let { cardsById[it] }
 
-    /**
-     * Exact single-pull drop percentage for an individual card before pity.
-     */
+    /** Exact single-pull drop percentage for an individual card before pity. */
     fun exactCardRatePct(card: WaifuCard): Double {
         val totalWeight = totalWeightByRarity[card.rarity]?.takeIf { it > 0 } ?: return 0.0
         return card.rarity.dropRatePct * (card.pullWeight.toDouble() / totalWeight.toDouble())
     }
 
-    /**
-     * Applies an equipped card's Roguelike bonuses on top of aggregated floor modifiers.
-     */
+    /** Applies an equipped card's Roguelike bonuses on top of aggregated floor modifiers. */
     fun applyBoost(base: AggregatedModifiers, card: WaifuCard?): AggregatedModifiers {
         val b = card?.boost ?: return base
         return base.copy(
@@ -273,7 +299,7 @@ object WaifuCardCatalog {
     /**
      * Rolls [count] cards using exact rarity percentages, weighted chase odds,
      * a guaranteed EPIC+ slot on 10× pulls if none rolled naturally, and hard
-     * pity guaranteeing a MYTHIC card on the [PITY_LIMIT]th pull.
+     * pity guaranteeing a MYTHIC card on the [PITY_LIMIT]th pull without one.
      * Duplicate pulls of already-owned cards convert directly into Sovereign coins.
      */
     fun rollPulls(
@@ -353,54 +379,36 @@ object WaifuCardCatalog {
         return pool.last()
     }
 
+    /** 20 unique heroines — each guaranteed its own distinct portrait key. */
+    private val season1Roster: List<CharacterSpec> = listOf(
+        CharacterSpec("Seraphina", "Iron Wall Vanguard", WaifuElement.AEGIS, "vanguard", "Full heavy gothic steel plate with layered gauntlets and heraldic cape."),
+        CharacterSpec("Valeria", "Crimson Halberdier", WaifuElement.PYRE, "valeria", "Ember-trimmed crimson plate armor and fur-lined fortress cloak."),
+        CharacterSpec("Isolde", "Cathedral Shield-Maiden", WaifuElement.CROWN, "isolde", "Ornate ivory-and-gold plate armor with royal blue heraldic tabard."),
+        CharacterSpec("Freya", "Frostspire Valkyrie", WaifuElement.ARCANA, "freya", "Sapphire frost-forged armor with winged circlet and translucent ice cape."),
+        CharacterSpec("Brigitte", "Forgeborn Lancer", WaifuElement.PYRE, "brigitte", "Dark-iron and brass smith-knight plate with leather sash and goggles."),
+        CharacterSpec("Dahlia", "Rose-Thorn Knight", WaifuElement.ECLIPSE, "dahlia", "Floral-engraved black and crimson gothic plate with rose hairpiece."),
+        CharacterSpec("Aelith", "Briarwood Outrider", WaifuElement.SHADOW, "scout", "Supple leather brigandine, agile boots, and hooded emerald cloak."),
+        CharacterSpec("Sable", "Midnight Blade", WaifuElement.SHADOW, "sable", "Charcoal leather brigandine with silver buckles and plum scarf."),
+        CharacterSpec("Iris", "Moonmoss Ranger", WaifuElement.ARCANA, "iris", "Emerald and bronze scout armor with leaf-trimmed ranger hood."),
+        CharacterSpec("Lyra", "Sanctum Harpist", WaifuElement.CROWN, "lyra", "White and brass ceremonial cuirass over a navy tunic and golden sash."),
+        CharacterSpec("Anastasia", "Velvet Duchess", WaifuElement.CROWN, "court", "Fitted velvet ceremonial gown embroidered with gold filigree and lace."),
+        CharacterSpec("Katarina", "Crimson Duelist", WaifuElement.PYRE, "katarina", "Tailored burgundy velvet coat-dress with gold lace cuffs and gloves."),
+        CharacterSpec("Morgana", "Raven Sorceress", WaifuElement.SHADOW, "morgana", "Feathered obsidian-and-violet rune robe with wide-brimmed witch hat."),
+        CharacterSpec("Natasha", "Sapphire Ice Duchess", WaifuElement.AEGIS, "natasha", "Royal sapphire velvet gown trimmed with ermine fur and frost brooch."),
+        CharacterSpec("Elysia", "Starweave Cleric", WaifuElement.CROWN, "elysia", "White and gold sanctuary vestments framed by a radiant sun-star halo."),
+        CharacterSpec("Aurelia", "Sunspire Noble", WaifuElement.CROWN, "aurelia", "Imperial rose-and-gold court uniform adorned with gilded pauldrons."),
+        CharacterSpec("Carmilla", "Scarlet Nocturne", WaifuElement.ECLIPSE, "carmilla", "Velvet crimson gothic mantle accented with gilded rose clasps."),
+        CharacterSpec("Celeste", "Prism Seraphim", WaifuElement.ARCANA, "celeste", "Prismatic sapphire-and-ivory silk vestments with crystalline accents."),
+        CharacterSpec("Vespera", "Velvet Eclipse", WaifuElement.SHADOW, "vespera", "Twilight violet court robes shimmering with silver crescent embroidery."),
+        CharacterSpec("Lumia", "Astral Sovereign", WaifuElement.ARCANA, "celestial", "Weightless starlight silk vestment accented with crystal wings and halo."),
+    )
+
     private fun buildSeason1Cards(): List<WaifuCard> {
         val cards = mutableListOf<WaifuCard>()
         var number = 1
 
-        // ── COMMON (40 cards, 58.0% total — Plate Vanguard full gothic armor) ──
-        val commonSpecs = listOf(
-            Triple("Seraphina", "Iron Wall Squire", WaifuElement.AEGIS),
-            Triple("Valeria", "Crimson Gatekeeper", WaifuElement.PYRE),
-            Triple("Isolde", "Ashford Halberdier", WaifuElement.AEGIS),
-            Triple("Brunhilde", "Oaken Bastion", WaifuElement.CROWN),
-            Triple("Klara", "Citadel Lancer", WaifuElement.AEGIS),
-            Triple("Helga", "Hearthfire Guard", WaifuElement.PYRE),
-            Triple("Beatrix", "Gilded Banneret", WaifuElement.CROWN),
-            Triple("Mireille", "Watchtower Sentry", WaifuElement.SHADOW),
-            Triple("Freya", "Frostpike Shield", WaifuElement.ARCANA),
-            Triple("Astrid", "Northern Phalanx", WaifuElement.AEGIS),
-            Triple("Camille", "Sanctum Halberd", WaifuElement.CROWN),
-            Triple("Helena", "Sunsteel Novice", WaifuElement.PYRE),
-            Triple("Ingrid", "Stormwall Knight", WaifuElement.AEGIS),
-            Triple("Liselotte", "Silverthorn Guard", WaifuElement.ECLIPSE),
-            Triple("Margaux", "Bellwether Warden", WaifuElement.CROWN),
-            Triple("Nadia", "Emberforged Page", WaifuElement.PYRE),
-            Triple("Odette", "Moatkeeper Sentinel", WaifuElement.ARCANA),
-            Triple("Petra", "Granite Bulwark", WaifuElement.AEGIS),
-            Triple("Rosalind", "Rose-Iron Lancer", WaifuElement.ECLIPSE),
-            Triple("Sigrid", "Blackiron Herald", WaifuElement.SHADOW),
-            Triple("Tamsin", "Rampart Archer", WaifuElement.SHADOW),
-            Triple("Ursula", "Brimstone Shield", WaifuElement.PYRE),
-            Triple("Vivienne", "Crowned Vanguard", WaifuElement.CROWN),
-            Triple("Wanda", "Keepblade Recruit", WaifuElement.AEGIS),
-            Triple("Yvette", "Starward Squire", WaifuElement.ARCANA),
-            Triple("Zelda", "Runesteel Guard", WaifuElement.ARCANA),
-            Triple("Adeline", "Vowkeeper Knight", WaifuElement.CROWN),
-            Triple("Brigitte", "Cinderwall Pikeman", WaifuElement.PYRE),
-            Triple("Colette", "Duskiron Sentry", WaifuElement.SHADOW),
-            Triple("Dahlia", "Thornplate Warden", WaifuElement.ECLIPSE),
-            Triple("Elinor", "Highgate Shield", WaifuElement.AEGIS),
-            Triple("Fiora", "Ambercrest Lancer", WaifuElement.PYRE),
-            Triple("Giselle", "Marble Bastion", WaifuElement.CROWN),
-            Triple("Hilda", "Ironclad Steward", WaifuElement.AEGIS),
-            Triple("Jolene", "Nightwatch Guard", WaifuElement.SHADOW),
-            Triple("Katrin", "Vaultkeeper Plate", WaifuElement.CROWN),
-            Triple("Leona", "Dawnshield Maiden", WaifuElement.PYRE),
-            Triple("Melina", "Frostward Page", WaifuElement.ARCANA),
-            Triple("Noelle", "Chantry Sentinel", WaifuElement.ECLIPSE),
-            Triple("Ophelia", "Paleiron Lancer", WaifuElement.ARCANA),
-        )
-        commonSpecs.forEachIndexed { idx, (name, title, elem) ->
+        // ── COMMON (40 cards, 57.92% total): 20 Base + 20 Silver Foil Upgrades ──
+        season1Roster.forEachIndexed { idx, spec ->
             val boost = when (idx % 5) {
                 0 -> WaifuBoost("+1 Shield • +3% Loot", bonusShields = 1, bonusRewardPct = 3)
                 1 -> WaifuBoost("+1 Pawn • +2% Loot", bonusExtraPawns = 1, bonusRewardPct = 2)
@@ -412,258 +420,171 @@ object WaifuCardCatalog {
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number++,
                 season = SEASON_NUMBER,
-                name = name,
-                title = title,
+                name = spec.name,
+                title = spec.title,
                 rarity = WaifuRarity.COMMON,
-                element = elem,
-                portraitKey = if (idx % 7 == 6) "aurelia" else "vanguard",
+                element = spec.element,
+                portraitKey = spec.portraitKey,
                 isChase = false,
                 pullWeight = 10,
-                attireDescription = "Full heavy gothic steel plate with layered gauntlets and heraldic cape.",
+                attireDescription = spec.attireDescription,
                 boost = boost,
             )
         }
-
-        // ── RARE (28 cards, 27.0% total — Scout Brigandine light leather & cloak) ──
-        val rareSpecs = listOf(
-            Triple("Aelith", "Briarwood Outrider", WaifuElement.SHADOW),
-            Triple("Celine", "Lantern Trailblazer", WaifuElement.PYRE),
-            Triple("Delphine", "Velvet Dagger", WaifuElement.SHADOW),
-            Triple("Evangeline", "Silverleaf Scout", WaifuElement.ARCANA),
-            Triple("Faye", "Galewing Courier", WaifuElement.ARCANA),
-            Triple("Greta", "Crimson Hawk", WaifuElement.PYRE),
-            Triple("Hannah", "Citadel Ranger", WaifuElement.AEGIS),
-            Triple("Iris", "Twilight Tracker", WaifuElement.SHADOW),
-            Triple("Juliette", "Moonmoss Rogue", WaifuElement.ECLIPSE),
-            Triple("Kaia", "Emberveil Archer", WaifuElement.PYRE),
-            Triple("Linnea", "Frostbriar Blade", WaifuElement.ARCANA),
-            Triple("Maeve", "Hollowstep Spy", WaifuElement.SHADOW),
-            Triple("Nora", "Brasswing Lancer", WaifuElement.CROWN),
-            Triple("Phoebe", "Sunridge Scout", WaifuElement.CROWN),
-            Triple("Quinn", "Obsidian Fang", WaifuElement.SHADOW),
-            Triple("Rhea", "Saffron Skirmisher", WaifuElement.PYRE),
-            Triple("Sable", "Ravencloak Shade", WaifuElement.ECLIPSE),
-            Triple("Talia", "Aegis Duelist", WaifuElement.AEGIS),
-            Triple("Vesper", "Duskpath Runner", WaifuElement.SHADOW),
-            Triple("Wren", "Whispering Bolt", WaifuElement.ARCANA),
-            Triple("Xena", "Ironfeather Guide", WaifuElement.AEGIS),
-            Triple("Ysolde", "Scarlet Trickster", WaifuElement.ECLIPSE),
-            Triple("Zara", "Guildmaster Scout", WaifuElement.CROWN),
-            Triple("Annette", "Lacewind Blade", WaifuElement.ARCANA),
-            // 4 Rare chase cards (weight 5)
-            Triple("Kestrel", "Midnight Backstab", WaifuElement.SHADOW),
-            Triple("Mirabel", "Gilded Shadow", WaifuElement.CROWN),
-            Triple("Saffira", "Sapphire Corsair", WaifuElement.ARCANA),
-            Triple("Cinder", "Ashbloom Viper", WaifuElement.PYRE),
-        )
-        rareSpecs.forEachIndexed { idx, (name, title, elem) ->
-            val isChase = idx >= 24
-            val boost = when {
-                isChase && idx % 2 == 0 -> WaifuBoost(
-                    "+1 Assassin • +6% Loot",
-                    bonusAssassins = 1,
-                    bonusRewardPct = 6,
-                )
-                isChase -> WaifuBoost(
-                    "+1 Free Reroll • +8% Loot",
-                    bonusFreeRerolls = 1,
-                    bonusRewardPct = 8,
-                )
-                idx % 4 == 0 -> WaifuBoost("+1 Knight • +5% Loot", bonusKnights = 1, bonusRewardPct = 5)
-                idx % 4 == 1 -> WaifuBoost("+1 Shield • +1 Thorn • +4% Loot", bonusShields = 1, bonusThornTargets = 1, bonusRewardPct = 4)
-                idx % 4 == 2 -> WaifuBoost("Backstep • +6% Loot", bonusBackstep = true, bonusRewardPct = 6)
-                else -> WaifuBoost("+1 Opening Smite • +5% Loot", bonusOpeningSmite = 1, bonusRewardPct = 5)
+        season1Roster.forEachIndexed { idx, spec ->
+            val boost = when (idx % 5) {
+                0 -> WaifuBoost("+1 Shield • +4% Loot", bonusShields = 1, bonusRewardPct = 4)
+                1 -> WaifuBoost("+1 Pawn • +4% Loot", bonusExtraPawns = 1, bonusRewardPct = 4)
+                2 -> WaifuBoost("+1 Thorn • +4% Loot", bonusThornTargets = 1, bonusRewardPct = 4)
+                3 -> WaifuBoost("+1 Freeze Start • +4% Loot", bonusOpeningFreeze = 1, bonusRewardPct = 4)
+                else -> WaifuBoost("+6% Loot • +1 Shield on Crown", bonusRewardPct = 6, bonusShieldOnCrown = 1)
             }
             cards += WaifuCard(
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number++,
                 season = SEASON_NUMBER,
-                name = name,
-                title = title,
-                rarity = WaifuRarity.RARE,
-                element = elem,
-                portraitKey = when {
-                    idx % 6 == 5 -> "vespera"
-                    idx % 8 == 7 -> "carmilla"
-                    else -> "scout"
-                },
-                isChase = isChase,
-                pullWeight = if (isChase) 5 else 10,
-                attireDescription = "Supple leather brigandine, agile thigh boots, and a hooded forest cloak.",
+                name = spec.name,
+                title = "${spec.title} (Silver Foil)",
+                rarity = WaifuRarity.COMMON,
+                element = spec.element,
+                portraitKey = spec.portraitKey,
+                isChase = false,
+                pullWeight = 10,
+                attireDescription = "${spec.attireDescription} Finished with shimmering silver foil.",
                 boost = boost,
+                isFoil = true,
+                foilLabel = "SILVER FOIL",
             )
         }
 
-        // ── EPIC (18 cards, 11.0% total — Court Ceremonial velvet & lace gown) ──
-        val epicSpecs = listOf(
-            Triple("Anastasia", "Velvet Duchess", WaifuElement.CROWN),
-            Triple("Belladonna", "Nocturne Cantor", WaifuElement.ECLIPSE),
-            Triple("Cordelia", "Amethyst Oracle", WaifuElement.ARCANA),
-            Triple("Desiree", "Roseglass Mystic", WaifuElement.ECLIPSE),
-            Triple("Esmeralda", "Gilded Enchantress", WaifuElement.CROWN),
-            Triple("Florentia", "Candlelit Countess", WaifuElement.PYRE),
-            Triple("Genevieve", "Opal Archivist", WaifuElement.ARCANA),
-            Triple("Hortense", "Bastion Matriarch", WaifuElement.AEGIS),
-            Triple("Isabeau", "Phantom Violinist", WaifuElement.SHADOW),
-            Triple("Josephine", "Imperial Confidant", WaifuElement.CROWN),
-            Triple("Katarina", "Crimson Masquerade", WaifuElement.PYRE),
-            Triple("Lucretia", "Moonlit Alchemist", WaifuElement.ARCANA),
-            Triple("Morgana", "Nightveil Sorceress", WaifuElement.SHADOW),
-            Triple("Natasha", "Frostsilk Baroness", WaifuElement.AEGIS),
-            // 4 Epic chase cards (weight 3)
-            Triple("Octavia", "Sovereign's Hand", WaifuElement.CROWN),
-            Triple("Persephone", "Ashen Waltz", WaifuElement.ECLIPSE),
-            Triple("Ravenna", "Cursed Velvet", WaifuElement.SHADOW),
-            Triple("Sybilla", "Astral Cardweaver", WaifuElement.ARCANA),
-        )
-        epicSpecs.forEachIndexed { idx, (name, title, elem) ->
+        // ── RARE (28 cards, 27.0% total): 20 Prism Foil + 8 Chase Emerald Foil ──
+        season1Roster.forEachIndexed { idx, spec ->
+            val boost = when (idx % 4) {
+                0 -> WaifuBoost("+1 Knight • +5% Loot", bonusKnights = 1, bonusRewardPct = 5)
+                1 -> WaifuBoost("+1 Shield • +1 Thorn • +5% Loot", bonusShields = 1, bonusThornTargets = 1, bonusRewardPct = 5)
+                2 -> WaifuBoost("Backstep • +6% Loot", bonusBackstep = true, bonusRewardPct = 6)
+                else -> WaifuBoost("+1 Opening Smite • +6% Loot", bonusOpeningSmite = 1, bonusRewardPct = 6)
+            }
+            cards += WaifuCard(
+                id = "s1_${number.toString().padStart(3, '0')}",
+                cardNumber = number++,
+                season = SEASON_NUMBER,
+                name = spec.name,
+                title = "${spec.title} (Prism Foil)",
+                rarity = WaifuRarity.RARE,
+                element = spec.element,
+                portraitKey = spec.portraitKey,
+                isChase = false,
+                pullWeight = 10,
+                attireDescription = "${spec.attireDescription} Enhanced with emerald-prism foil etching.",
+                boost = boost,
+                isFoil = true,
+                foilLabel = "PRISM FOIL",
+            )
+        }
+        val rareChaseIndices = listOf(6, 7, 8, 9, 11, 12, 15, 16)
+        rareChaseIndices.forEachIndexed { pos, idx ->
+            val spec = season1Roster[idx]
+            val boost = if (pos % 2 == 0) {
+                WaifuBoost("+1 Assassin • +7% Loot", bonusAssassins = 1, bonusRewardPct = 7)
+            } else {
+                WaifuBoost("+1 Free Reroll • +8% Loot", bonusFreeRerolls = 1, bonusRewardPct = 8)
+            }
+            cards += WaifuCard(
+                id = "s1_${number.toString().padStart(3, '0')}",
+                cardNumber = number++,
+                season = SEASON_NUMBER,
+                name = spec.name,
+                title = "${spec.title} (Emerald Foil)",
+                rarity = WaifuRarity.RARE,
+                element = spec.element,
+                portraitKey = spec.portraitKey,
+                isChase = true,
+                pullWeight = 5,
+                attireDescription = "${spec.attireDescription} Rare chase edition with radiant emerald holographic foil.",
+                boost = boost,
+                isFoil = true,
+                foilLabel = "CHASE FOIL",
+            )
+        }
+
+        // ── EPIC (18 cards, 11.0% total): 14 Royal Foil + 4 Chase Amethyst Foil ──
+        val epicRoster = season1Roster.take(18)
+        epicRoster.forEachIndexed { idx, spec ->
             val isChase = idx >= 14
             val boost = when {
-                isChase && idx == 14 -> WaifuBoost(
-                    "+1 King • +1 Free Reroll • +12% Loot",
-                    bonusStartKings = 1,
-                    bonusFreeRerolls = 1,
-                    bonusRewardPct = 12,
-                )
-                isChase && idx == 15 -> WaifuBoost(
-                    "Ember All • +1 Burn on Crown • +12% Loot",
-                    bonusEmberAll = true,
-                    bonusBurnOnCrown = 1,
-                    bonusRewardPct = 12,
-                )
-                isChase && idx == 16 -> WaifuBoost(
-                    "+1 Assassin • Pierce • +10% Loot",
-                    bonusAssassins = 1,
-                    bonusPierce = true,
-                    bonusRewardPct = 10,
-                )
-                isChase -> WaifuBoost(
-                    "+1 Altar Choice • +1 Free Reroll • +12% Loot",
-                    bonusAltarChoices = 1,
-                    bonusFreeRerolls = 1,
-                    bonusRewardPct = 12,
-                )
-                idx % 4 == 0 -> WaifuBoost("+1 Rook • +2 Shields • +8% Loot", bonusRooks = 1, bonusShields = 2, bonusRewardPct = 8)
+                isChase && idx == 14 -> WaifuBoost("+1 King • +1 Free Reroll • +12% Loot", bonusStartKings = 1, bonusFreeRerolls = 1, bonusRewardPct = 12)
+                isChase && idx == 15 -> WaifuBoost("Ember All • +1 Burn on Crown • +12% Loot", bonusEmberAll = true, bonusBurnOnCrown = 1, bonusRewardPct = 12)
+                isChase && idx == 16 -> WaifuBoost("+1 Assassin • Pierce • +11% Loot", bonusAssassins = 1, bonusPierce = true, bonusRewardPct = 11)
+                isChase -> WaifuBoost("+1 Altar Choice • +1 Free Reroll • +12% Loot", bonusAltarChoices = 1, bonusFreeRerolls = 1, bonusRewardPct = 12)
+                idx % 4 == 0 -> WaifuBoost("+1 Rook • +2 Shields • +9% Loot", bonusRooks = 1, bonusShields = 2, bonusRewardPct = 9)
                 idx % 4 == 1 -> WaifuBoost("Pierce • +1 Opening Smite • +9% Loot", bonusPierce = true, bonusOpeningSmite = 1, bonusRewardPct = 9)
-                idx % 4 == 2 -> WaifuBoost("Leap Friendly • +1 Knight • +8% Loot", bonusLeapFriendly = true, bonusKnights = 1, bonusRewardPct = 8)
+                idx % 4 == 2 -> WaifuBoost("Leap Friendly • +1 Knight • +9% Loot", bonusLeapFriendly = true, bonusKnights = 1, bonusRewardPct = 9)
                 else -> WaifuBoost("+2 Opening Freeze • +1 Thorn • +9% Loot", bonusOpeningFreeze = 2, bonusThornTargets = 1, bonusRewardPct = 9)
             }
             cards += WaifuCard(
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number++,
                 season = SEASON_NUMBER,
-                name = name,
-                title = title,
+                name = spec.name,
+                title = "${spec.title} (${if (isChase) "Amethyst Foil" else "Royal Foil"})",
                 rarity = WaifuRarity.EPIC,
-                element = elem,
-                portraitKey = when (idx % 4) {
-                    0 -> "court"
-                    1 -> "carmilla"
-                    2 -> "court"
-                    else -> "celeste"
-                },
+                element = spec.element,
+                portraitKey = spec.portraitKey,
                 isChase = isChase,
                 pullWeight = if (isChase) 3 else 10,
-                attireDescription = "Fitted velvet ceremonial gown embroidered with gold filigree and lace mantilla.",
+                attireDescription = "${spec.attireDescription} Crowned in animated amethyst-and-gold royal foil.",
                 boost = boost,
+                isFoil = true,
+                foilLabel = if (isChase) "AMETHYST FOIL" else "ROYAL FOIL",
             )
         }
 
-        // ── LEGENDARY (10 cards, 3.4% total — Starlight Vestment ethereal silk) ──
-        val legendarySpecs = listOf(
-            Triple("Aurelia Prime", "Sunspire Empress", WaifuElement.CROWN),
-            Triple("Carmilla Vex", "Scarlet Nocturne", WaifuElement.PYRE),
-            Triple("Celeste Dawn", "Prism Seraphim", WaifuElement.ARCANA),
-            Triple("Vespera Noct", "Velvet Eclipse", WaifuElement.SHADOW),
-            Triple("Elysia", "Starweave Saint", WaifuElement.ARCANA),
-            Triple("Lyra", "Aurora Valkyrie", WaifuElement.AEGIS),
-            Triple("Seraiah", "Cinder Halo", WaifuElement.PYRE),
-            // 3 Legendary chase cards (weight 3)
-            Triple("Thalassa", "Moonpearl Sovereign", WaifuElement.AEGIS),
-            Triple("Umbrael", "Nightblade Matron", WaifuElement.SHADOW),
-            Triple("Valenis", "Crown of Thorns", WaifuElement.ECLIPSE),
-        )
-        legendarySpecs.forEachIndexed { idx, (name, title, elem) ->
-            val isChase = idx >= 7
+        // ── LEGENDARY (10 cards, 3.4% total): 7 Gilded Foil + 3 Chase Rainbow Foil ──
+        val legendaryIndices = listOf(0, 1, 3, 9, 10, 12, 14, 15, 16, 19)
+        legendaryIndices.forEachIndexed { pos, idx ->
+            val spec = season1Roster[idx]
+            val isChase = pos >= 7
             val boost = when {
-                isChase && idx == 7 -> WaifuBoost(
-                    "+1 Revive • +3 Shields • Flying King • +18% Loot",
-                    bonusRevives = 1,
-                    bonusShields = 3,
-                    bonusFlyingKing = true,
-                    bonusRewardPct = 18,
-                )
-                isChase && idx == 8 -> WaifuBoost(
-                    "+2 Assassins • Elite Smite • Pierce • +18% Loot",
-                    bonusAssassins = 2,
-                    bonusEliteCaptureSmite = 1,
-                    bonusPierce = true,
-                    bonusRewardPct = 18,
-                )
-                isChase -> WaifuBoost(
-                    "Ember All • King Smite • +2 Thorns • +20% Loot",
-                    bonusEmberAll = true,
-                    bonusKingCaptureSmite = 1,
-                    bonusThornTargets = 2,
-                    bonusRewardPct = 20,
-                )
-                idx % 3 == 0 -> WaifuBoost(
-                    "+1 King • +1 Knight • +2 Shields • +15% Loot",
-                    bonusStartKings = 1,
-                    bonusKnights = 1,
-                    bonusShields = 2,
-                    bonusRewardPct = 15,
-                )
-                idx % 3 == 1 -> WaifuBoost(
-                    "Ember All • +1 Opening Smite • +15% Loot",
-                    bonusEmberAll = true,
-                    bonusOpeningSmite = 1,
-                    bonusRewardPct = 15,
-                )
-                else -> WaifuBoost(
-                    "+1 Rook • Flying King • +1 Free Reroll • +15% Loot",
-                    bonusRooks = 1,
-                    bonusFlyingKing = true,
-                    bonusFreeRerolls = 1,
-                    bonusRewardPct = 15,
-                )
+                isChase && pos == 7 -> WaifuBoost("+1 Revive • +3 Shields • Flying King • +18% Loot", bonusRevives = 1, bonusShields = 3, bonusFlyingKing = true, bonusRewardPct = 18)
+                isChase && pos == 8 -> WaifuBoost("+2 Assassins • Elite Smite • Pierce • +18% Loot", bonusAssassins = 2, bonusEliteCaptureSmite = 1, bonusPierce = true, bonusRewardPct = 18)
+                isChase -> WaifuBoost("Ember All • King Smite • +2 Thorns • +20% Loot", bonusEmberAll = true, bonusKingCaptureSmite = 1, bonusThornTargets = 2, bonusRewardPct = 20)
+                pos % 3 == 0 -> WaifuBoost("+1 King • +1 Knight • +2 Shields • +15% Loot", bonusStartKings = 1, bonusKnights = 1, bonusShields = 2, bonusRewardPct = 15)
+                pos % 3 == 1 -> WaifuBoost("Ember All • +1 Opening Smite • +15% Loot", bonusEmberAll = true, bonusOpeningSmite = 1, bonusRewardPct = 15)
+                else -> WaifuBoost("+1 Rook • Flying King • +1 Free Reroll • +15% Loot", bonusRooks = 1, bonusFlyingKing = true, bonusFreeRerolls = 1, bonusRewardPct = 15)
             }
             cards += WaifuCard(
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number++,
                 season = SEASON_NUMBER,
-                name = name,
-                title = title,
+                name = spec.name,
+                title = "${spec.title} (${if (isChase) "Rainbow Foil" else "Gilded Foil"})",
                 rarity = WaifuRarity.LEGENDARY,
-                element = elem,
-                portraitKey = when (idx % 5) {
-                    0 -> "aurelia"
-                    1 -> "carmilla"
-                    2 -> "celeste"
-                    3 -> "vespera"
-                    else -> "celestial"
-                },
+                element = spec.element,
+                portraitKey = spec.portraitKey,
                 isChase = isChase,
                 pullWeight = if (isChase) 3 else 10,
-                attireDescription = "Weightless starlight silk vestment accented with crystal pauldrons and glowing veil.",
+                attireDescription = "${spec.attireDescription} Prestigious ${if (isChase) "rainbow" else "gilded"} foil collector edition.",
                 boost = boost,
+                isFoil = true,
+                foilLabel = if (isChase) "RAINBOW FOIL" else "GILDED FOIL",
             )
         }
 
-        // ── MYTHIC (4 chase cards, 0.6% total — Celestial Sovereign astral robe) ──
-        val mythicSpecs = listOf(
+        // ── MYTHIC (4 chase cards, 0.6% total): Summer Beach Episode Foil Variants ──
+        cards += listOf(
             WaifuCard(
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number++,
                 season = SEASON_NUMBER,
-                name = "Solstice Aethel",
-                title = "Goddess of Dawn",
+                name = "Aurelia",
+                title = "Sunspire Beach Episode",
                 rarity = WaifuRarity.MYTHIC,
                 element = WaifuElement.CROWN,
-                portraitKey = "celestial",
+                portraitKey = "beach_aurelia",
                 isChase = true,
                 pullWeight = 3,
-                attireDescription = "Radiant sunlit celestial robe draped in floating gold runes and starlight halo.",
+                attireDescription = "Sunny resort swimsuit with open white linen cover-up, straw sunhat, and bright parasol.",
                 boost = WaifuBoost(
                     summary = "+2 Kings • +3 Shields • +1 Revive • +25% Loot",
                     bonusStartKings = 2,
@@ -672,19 +593,22 @@ object WaifuCardCatalog {
                     bonusShieldOnCrown = 2,
                     bonusRewardPct = 25,
                 ),
+                isFoil = true,
+                foilLabel = "BEACH FOIL",
+                isBeachVariant = true,
             ),
             WaifuCard(
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number++,
                 season = SEASON_NUMBER,
-                name = "Noctis Seraph",
-                title = "Eclipse Empress",
+                name = "Carmilla",
+                title = "Sunset Boardwalk Beach Episode",
                 rarity = WaifuRarity.MYTHIC,
                 element = WaifuElement.ECLIPSE,
-                portraitKey = "carmilla",
+                portraitKey = "beach_carmilla",
                 isChase = true,
                 pullWeight = 3,
-                attireDescription = "Iridescent rose-gold silk mantle framed by crescent wings and astral ribbons.",
+                attireDescription = "Black and ruby ruffled swimsuit with flowing crimson hibiscus kimono cardigan at sunset.",
                 boost = WaifuBoost(
                     summary = "+2 Assassins • Ember All • Pierce • +25% Loot",
                     bonusAssassins = 2,
@@ -693,20 +617,22 @@ object WaifuCardCatalog {
                     bonusEliteCaptureSmite = 1,
                     bonusRewardPct = 25,
                 ),
+                isFoil = true,
+                foilLabel = "BEACH FOIL",
+                isBeachVariant = true,
             ),
-            // Ultra-chase Mythics (weight 1 each — 0.075% individual rate!)
             WaifuCard(
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number++,
                 season = SEASON_NUMBER,
-                name = "Lumia Astralis",
-                title = "Crown of Eternity",
+                name = "Vespera",
+                title = "Moonlit Cove Beach Episode",
                 rarity = WaifuRarity.MYTHIC,
-                element = WaifuElement.ARCANA,
-                portraitKey = "celestial",
+                element = WaifuElement.SHADOW,
+                portraitKey = "beach_vespera",
                 isChase = true,
                 pullWeight = 1,
-                attireDescription = "Luminous gossamer astral gown woven from moonlight, crystal wings, and halo.",
+                attireDescription = "Sporty lavender swimsuit and sheer starry sarong wrap on a lantern-lit twilight beach.",
                 boost = WaifuBoost(
                     summary = "Flying King • +2 Rerolls • +1 Altar Choice • +30% Loot",
                     bonusFlyingKing = true,
@@ -717,19 +643,22 @@ object WaifuCardCatalog {
                     bonusOpeningSmite = 2,
                     bonusRewardPct = 30,
                 ),
+                isFoil = true,
+                foilLabel = "BEACH FOIL",
+                isBeachVariant = true,
             ),
             WaifuCard(
                 id = "s1_${number.toString().padStart(3, '0')}",
                 cardNumber = number,
                 season = SEASON_NUMBER,
-                name = "Regalia Primordia",
-                title = "Sovereign Zero",
+                name = "Lumia",
+                title = "Starlight Shore Beach Episode",
                 rarity = WaifuRarity.MYTHIC,
-                element = WaifuElement.PYRE,
-                portraitKey = "aurelia",
+                element = WaifuElement.ARCANA,
+                portraitKey = "beach_lumia",
                 isChase = true,
                 pullWeight = 1,
-                attireDescription = "Mythic pearl-and-rose sovereign vestments crowned by twin celestial halos.",
+                attireDescription = "White-and-gold ruffled swimsuit with flowing starlight pareo wrap and straw sunhat.",
                 boost = WaifuBoost(
                     summary = "+1 King • +1 Knight • +1 Rook • +1 Assassin • +35% Loot",
                     bonusStartKings = 1,
@@ -740,9 +669,11 @@ object WaifuCardCatalog {
                     bonusKingCaptureSmite = 1,
                     bonusRewardPct = 35,
                 ),
+                isFoil = true,
+                foilLabel = "BEACH FOIL",
+                isBeachVariant = true,
             ),
         )
-        cards += mythicSpecs
         return cards
     }
 
@@ -751,14 +682,14 @@ object WaifuCardCatalog {
             id = "s1_r01",
             cardNumber = 1,
             season = SEASON_NUMBER,
-            name = "Vaelora Astralis",
-            title = "Secret Relic • Sovereign of Ribbons",
+            name = "Vaelora",
+            title = "Secret Relic • Pearl Cove Beach Episode",
             rarity = WaifuRarity.RELIC,
             element = WaifuElement.CROWN,
-            portraitKey = "relic_ribbon",
+            portraitKey = "beach_relic_vaelora",
             isChase = true,
             pullWeight = 1,
-            attireDescription = "Heirloom ivory-and-gold royal gown woven with luminous floating celestial ribbons and radiant filigree.",
+            attireDescription = "Ivory and champagne-gold beach dress-swimsuit draped in floating satin sun-ribbons and shell crown.",
             boost = WaifuBoost(
                 summary = "+2 Kings • Flying King • +1 Revive • +2 Rerolls • +45% Loot",
                 bonusStartKings = 2,
@@ -771,19 +702,22 @@ object WaifuCardCatalog {
                 bonusRewardPct = 45,
             ),
             isSecret = true,
+            isFoil = true,
+            foilLabel = "RELIC BEACH FOIL",
+            isBeachVariant = true,
         ),
         WaifuCard(
             id = "s1_r02",
             cardNumber = 2,
             season = SEASON_NUMBER,
-            name = "Sylphira Verdant",
-            title = "Secret Relic • Empress of Blooms",
+            name = "Sylphira",
+            title = "Secret Relic • Emerald Lagoon Beach Episode",
             rarity = WaifuRarity.RELIC,
             element = WaifuElement.AEGIS,
-            portraitKey = "relic_nature",
+            portraitKey = "beach_relic_sylphira",
             isChase = true,
             pullWeight = 1,
-            attireDescription = "Enchanted emerald couture ballgown braided with luminous roses, gilded ivy vines, and moonlit fireflies.",
+            attireDescription = "Emerald floral resort swimsuit with open botanical kimono cover-up and hibiscus flower crown.",
             boost = WaifuBoost(
                 summary = "+2 Assassins • +4 Shields • Ember All • Pierce • +1 Revive • +45% Loot",
                 bonusAssassins = 2,
@@ -796,6 +730,9 @@ object WaifuCardCatalog {
                 bonusRewardPct = 45,
             ),
             isSecret = true,
+            isFoil = true,
+            foilLabel = "RELIC BEACH FOIL",
+            isBeachVariant = true,
         ),
     )
 }

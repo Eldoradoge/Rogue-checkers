@@ -14,6 +14,7 @@ data class CachedAccountSave(
     val savedAtMillis: Long,
     val payloadJson: String,
     val avatarBase64: String? = null,
+    val iconType: String = AccountCacheManager.SAVE_ICON_TYPE,
 )
 
 data class AccountMetaSummary(
@@ -40,6 +41,7 @@ object AccountCacheManager {
 
     const val LOCAL_ACCOUNT_KEY = "local"
     const val AUDIO_PREFS_NAME = "rogue_checkers_audio_prefs"
+    const val SAVE_ICON_TYPE = "game_cartridge"
 
     const val PREF_ACTIVE_ACCOUNT_KEY = "active_account_key"
     const val PREF_LAST_LOCAL_SAVE_MILLIS = "last_local_save_millis"
@@ -61,6 +63,8 @@ object AccountCacheManager {
         "rogue_checkers_audio_prefs",
         "rogue_checkers_rival_voices_v1",
         "rogue_checkers_rival_skins_v1",
+        "rogue_checkers_account_frames_v1",
+        "rogue_checkers_waifu_gacha_v1",
     )
 
     private val PRESERVED_META_KEYS = setOf(
@@ -207,6 +211,7 @@ object AccountCacheManager {
         val envelope = JSONObject().apply {
             put("format", FORMAT_ID)
             put("version", FORMAT_VERSION)
+            put("iconType", SAVE_ICON_TYPE)
             put("accountKey", safeKey)
             put("savedAtMillis", savedAtMillis)
             put("payloadJson", payloadJson)
@@ -230,6 +235,7 @@ object AccountCacheManager {
             savedAtMillis = savedAtMillis,
             payloadJson = payloadJson,
             avatarBase64 = avatarB64,
+            iconType = SAVE_ICON_TYPE,
         )
     }.onFailure { err ->
         Log.w(TAG, "Failed writing account cache for $accountKey: ${err.message}")
@@ -259,26 +265,94 @@ object AccountCacheManager {
 
         var newest: CachedAccountSave? = null
         for (file in candidates) {
-            val parsed = runCatching {
-                val obj = JSONObject(file.readText(Charsets.UTF_8))
-                val format = obj.optString("format")
-                if (format != FORMAT_ID) return@runCatching null
-                val payload = obj.optString("payloadJson")
-                if (payload.isBlank()) return@runCatching null
-                CachedAccountSave(
-                    accountKey = obj.optString("accountKey", safeKey),
-                    savedAtMillis = obj.optLong("savedAtMillis", 0L),
-                    payloadJson = payload,
-                    avatarBase64 = obj.optString("avatarBase64").takeIf { it.isNotBlank() },
-                )
-            }.getOrNull() ?: continue
-
+            val parsed = parseCachedSaveFile(file, safeKey) ?: continue
             if (newest == null || parsed.savedAtMillis > newest.savedAtMillis) {
                 newest = parsed
             }
         }
         return newest
     }
+
+    /**
+     * Scans every cached save file across both `cacheDir/rogue_checkers_accounts` and
+     * `filesDir/rogue_checkers_accounts` and returns the most recent valid save overall.
+     */
+    fun loadMostRecentAccountCacheSync(context: Context): CachedAccountSave? {
+        val appContext = context.applicationContext
+        val dirs = listOf(
+            File(appContext.filesDir, DIR_NAME),
+            File(appContext.cacheDir, DIR_NAME),
+        )
+        var newest: CachedAccountSave? = null
+        for (dir in dirs) {
+            val files = dir.listFiles { file ->
+                file.isFile &&
+                    file.name.startsWith("account_") &&
+                    file.name.endsWith(".json") &&
+                    file.length() > 0L
+            } ?: continue
+            for (file in files) {
+                val fallbackKey = file.name.removePrefix("account_").removeSuffix(".json")
+                val parsed = parseCachedSaveFile(file, fallbackKey) ?: continue
+                if (newest == null || parsed.savedAtMillis > newest.savedAtMillis) {
+                    newest = parsed
+                }
+            }
+        }
+        return newest
+    }
+
+    /**
+     * Automatically restores the newest valid save file found across all local cache stores
+     * if local preferences are empty or older than that save file. Returns the restored save
+     * when a restore occurred, or `null` when current local state is already up to date.
+     */
+    fun restoreAccountCacheIfNewerSync(
+        context: Context,
+        avatarStore: AccountAvatarStore? = null,
+    ): CachedAccountSave? {
+        val newest = loadMostRecentAccountCacheSync(context)
+            ?: loadAccountCacheSync(context, getActiveAccountKey(context))
+            ?: return null
+        val currentLocalTs = getLastLocalSaveMillis(context)
+        val hasProgress = hasMeaningfulLocalProgress(context)
+        if (hasProgress && newest.savedAtMillis <= currentLocalTs) {
+            return null
+        }
+        val restored = restoreFromPayloadJsonSync(
+            context = context,
+            payloadJson = newest.payloadJson,
+            avatarStore = avatarStore,
+            avatarBase64 = newest.avatarBase64,
+            savedAtMillis = newest.savedAtMillis,
+        )
+        if (restored.isFailure) {
+            return null
+        }
+        val safeKey = sanitizeKey(newest.accountKey)
+        context.applicationContext
+            .getSharedPreferences(AUDIO_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_ACTIVE_ACCOUNT_KEY, safeKey)
+            .commit()
+        return newest
+    }
+
+    private fun parseCachedSaveFile(file: File, fallbackKey: String): CachedAccountSave? = runCatching {
+        val obj = JSONObject(file.readText(Charsets.UTF_8))
+        val format = obj.optString("format")
+        if (format != FORMAT_ID) return@runCatching null
+        val payload = obj.optString("payloadJson")
+        if (payload.isBlank()) return@runCatching null
+        if (JSONObject(payload).optJSONObject("stores") == null) return@runCatching null
+        CachedAccountSave(
+            accountKey = obj.optString("accountKey", fallbackKey).ifBlank { fallbackKey },
+            savedAtMillis = obj.optLong("savedAtMillis", 0L),
+            payloadJson = payload,
+            avatarBase64 = obj.optString("avatarBase64").takeIf { it.isNotBlank() },
+            iconType = obj.optString("iconType", SAVE_ICON_TYPE).ifBlank { SAVE_ICON_TYPE },
+        )
+    }.getOrNull()
 
     /**
      * Restores all game stores & preferences from [payloadJson] synchronously via `.commit()`.

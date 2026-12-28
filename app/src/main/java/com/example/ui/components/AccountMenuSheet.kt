@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -545,16 +545,20 @@ fun AccountMenuSheet(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(EmeraldRelic.copy(alpha = 0.16f)),
+                                .background(ObsidianNight)
+                                .border(
+                                    width = 1.dp,
+                                    color = BrassGold.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(10.dp),
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.CloudDone,
-                                contentDescription = null,
-                                tint = EmeraldRelic,
-                                modifier = Modifier.size(20.dp),
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_save_cartridge),
+                                contentDescription = stringResource(id = R.string.cd_save_cartridge_icon),
+                                modifier = Modifier.size(34.dp),
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -570,13 +574,11 @@ fun AccountMenuSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (isLinked) {
-                                    cloudSaveState.linkedFileName ?: "rogue_checkers_save.json"
-                                } else {
-                                    "Auto-saves to cache & backs up via Android"
-                                },
+                                text = stringResource(id = R.string.save_cartridge_label) +
+                                    " • " +
+                                    (cloudSaveState.linkedFileName ?: "rogue_checkers_save.json"),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = BrassGoldBright,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -586,6 +588,51 @@ fun AccountMenuSheet(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
                                 color = BrassGoldBright,
+                            )
+                        }
+                    }
+
+                    // Distinctive save file badge so players recognize Rogue Checkers saves immediately
+                    Surface(
+                        color = ObsidianNight.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("account_save_cartridge_badge"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_save_cartridge),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cloudSaveState.linkedFileName ?: "rogue_checkers_save.json",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Auto-loads newest save on launch",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldRelic,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.CloudDone,
+                                contentDescription = null,
+                                tint = EmeraldRelic,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -613,7 +660,7 @@ fun AccountMenuSheet(
                     }
 
                     Text(
-                        text = "Progress auto-saves on exit and is included in Android Auto Backup. You can also upload or load your save file with any cloud drive (Google Drive, OneDrive, Dropbox, or local storage).",
+                        text = "Rogue Checkers automatically loads your most recent save file when opened and includes your cards, frames, and unlocks. Look for rogue_checkers_save.json when picking a file in external apps (Android's file picker controls external file icons).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -655,7 +702,7 @@ fun AccountMenuSheet(
                                     .testTag("account_switch_google_button"),
                             ) {
                                 Icon(
-                                    Icons.Filled.SwitchAccount,
+                                    painter = painterResource(id = R.drawable.ic_save_cartridge_glyph),
                                     contentDescription = null,
                                     tint = EmeraldRelic,
                                     modifier = Modifier.size(18.dp),
@@ -697,7 +744,7 @@ fun AccountMenuSheet(
                                     .testTag("account_switch_google_button"),
                             ) {
                                 Icon(
-                                    Icons.Filled.SwitchAccount,
+                                    painter = painterResource(id = R.drawable.ic_save_cartridge_glyph),
                                     contentDescription = null,
                                     tint = EmeraldRelic,
                                     modifier = Modifier.size(18.dp),

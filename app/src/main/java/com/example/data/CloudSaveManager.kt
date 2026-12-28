@@ -18,6 +18,7 @@ data class CloudSaveSnapshot(
     val totalWins: Int = 0,
     val payloadJson: String = "",
     val avatarBase64: String? = null,
+    val iconType: String = AccountCacheManager.SAVE_ICON_TYPE,
 )
 
 data class CloudSaveState(
@@ -143,6 +144,7 @@ class CloudSaveManager(private val appContext: Context) {
             val envelope = JSONObject().apply {
                 put("format", SAVE_FORMAT_ID)
                 put("version", SAVE_FORMAT_VERSION)
+                put("iconType", AccountCacheManager.SAVE_ICON_TYPE)
                 put("savedAtMillis", safeTimestamp)
                 put("displayName", safeName)
                 put("coins", summary.coins.coerceIn(0, 10_000_000))
@@ -201,6 +203,8 @@ class CloudSaveManager(private val appContext: Context) {
                 totalWins = root.optInt("totalWins", 0),
                 payloadJson = payload,
                 avatarBase64 = root.optString("avatarBase64").takeIf { it.isNotBlank() },
+                iconType = root.optString("iconType", AccountCacheManager.SAVE_ICON_TYPE)
+                    .ifBlank { AccountCacheManager.SAVE_ICON_TYPE },
             )
         }
     }

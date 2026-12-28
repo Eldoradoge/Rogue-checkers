@@ -94,7 +94,7 @@ internal fun formatRatePct(pct: Double): String =
 fun WaifuCardArtwork(
     card: WaifuCard,
     modifier: Modifier = Modifier,
-    showShimmer: Boolean = card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder,
+    showShimmer: Boolean = card.isFoil || card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder,
 ) {
     val portraitRes = remember(card.portraitKey) { WaifuCardCatalog.portraitResFor(card) }
     val shimmerOffset = if (showShimmer) {
@@ -103,7 +103,10 @@ fun WaifuCardArtwork(
             initialValue = -0.5f,
             targetValue = 1.5f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                animation = tween(
+                    durationMillis = if (card.isBeachVariant) 2200 else 2800,
+                    easing = LinearEasing,
+                ),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "foil_phase",
@@ -118,30 +121,69 @@ fun WaifuCardArtwork(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        // Subtle element-themed aura vignette so cards feel distinct in the binder
+        // Subtle element-themed aura vignette (lighter on bright Beach Episode variants)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to card.element.tintColor.copy(alpha = 0.14f),
-                        0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.72f),
+                        0f to card.element.tintColor.copy(alpha = if (card.isBeachVariant) 0.08f else 0.14f),
+                        0.58f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = if (card.isBeachVariant) 0.62f else 0.72f),
                     ),
                 ),
         )
+        if (card.isFoil) {
+            val foilAlpha = when {
+                card.isBeachVariant -> 0.16f
+                card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder -> 0.14f
+                else -> 0.10f
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            colors = if (card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder || card.isBeachVariant) {
+                                listOf(
+                                    Color(0xFFFF69B4).copy(alpha = foilAlpha),
+                                    Color(0xFFFFE066).copy(alpha = foilAlpha),
+                                    Color(0xFF4CF0FF).copy(alpha = foilAlpha),
+                                    Color(0xFFB36CFF).copy(alpha = foilAlpha),
+                                )
+                            } else {
+                                listOf(
+                                    card.rarity.accentColor.copy(alpha = foilAlpha),
+                                    Color.White.copy(alpha = foilAlpha * 0.85f),
+                                    card.element.tintColor.copy(alpha = foilAlpha),
+                                )
+                            },
+                        ),
+                    ),
+            )
+        }
         if (showShimmer && shimmerOffset >= -0.5f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                card.rarity.accentColor.copy(alpha = 0.28f),
-                                Color.White.copy(alpha = 0.22f),
-                                Color.Transparent,
-                            ),
+                            colors = if (card.isBeachVariant || card.rarity == WaifuRarity.MYTHIC || card.rarity == WaifuRarity.RELIC) {
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0xFF4CF0FF).copy(alpha = 0.24f),
+                                    Color.White.copy(alpha = 0.34f),
+                                    Color(0xFFFF88CC).copy(alpha = 0.24f),
+                                    Color.Transparent,
+                                )
+                            } else {
+                                listOf(
+                                    Color.Transparent,
+                                    card.rarity.accentColor.copy(alpha = 0.28f),
+                                    Color.White.copy(alpha = 0.24f),
+                                    Color.Transparent,
+                                )
+                            },
                             start = Offset(shimmerOffset * 320f - 120f, 0f),
                             end = Offset(shimmerOffset * 320f + 120f, 420f),
                         ),
@@ -236,14 +278,46 @@ fun WaifuBinderCardTile(
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    Text(
-                        text = card.rarity.displayName.uppercase(Locale.US),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = card.rarity.accentColor,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = card.rarity.displayName.uppercase(Locale.US),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = card.rarity.accentColor,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (card.isBeachVariant) {
+                            Surface(
+                                color = Color(0xFF2EDBFF).copy(alpha = 0.88f),
+                                shape = RoundedCornerShape(4.dp),
+                            ) {
+                                Text(
+                                    text = "BEACH",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp),
+                                )
+                            }
+                        } else if (card.isFoil) {
+                            Surface(
+                                color = card.rarity.accentColor.copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(4.dp),
+                            ) {
+                                Text(
+                                    text = "FOIL",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp),
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = card.name,
                         style = MaterialTheme.typography.labelMedium,
@@ -417,6 +491,8 @@ fun WaifuCardDetailDialog(
                     SmallTag(card.rarity.displayName, card.rarity.accentColor)
                     SmallTag(card.element.displayName, card.element.tintColor)
                     SmallTag(card.rarity.attireTierLabel, BrassGoldBright)
+                    if (card.isFoil) SmallTag(card.foilLabel ?: "FOIL", Color(0xFFE6FAFF))
+                    if (card.isBeachVariant) SmallTag("BEACH EPISODE", Color(0xFF4CF0FF))
                     if (card.isChase) SmallTag("CHASE CARD", Color(0xFFFF5A9E))
                     SmallTag("Rate: ${formatRatePct(exactRate)}", EmeraldRelic)
                 }

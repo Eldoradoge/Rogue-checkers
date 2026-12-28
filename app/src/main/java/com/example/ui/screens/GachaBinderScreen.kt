@@ -376,13 +376,13 @@ private fun SummonAltarTab(
                             fontWeight = FontWeight.Black,
                         )
                         Text(
-                            text = "Celestial Sovereign Maidens",
+                            text = "Beach Episode Mythics",
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "4 Mythic Chase • 0.6% rate • Heavy Armor → Celestial Vestments",
+                            text = "20 Unique Heroines • Foil Upgrades • 4 Mythic Beach Chase (0.6%)",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.78f),
                         )

@@ -118,44 +118,39 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Automatically restore the active account's cache file if prefs are empty or older than cache
-        val activeKey = AccountCacheManager.getActiveAccountKey(this)
-        val cached = AccountCacheManager.loadAccountCacheSync(this, activeKey)
-        val currentLocalTs = AccountCacheManager.getLastLocalSaveMillis(this)
-        if (cached != null && (!AccountCacheManager.hasMeaningfulLocalProgress(this) || cached.savedAtMillis > currentLocalTs)) {
-            val avatarStore = AccountAvatarStore(this)
-            AccountCacheManager.restoreFromPayloadJsonSync(
-                context = this,
-                payloadJson = cached.payloadJson,
-                avatarStore = avatarStore,
-                avatarBase64 = cached.avatarBase64,
-                savedAtMillis = cached.savedAtMillis,
-            )
-        }
+        // Automatically load the most recent valid save file across all local cache stores
+        val autoLoadedSave = AccountCacheManager.restoreAccountCacheIfNewerSync(
+            context = this,
+            avatarStore = AccountAvatarStore(this),
+        )
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
             RogueCheckersTheme {
-                AppContent()
+                AppContent(autoLoadedSaveMillis = autoLoadedSave?.savedAtMillis)
             }
         }
     }
 
     override fun onStop() {
         super.onStop()
-        AccountCacheManager.saveAccountCacheSync(
-            context = applicationContext,
-            avatarStore = AccountAvatarStore(applicationContext),
-        )
+        if (AccountCacheManager.hasMeaningfulLocalProgress(applicationContext)) {
+            AccountCacheManager.saveAccountCacheSync(
+                context = applicationContext,
+                avatarStore = AccountAvatarStore(applicationContext),
+            )
+        }
     }
 
     override fun onDestroy() {
-        AccountCacheManager.saveAccountCacheSync(
-            context = applicationContext,
-            avatarStore = AccountAvatarStore(applicationContext),
-        )
+        if (AccountCacheManager.hasMeaningfulLocalProgress(applicationContext)) {
+            AccountCacheManager.saveAccountCacheSync(
+                context = applicationContext,
+                avatarStore = AccountAvatarStore(applicationContext),
+            )
+        }
         super.onDestroy()
     }
 }
@@ -167,7 +162,7 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
 }
 
 @Composable
-private fun AppContent() {
+private fun AppContent(autoLoadedSaveMillis: Long? = null) {
     val context = LocalContext.current
     var ageConfirmed by remember(context) { mutableStateOf(EulaPreferences.isAgeConfirmed(context)) }
     var eulaAccepted by remember(context) { mutableStateOf(EulaPreferences.isEulaAccepted(context)) }
@@ -202,6 +197,7 @@ private fun AppContent() {
     OfflineGameShell(
         currentUserId = LocalGameRepository.DEFAULT_USER_ID,
         initialDisplayName = "Tactician",
+        autoLoadedSaveMillis = autoLoadedSaveMillis,
     )
 }
 
@@ -209,6 +205,7 @@ private fun AppContent() {
 private fun OfflineGameShell(
     currentUserId: String,
     initialDisplayName: String,
+    autoLoadedSaveMillis: Long? = null,
 ) {
     val vm: RogueCheckersViewModel = viewModel(
         key = currentUserId,
@@ -279,6 +276,11 @@ private fun OfflineGameShell(
                 linkedProviderLabel = initialLinkedFile?.providerLabel,
                 lastLocalSaveMillis = AccountCacheManager.getLastLocalSaveMillis(context),
                 lastCloudSaveMillis = AccountCacheManager.getLastCloudSaveMillis(context),
+                statusMessage = if (autoLoadedSaveMillis != null) {
+                    "Auto-loaded most recent save file."
+                } else {
+                    null
+                },
             ),
         )
     }
@@ -542,22 +544,24 @@ private fun OfflineGameShell(
                 Lifecycle.Event.ON_RESUME -> musicManager.onHostResume()
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     musicManager.onHostPause()
-                    val ts = saveLocalCacheNow(null)
-                    val linked = cloudSaveManager.getLinkedCloudFile()
-                    if (linked != null && cloudSaveManager.hasPersistablePermission(linked.uriString)) {
-                        val payload = AccountCacheManager.buildStoresPayloadJson(context)
-                        val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
-                        val avatarB64 = avatarStore.exportBase64()
-                        scope.launch {
-                            cloudSaveManager.writeSaveToUri(
-                                uri = Uri.parse(linked.uriString),
-                                summary = summary,
-                                payloadJson = payload,
-                                savedAtMillis = ts,
-                                avatarBase64 = avatarB64,
-                            ).onSuccess {
-                                AccountCacheManager.setLastCloudSaveMillis(context, ts)
-                                cloudSaveState = cloudSaveState.copy(lastCloudSaveMillis = ts)
+                    if (AccountCacheManager.hasMeaningfulLocalProgress(context)) {
+                        val ts = saveLocalCacheNow(null)
+                        val linked = cloudSaveManager.getLinkedCloudFile()
+                        if (linked != null && cloudSaveManager.hasPersistablePermission(linked.uriString)) {
+                            val payload = AccountCacheManager.buildStoresPayloadJson(context)
+                            val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+                            val avatarB64 = avatarStore.exportBase64()
+                            scope.launch {
+                                cloudSaveManager.writeSaveToUri(
+                                    uri = Uri.parse(linked.uriString),
+                                    summary = summary,
+                                    payloadJson = payload,
+                                    savedAtMillis = ts,
+                                    avatarBase64 = avatarB64,
+                                ).onSuccess {
+                                    AccountCacheManager.setLastCloudSaveMillis(context, ts)
+                                    cloudSaveState = cloudSaveState.copy(lastCloudSaveMillis = ts)
+                                }
                             }
                         }
                     }
@@ -663,7 +667,7 @@ private fun OfflineGameShell(
 
     val onSwitchGoogleAccount: () -> Unit = {
         runCatching {
-            openCloudSaveLauncher.launch(arrayOf("application/json", "*/*"))
+            openCloudSaveLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
         }.onFailure { err ->
             val msg = err.message ?: "Could not open cloud drive file picker."
             cloudSaveState = cloudSaveState.copy(statusMessage = msg, isError = true)

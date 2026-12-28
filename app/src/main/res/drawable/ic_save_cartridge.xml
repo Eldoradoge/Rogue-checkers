@@ -1,0 +1,67 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Outer game cartridge body with notched top-right corner -->
+    <path
+        android:fillColor="#FF1C212A"
+        android:strokeColor="#FFC89F4C"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:pathData="M9,5 H33 L40,12 V41 C40,42.7 38.7,44 37,44 H11 C9.3,44 8,42.7 8,41 V8 C8,6.3 9.3,5 11,5 Z" />
+
+    <!-- Top grip ridges -->
+    <path
+        android:fillColor="#FF2D3542"
+        android:pathData="M13,8 H29 V9.8 H13 Z M13,11.2 H29 V12.6 H13 Z" />
+
+    <!-- Corner notch accent bevel -->
+    <path
+        android:fillColor="#FF3A4354"
+        android:pathData="M33,5 L40,12 H35 C33.9,12 33,11.1 33,10 Z" />
+
+    <!-- Side grip notches -->
+    <path
+        android:fillColor="#FF12161D"
+        android:pathData="M8,20 H10 V31 H8 Z M38,20 H40 V31 H38 Z" />
+
+    <!-- Recessed cartridge label window -->
+    <path
+        android:fillColor="#FF0E1816"
+        android:strokeColor="#FF2EA97A"
+        android:strokeWidth="1.2"
+        android:pathData="M13,16 H35 C35.8,16 36.5,16.7 36.5,17.5 V31.5 C36.5,32.3 35.8,33 35,33 H13 C12.2,33 11.5,32.3 11.5,31.5 V17.5 C11.5,16.7 12.2,16 13,16 Z" />
+
+    <!-- Top brass banner stripe inside label -->
+    <path
+        android:fillColor="#FFC89F4C"
+        android:pathData="M12.2,16.8 H35.8 V20.2 H12.2 Z" />
+
+    <!-- Mini Rogue Checkers 2x2 board emblem inside label -->
+    <path
+        android:fillColor="#FF2EA97A"
+        android:pathData="M15,22 H19 V26 H15 Z M19,26 H23 V30 H19 Z" />
+    <path
+        android:fillColor="#FFF0CF7E"
+        android:pathData="M19,22 H23 V26 H19 Z M15,26 H19 V30 H15 Z" />
+
+    <!-- Label text bars on right side -->
+    <path
+        android:fillColor="#FFEDE2C7"
+        android:pathData="M25.5,23.2 H34 V25 H25.5 Z" />
+    <path
+        android:fillColor="#FF5AC99C"
+        android:pathData="M25.5,26.8 H31.8 V28.4 H25.5 Z" />
+
+    <!-- Recessed bottom edge arrow notch -->
+    <path
+        android:fillColor="#FF2A313E"
+        android:pathData="M21,34.8 H27 L24,37.8 Z" />
+
+    <!-- Bottom gold contact pins -->
+    <path
+        android:fillColor="#FFD9B45D"
+        android:pathData="M13,39.5 H15.5 V43.2 H13 Z M17.5,39.5 H20 V43.2 H17.5 Z M22.8,39.5 H25.2 V43.2 H22.8 Z M28,39.5 H30.5 V43.2 H28 Z M32.5,39.5 H35 V43.2 H32.5 Z" />
+</vector>

@@ -165,4 +165,32 @@ class WaifuGachaCatalogTest {
         assertTrue(com.example.achievements.AchievementCatalog.getById("gacha_season_1_complete") != null)
         assertTrue(com.example.achievements.AchievementCatalog.getById("gacha_equip_card") != null)
     }
+
+    @Test
+    fun noDifferentNamesSharePortrait_sameNameUpgradesAreFoil_topTwoRaritiesAreBeach() {
+        val all = WaifuCardCatalog.allSummonableCards
+
+        // No two different character names may share the same portraitKey
+        all.groupBy { it.portraitKey }.forEach { (key, cards) ->
+            val names = cards.map { it.name }.toSet()
+            assertEquals("Portrait '$key' shared across different names: $names", 1, names.size)
+        }
+
+        // Every character has at most 1 non-foil base card; all higher/additional editions are foil
+        all.groupBy { it.name }.forEach { (name, cards) ->
+            val nonFoilCount = cards.count { !it.isFoil }
+            assertTrue("Character '$name' has $nonFoilCount non-foil cards (expected <= 1)", nonFoilCount <= 1)
+            val higherCards = cards.filter { it.rarity.sortOrder > WaifuRarity.COMMON.sortOrder }
+            assertTrue("Upgraded cards for '$name' must be foil", higherCards.all { it.isFoil })
+        }
+
+        // Top 2 rarities (Mythic and Secret Relic) are all Beach Episode variants with beach portraits
+        val topTwo = all.filter { it.rarity == WaifuRarity.MYTHIC || it.rarity == WaifuRarity.RELIC }
+        assertEquals(6, topTwo.size)
+        topTwo.forEach { card ->
+            assertTrue("${card.name} (${card.rarity}) must be a Beach Episode variant", card.isBeachVariant)
+            assertTrue("${card.name} (${card.rarity}) must be foil", card.isFoil)
+            assertTrue("${card.name} portrait '${card.portraitKey}' must be a beach portrait", card.portraitKey.startsWith("beach_"))
+        }
+    }
 }

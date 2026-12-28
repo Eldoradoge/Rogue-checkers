@@ -10,4 +10,6 @@
     <string name="diff_easy">Novice</string>
     <string name="diff_medium">Knight</string>
     <string name="diff_hard">Inquisitor</string>
+    <string name="cd_save_cartridge_icon">Game cartridge save file icon</string>
+    <string name="save_cartridge_label">Game Cartridge Save</string>
 </resources>
