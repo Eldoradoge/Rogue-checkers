@@ -603,7 +603,7 @@ object AchievementCatalog {
         AchievementDef(
             id = "gacha_secret_relic_all",
             title = "Keeper of Forbidden Relics",
-            description = "Discover both secret unlisted Relic Rare cards in Season 1!",
+            description = "Discover all 6 secret unlisted Relic Rare cards in Season 1!",
             category = AchievementCategory.GACHA,
             isHiddenUntilUnlocked = true,
         ),

@@ -145,10 +145,12 @@ fun WaifuCardArtwork(
                 ),
         )
         if (card.isFoil || showShimmer) {
+            val isYandereRelic = card.isSecret && !card.isBeachVariant
             val isRainbowFoil = card.isBeachVariant ||
                 card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder ||
                 card.rarity.isSecret
             val foilIntensity = when {
+                isYandereRelic -> 0.92f
                 card.rarity.isSecret -> 0.85f
                 card.isBeachVariant && card.isFoil -> 0.80f
                 card.rarity == WaifuRarity.MYTHIC || card.rarity == WaifuRarity.RELIC -> 0.72f
@@ -156,12 +158,31 @@ fun WaifuCardArtwork(
                 else -> 0.42f
             }
             val safePhase = if (shimmerOffset >= -0.5f) (shimmerOffset + 0.5f) / 2f else 0f
+            val foilTint = if (isYandereRelic) Color(0xFFFF4D8E) else card.rarity.accentColor
+            if (isYandereRelic) {
+                // Subtle rose-cyan holographic rim for Yandere Relic Foil cards
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(
+                            width = 2.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFFF4D8E).copy(alpha = 0.85f),
+                                    Color(0xFF4CF0FF).copy(alpha = 0.85f),
+                                    BrassGoldBright.copy(alpha = 0.7f),
+                                ),
+                            ),
+                            shape = androidx.compose.ui.graphics.RectangleShape,
+                        ),
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .holographicFoilOverlay(
                         phase = safePhase,
-                        tintColor = card.rarity.accentColor,
+                        tintColor = foilTint,
                         intensity = foilIntensity,
                         isRainbow = isRainbowFoil,
                     ),
@@ -185,7 +206,7 @@ fun WaifuBinderCardTile(
         isOwned -> card.rarity.accentColor.copy(alpha = 0.65f)
         else -> ObsidianOutline.copy(alpha = 0.4f)
     }
-    val borderWidth = if (isEquipped || (isOwned && card.rarity == WaifuRarity.MYTHIC)) 2.dp else 1.dp
+    val borderWidth = if (isEquipped || (isOwned && (card.rarity == WaifuRarity.MYTHIC || card.rarity == WaifuRarity.RELIC))) 2.dp else 1.dp
 
     Surface(
         modifier = modifier
@@ -201,7 +222,7 @@ fun WaifuBinderCardTile(
             Box(modifier = Modifier.fillMaxSize()) {
                 WaifuCardArtwork(
                     card = card,
-                    showShimmer = card.isChase || card.rarity == WaifuRarity.MYTHIC,
+                    showShimmer = card.isChase || card.rarity == WaifuRarity.MYTHIC || card.rarity == WaifuRarity.RELIC,
                     modifier = Modifier.fillMaxSize(),
                 )
                 // Top badges: card number + copy count + chase/equipped
@@ -296,6 +317,19 @@ fun WaifuBinderCardTile(
                                     text = "BEACH",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.Black,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp),
+                                )
+                            }
+                        } else if (card.isSecret) {
+                            Surface(
+                                color = Color(0xFFFF4D8E).copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(4.dp),
+                            ) {
+                                Text(
+                                    text = "YANDERE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
                                     fontWeight = FontWeight.Black,
                                     modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp),
                                 )
@@ -523,6 +557,7 @@ fun WaifuCardDetailDialog(
                     SmallTag(card.element.displayName, card.element.tintColor)
                     SmallTag(card.rarity.attireTierLabel, BrassGoldBright)
                     if (card.isFoil) SmallTag(card.foilLabel ?: "FOIL", Color(0xFFE6FAFF))
+                    if (card.isSecret && !card.isBeachVariant) SmallTag("YANDERE RELIC", Color(0xFFFF4D8E))
                     if (card.isBeachVariant) SmallTag("BEACH EPISODE", Color(0xFF4CF0FF))
                     if (card.isChase) SmallTag("CHASE CARD", Color(0xFFFF5A9E))
                     if (isOwned && ownedCount > 0) SmallTag("Copies: ×$ownedCount", EmeraldRelic)
@@ -652,34 +687,57 @@ fun WaifuPullRevealDialog(
     val celebrationParties = remember(results) {
         val topRarity = best?.card?.rarity
         if (topRarity != null && topRarity.sortOrder >= WaifuRarity.EPIC.sortOrder) {
-            val colors = listOf(
-                topRarity.accentColor.toArgb(),
-                topRarity.glowColor.toArgb(),
-                BrassGoldBright.toArgb(),
-                Color.White.toArgb(),
-            )
-            listOf(
-                Party(
-                    speed = 6f,
-                    maxSpeed = 28f,
-                    damping = 0.9f,
-                    angle = Angle.TOP,
-                    spread = Spread.WIDE,
-                    colors = colors,
-                    emitter = Emitter(duration = 160, TimeUnit.MILLISECONDS).max(52),
-                    position = Position.Relative(0.25, 0.08),
-                ),
-                Party(
-                    speed = 6f,
-                    maxSpeed = 28f,
-                    damping = 0.9f,
-                    angle = Angle.TOP,
-                    spread = Spread.WIDE,
-                    colors = colors,
-                    emitter = Emitter(duration = 160, TimeUnit.MILLISECONDS).max(52),
-                    position = Position.Relative(0.75, 0.08),
-                ),
-            )
+            val isRelicPull = topRarity == WaifuRarity.RELIC
+            val hasYandereRelic = results.any { it.card.isSecret && !it.card.isBeachVariant }
+            val colors = buildList {
+                add(topRarity.accentColor.toArgb())
+                add(topRarity.glowColor.toArgb())
+                if (hasYandereRelic) add(Color(0xFFFF4D8E).toArgb())
+                add(BrassGoldBright.toArgb())
+                add(Color.White.toArgb())
+            }
+            val sideBurst = if (isRelicPull) 84 else 52
+            val maxSpd = if (isRelicPull) 36f else 28f
+            buildList {
+                add(
+                    Party(
+                        speed = 6f,
+                        maxSpeed = maxSpd,
+                        damping = 0.9f,
+                        angle = Angle.TOP,
+                        spread = Spread.WIDE,
+                        colors = colors,
+                        emitter = Emitter(duration = if (isRelicPull) 240 else 160, TimeUnit.MILLISECONDS).max(sideBurst),
+                        position = Position.Relative(0.25, 0.08),
+                    ),
+                )
+                add(
+                    Party(
+                        speed = 6f,
+                        maxSpeed = maxSpd,
+                        damping = 0.9f,
+                        angle = Angle.TOP,
+                        spread = Spread.WIDE,
+                        colors = colors,
+                        emitter = Emitter(duration = if (isRelicPull) 240 else 160, TimeUnit.MILLISECONDS).max(sideBurst),
+                        position = Position.Relative(0.75, 0.08),
+                    ),
+                )
+                if (isRelicPull) {
+                    add(
+                        Party(
+                            speed = 10f,
+                            maxSpeed = 42f,
+                            damping = 0.88f,
+                            angle = 270,
+                            spread = 360,
+                            colors = colors,
+                            emitter = Emitter(duration = 260, TimeUnit.MILLISECONDS).max(90),
+                            position = Position.Relative(0.5, 0.35),
+                        ),
+                    )
+                }
+            }
         } else emptyList()
     }
 
@@ -793,7 +851,7 @@ fun WaifuPullRevealDialog(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "${res.card.rarity.displayName} • ${res.card.rarity.attireTierLabel}",
+                            text = "${res.card.rarity.displayName} • ${res.card.foilLabel ?: res.card.rarity.attireTierLabel}",
                             style = MaterialTheme.typography.labelLarge,
                             color = res.card.rarity.accentColor,
                         )
@@ -1004,40 +1062,6 @@ fun DropRatesDialog(onDismiss: () -> Unit) {
                                 )
                             }
                         }
-                    }
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = WaifuRarity.RELIC.glowColor.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, WaifuRarity.RELIC.accentColor.copy(alpha = 0.7f)),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "??? Secret Relics (Unlisted)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = WaifuRarity.RELIC.accentColor,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = formatRatePct(WaifuRarity.RELIC.dropRatePct),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Text(
-                            text = "2 hidden cards outside the 100-card checklist • Dupes → +${formatCoinCount(WaifuRarity.RELIC.duplicateRefundCoins)}¢",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
                 Text(

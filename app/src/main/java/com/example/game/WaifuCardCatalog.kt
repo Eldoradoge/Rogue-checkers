@@ -67,7 +67,7 @@ enum class WaifuRarity(
     ),
     RELIC(
         displayName = "Relic",
-        attireTierLabel = "Secret Beach Relic",
+        attireTierLabel = "Secret Relic Foil",
         dropRatePct = 0.08,
         duplicateRefundCoins = 60_000L,
         accentColor = Color(0xFF4CF0FF),
@@ -187,10 +187,11 @@ private data class CharacterSpec(
 )
 
 /**
- * Season 1: Sovereign Maidens — 100 listed collectible cards + 2 unlisted Secret Relics.
+ * Season 1: Sovereign Maidens — 100 listed collectible cards + 6 unlisted Secret Relics.
  * - Every distinct character name maps 1:1 to its own unique portrait artwork.
  * - Upgraded cards sharing the same character name are explicitly Foil editions.
- * - The top two rarities (Mythic & Secret Relic) feature Summer Beach Episode variants.
+ * - Mythic features Summer Beach Episode variants; Secret Relics include 2 Beach Relics
+ *   and 4 Yandere Relic Foil editions (Aurelia, Carmilla, Celeste, Vespera).
  * - Single Pull: 10,000 Sovereigns | 10× Pull: 90,000 Sovereigns (10% discount).
  */
 object WaifuCardCatalog {
@@ -240,7 +241,7 @@ object WaifuCardCatalog {
     /** Listed 100-card checklist for Season 1. */
     val season1Cards: List<WaifuCard> by lazy { buildSeason1Cards() }
 
-    /** Two secret unlisted Relic Rare Beach Episode cards for Season 1. */
+    /** Six secret unlisted Relic Rare cards for Season 1 (2 Beach + 4 Yandere Relic Foils). */
     val secretRelicCards: List<WaifuCard> by lazy { buildSecretRelicCards() }
 
     /** Full summonable pool including the 100 listed cards and secret Relics. */
@@ -733,6 +734,111 @@ object WaifuCardCatalog {
             isFoil = true,
             foilLabel = "RELIC BEACH FOIL",
             isBeachVariant = true,
+        ),
+        // ── Yandere Relic Foil Editions (existing portraits + holographic Relic foil) ──
+        WaifuCard(
+            id = "s1_r03",
+            cardNumber = 3,
+            season = SEASON_NUMBER,
+            name = "Aurelia",
+            title = "Yandere Relic • Eternal Devotion",
+            rarity = WaifuRarity.RELIC,
+            element = WaifuElement.CROWN,
+            portraitKey = "aurelia",
+            isChase = true,
+            pullWeight = 1,
+            attireDescription = "Imperial rose-and-gold court uniform sealed in holographic crimson-cyan Relic foil.",
+            boost = WaifuBoost(
+                summary = "+2 Kings • +4 Shields • +1 Revive • King Smite • +45% Loot",
+                bonusStartKings = 2,
+                bonusShields = 4,
+                bonusRevives = 1,
+                bonusShieldOnCrown = 2,
+                bonusKingCaptureSmite = 1,
+                bonusRewardPct = 45,
+            ),
+            isSecret = true,
+            isFoil = true,
+            foilLabel = "YANDERE RELIC FOIL",
+        ),
+        WaifuCard(
+            id = "s1_r04",
+            cardNumber = 4,
+            season = SEASON_NUMBER,
+            name = "Carmilla",
+            title = "Yandere Relic • Velvet Vow",
+            rarity = WaifuRarity.RELIC,
+            element = WaifuElement.ECLIPSE,
+            portraitKey = "carmilla",
+            isChase = true,
+            pullWeight = 1,
+            attireDescription = "Scarlet gothic mantle with gilded rose clasps steeped in prismatic crimson Relic foil.",
+            boost = WaifuBoost(
+                summary = "+2 Assassins • Ember All • Pierce • +1 Revive • +45% Loot",
+                bonusAssassins = 2,
+                bonusEmberAll = true,
+                bonusPierce = true,
+                bonusEliteCaptureSmite = 1,
+                bonusRevives = 1,
+                bonusBurnOnCrown = 1,
+                bonusRewardPct = 45,
+            ),
+            isSecret = true,
+            isFoil = true,
+            foilLabel = "YANDERE RELIC FOIL",
+        ),
+        WaifuCard(
+            id = "s1_r05",
+            cardNumber = 5,
+            season = SEASON_NUMBER,
+            name = "Celeste",
+            title = "Yandere Relic • Shattered Halo",
+            rarity = WaifuRarity.RELIC,
+            element = WaifuElement.ARCANA,
+            portraitKey = "celeste",
+            isChase = true,
+            pullWeight = 1,
+            attireDescription = "Prismatic sapphire-and-ivory seraphim vestments illuminated by iridescent diamond Relic foil.",
+            boost = WaifuBoost(
+                summary = "Flying King • +3 Freeze • +2 Smite • +1 Revive • +45% Loot",
+                bonusFlyingKing = true,
+                bonusOpeningFreeze = 3,
+                bonusOpeningSmite = 2,
+                bonusShields = 3,
+                bonusRevives = 1,
+                bonusFreeRerolls = 2,
+                bonusRewardPct = 45,
+            ),
+            isSecret = true,
+            isFoil = true,
+            foilLabel = "YANDERE RELIC FOIL",
+        ),
+        WaifuCard(
+            id = "s1_r06",
+            cardNumber = 6,
+            season = SEASON_NUMBER,
+            name = "Vespera",
+            title = "Yandere Relic • Bound Moon",
+            rarity = WaifuRarity.RELIC,
+            element = WaifuElement.SHADOW,
+            portraitKey = "vespera",
+            isChase = true,
+            pullWeight = 1,
+            attireDescription = "Twilight violet court robes embroidered with silver crescents under deep eclipse Relic foil.",
+            boost = WaifuBoost(
+                summary = "Flying King • Backstep • Leap • +2 Rerolls • +1 Revive • +45% Loot",
+                bonusFlyingKing = true,
+                bonusBackstep = true,
+                bonusLeapFriendly = true,
+                bonusFreeRerolls = 2,
+                bonusAltarChoices = 1,
+                bonusRevives = 1,
+                bonusOpeningSmite = 2,
+                bonusRewardPct = 45,
+            ),
+            isSecret = true,
+            isFoil = true,
+            foilLabel = "YANDERE RELIC FOIL",
         ),
     )
 }

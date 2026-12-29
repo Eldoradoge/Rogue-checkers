@@ -792,7 +792,7 @@ private fun SummonAltarTab(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "Duplicate pulls auto-convert into Sovereigns: Common +1,500¢ • Rare +3,500¢ • Epic +7,500¢ • Legendary +15,000¢ • Mythic +30,000¢ • Secret Relic +60,000¢",
+                text = "Duplicate pulls auto-convert into Sovereigns: Common +1,500¢ • Rare +3,500¢ • Epic +7,500¢ • Legendary +15,000¢ • Mythic +30,000¢",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(10.dp),
@@ -920,7 +920,11 @@ private fun BinderGridTab(
                             .forEach { rarity ->
                                 val pool = if (rarity.isSecret) WaifuCardCatalog.secretRelicCards else WaifuCardCatalog.season1Cards.filter { it.rarity == rarity }
                                 val owned = pool.count { it.id in gachaState.ownedIds }
-                                val frac = if (pool.isEmpty()) 0f else owned.toFloat() / pool.size.toFloat()
+                                val frac = when {
+                                    rarity.isSecret -> 1f
+                                    pool.isEmpty() -> 0f
+                                    else -> owned.toFloat() / pool.size.toFloat()
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -943,7 +947,7 @@ private fun BinderGridTab(
                                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     )
                                     Text(
-                                        text = "$owned/${pool.size}",
+                                        text = if (rarity.isSecret) "$owned" else "$owned/${pool.size}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.width(42.dp),
@@ -1074,7 +1078,7 @@ private fun BinderGridTab(
                             selected = rarityFilter == rarity,
                             onClick = { onSelectRarity(rarity) },
                             label = {
-                                Text("${if (rarity.isSecret) "Relic ★" else rarity.displayName} $owned/${pool.size}")
+                                Text(if (rarity.isSecret) "Relic ★ $owned" else "${rarity.displayName} $owned/${pool.size}")
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = rarity.accentColor.copy(alpha = 0.25f),

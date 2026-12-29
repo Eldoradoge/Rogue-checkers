@@ -123,10 +123,10 @@ class WaifuGachaCatalogTest {
     @Test
     fun secretRelicCardsUnlistedInChecklistAndApplyCleanly() {
         val secrets = WaifuCardCatalog.secretRelicCards
-        assertEquals(2, secrets.size)
+        assertEquals(6, secrets.size)
         assertTrue(secrets.all { it.isSecret && it.rarity == WaifuRarity.RELIC })
         assertTrue(secrets.none { it.id in WaifuCardCatalog.season1Cards.map { c -> c.id } })
-        assertEquals(102, WaifuCardCatalog.allSummonableCards.size)
+        assertEquals(106, WaifuCardCatalog.allSummonableCards.size)
 
         val sumAllExactRates = WaifuCardCatalog.allSummonableCards.sumOf { WaifuCardCatalog.exactCardRatePct(it) }
         assertEquals(100.0, sumAllExactRates, 0.0001)
@@ -184,13 +184,23 @@ class WaifuGachaCatalogTest {
             assertTrue("Upgraded cards for '$name' must be foil", higherCards.all { it.isFoil })
         }
 
-        // Top 2 rarities (Mythic and Secret Relic) are all Beach Episode variants with beach portraits
+        // Top 2 rarities: 4 Mythic + 2 Beach Relics are Beach Episode variants;
+        // 4 Yandere Secret Relics reuse their dedicated portraits as holographic Relic foils.
         val topTwo = all.filter { it.rarity == WaifuRarity.MYTHIC || it.rarity == WaifuRarity.RELIC }
-        assertEquals(6, topTwo.size)
-        topTwo.forEach { card ->
-            assertTrue("${card.name} (${card.rarity}) must be a Beach Episode variant", card.isBeachVariant)
+        assertEquals(10, topTwo.size)
+        val beachTopTwo = topTwo.filter { it.isBeachVariant }
+        assertEquals(6, beachTopTwo.size)
+        beachTopTwo.forEach { card ->
             assertTrue("${card.name} (${card.rarity}) must be foil", card.isFoil)
             assertTrue("${card.name} portrait '${card.portraitKey}' must be a beach portrait", card.portraitKey.startsWith("beach_"))
+        }
+        val yandereRelics = topTwo.filter { it.isSecret && !it.isBeachVariant }
+        assertEquals(4, yandereRelics.size)
+        assertEquals(setOf("Aurelia", "Carmilla", "Celeste", "Vespera"), yandereRelics.map { it.name }.toSet())
+        yandereRelics.forEach { card ->
+            assertTrue("${card.name} must be foil", card.isFoil)
+            assertTrue("${card.name} must be chase", card.isChase)
+            assertEquals("YANDERE RELIC FOIL", card.foilLabel)
         }
     }
 }
