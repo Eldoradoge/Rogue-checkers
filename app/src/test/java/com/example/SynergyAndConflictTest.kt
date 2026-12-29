@@ -59,7 +59,7 @@ class SynergyAndConflictTest {
         val active = mapOf(
             "roy_chess_knight" to 1,
             "roy_chess_rook" to 1,
-            "roy_obsidian_throne" to 1, // startKings = 2
+            "roy_obsidian_throne" to 2, // startKings = 2 (trimmed from 2/stack to 1/stack)
             "aegis_paladin_oath" to 1,  // wardAllKingsOnCrown = true
         )
         val mods = AggregatedModifiers.from(active)
@@ -199,9 +199,9 @@ class SynergyAndConflictTest {
         val capAnalysis = ModifierSynergies.analyzeDraftChoice(mapOf(grandBoard.id to 5), grandBoard)
         assertTrue(capAnalysis.conflicts.any { it.title == "Board Already Max Size" })
 
-        // Capped starting kings (8)
+        // Capped starting kings (5)
         val royalDecree = RogueModifierCatalog.getById("core_crown")!!
-        val kingCapAnalysis = ModifierSynergies.analyzeDraftChoice(mapOf(royalDecree.id to 8), royalDecree)
+        val kingCapAnalysis = ModifierSynergies.analyzeDraftChoice(mapOf(royalDecree.id to 5), royalDecree)
         assertTrue(kingCapAnalysis.conflicts.any { it.title == "Starting Kings Capped" })
 
         // Duplicate boolean already owned via combo relic

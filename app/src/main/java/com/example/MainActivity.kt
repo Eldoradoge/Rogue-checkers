@@ -592,6 +592,7 @@ private fun OfflineGameShell(
     val activeCutIn by vm.activeCutIn.collectAsStateWithLifecycle()
     val activeBattleTransition by vm.activeBattleTransition.collectAsStateWithLifecycle()
     val activeTowerClimb by vm.activeTowerClimb.collectAsStateWithLifecycle()
+    val activeBossWaveTransition by vm.activeBossWaveTransition.collectAsStateWithLifecycle()
     val activeUiReaction by vm.activeUiReaction.collectAsStateWithLifecycle()
     var previewingMusicId by remember { mutableStateOf<String?>(null) }
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
@@ -634,7 +635,7 @@ private fun OfflineGameShell(
     }
 
     val onToggleMusic: () -> Unit = {
-        val next = !musicEnabled
+        val next = !vm.musicEnabled.value
         vm.setMusicEnabled(next)
         musicManager.setEnabled(next)
         audioPrefs.edit().putBoolean("music_enabled", next).commit()
@@ -642,7 +643,7 @@ private fun OfflineGameShell(
     }
 
     val onToggleSound: () -> Unit = {
-        val next = !soundEnabled
+        val next = !vm.soundEnabled.value
         vm.setSoundEnabled(next)
         rivalVoiceManager.setEnabled(next)
         audioPrefs.edit().putBoolean("sound_enabled", next).commit()
@@ -786,15 +787,7 @@ private fun OfflineGameShell(
         }
     }
 
-    val yandereModeActive = rivalSkinState.yandereModeEnabled ||
-        profile.equippedBoardSkin == "yandere_heart" ||
-        profile.equippedPieceSkin == "yandere_heart_pieces" ||
-        comboSkinState.equippedId == "combo_yandere_heart" ||
-        com.example.game.SkinCatalog.getBoardSkin(profile.equippedBoardSkin).isYandereExclusive ||
-        com.example.game.SkinCatalog.getPieceSkin(profile.equippedPieceSkin).isYandereExclusive ||
-        com.example.game.AccountFrameCatalog.getFrame(accountFrameState.equippedId).isYandereExclusive ||
-        RivalSkinCatalog.getPlayerRival(rivalSkinState.equippedPlayerRivalId).isYandereExclusive ||
-        RivalSkinCatalog.getOpponentRival(rivalSkinState.equippedOpponentRivalId).isYandereExclusive
+    val yandereModeActive = rivalSkinState.yandereModeEnabled
     val playerRivalSkin = remember(rivalSkinState.equippedPlayerRivalId) {
         RivalSkinCatalog.getPlayerRival(rivalSkinState.equippedPlayerRivalId)
     }
@@ -848,6 +841,8 @@ private fun OfflineGameShell(
                 onToggleUiFlirt = vm::setUiFlirtEnabled,
                 activeTowerClimb = activeTowerClimb,
                 onDismissTowerClimb = vm::dismissTowerClimb,
+                activeBossWaveTransition = activeBossWaveTransition,
+                onDismissBossWaveTransition = vm::dismissBossWaveTransition,
             )
             YandereAmbientBackdrop()
             SnackbarHost(
@@ -920,6 +915,7 @@ private fun OfflineGameShell(
                 onEquipCard = vm::equipWaifuCard,
                 onDismissPullResults = vm::clearLastPullResults,
                 onBack = { vm.navigateBack() },
+                yandereModeActive = yandereModeActive,
             )
             YandereAmbientBackdrop()
             SnackbarHost(

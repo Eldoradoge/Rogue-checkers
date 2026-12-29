@@ -78,10 +78,18 @@ import com.example.game.WaifuRarity
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
 import com.example.ui.theme.EmeraldRelic
+import androidx.compose.ui.graphics.toArgb
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.ObsidianOutline
+import nl.dionsegijn.konfetti.compose.KonfettiView
+import nl.dionsegijn.konfetti.core.Angle
+import nl.dionsegijn.konfetti.core.Party
+import nl.dionsegijn.konfetti.core.Position
+import nl.dionsegijn.konfetti.core.Spread
+import nl.dionsegijn.konfetti.core.emitter.Emitter
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 internal fun formatCoinCount(value: Long): String =
     NumberFormat.getIntegerInstance().format(value)
@@ -136,60 +144,26 @@ fun WaifuCardArtwork(
                     ),
                 ),
         )
-        if (card.isFoil) {
-            val foilAlpha = when {
-                card.isBeachVariant -> 0.16f
-                card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder -> 0.14f
-                else -> 0.10f
+        if (card.isFoil || showShimmer) {
+            val isRainbowFoil = card.isBeachVariant ||
+                card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder ||
+                card.rarity.isSecret
+            val foilIntensity = when {
+                card.rarity.isSecret -> 0.85f
+                card.isBeachVariant && card.isFoil -> 0.80f
+                card.rarity == WaifuRarity.MYTHIC || card.rarity == WaifuRarity.RELIC -> 0.72f
+                card.isFoil -> 0.62f
+                else -> 0.42f
             }
+            val safePhase = if (shimmerOffset >= -0.5f) (shimmerOffset + 0.5f) / 2f else 0f
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = if (card.rarity.sortOrder >= WaifuRarity.LEGENDARY.sortOrder || card.isBeachVariant) {
-                                listOf(
-                                    Color(0xFFFF69B4).copy(alpha = foilAlpha),
-                                    Color(0xFFFFE066).copy(alpha = foilAlpha),
-                                    Color(0xFF4CF0FF).copy(alpha = foilAlpha),
-                                    Color(0xFFB36CFF).copy(alpha = foilAlpha),
-                                )
-                            } else {
-                                listOf(
-                                    card.rarity.accentColor.copy(alpha = foilAlpha),
-                                    Color.White.copy(alpha = foilAlpha * 0.85f),
-                                    card.element.tintColor.copy(alpha = foilAlpha),
-                                )
-                            },
-                        ),
-                    ),
-            )
-        }
-        if (showShimmer && shimmerOffset >= -0.5f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = if (card.isBeachVariant || card.rarity == WaifuRarity.MYTHIC || card.rarity == WaifuRarity.RELIC) {
-                                listOf(
-                                    Color.Transparent,
-                                    Color(0xFF4CF0FF).copy(alpha = 0.24f),
-                                    Color.White.copy(alpha = 0.34f),
-                                    Color(0xFFFF88CC).copy(alpha = 0.24f),
-                                    Color.Transparent,
-                                )
-                            } else {
-                                listOf(
-                                    Color.Transparent,
-                                    card.rarity.accentColor.copy(alpha = 0.28f),
-                                    Color.White.copy(alpha = 0.24f),
-                                    Color.Transparent,
-                                )
-                            },
-                            start = Offset(shimmerOffset * 320f - 120f, 0f),
-                            end = Offset(shimmerOffset * 320f + 120f, 420f),
-                        ),
+                    .holographicFoilOverlay(
+                        phase = safePhase,
+                        tintColor = card.rarity.accentColor,
+                        intensity = foilIntensity,
+                        isRainbow = isRainbowFoil,
                     ),
             )
         }
@@ -675,22 +649,57 @@ fun WaifuPullRevealDialog(
     val best = remember(results) { results.maxByOrNull { it.card.rarity.sortOrder } }
     val pullCount = results.size
 
+    val celebrationParties = remember(results) {
+        val topRarity = best?.card?.rarity
+        if (topRarity != null && topRarity.sortOrder >= WaifuRarity.EPIC.sortOrder) {
+            val colors = listOf(
+                topRarity.accentColor.toArgb(),
+                topRarity.glowColor.toArgb(),
+                BrassGoldBright.toArgb(),
+                Color.White.toArgb(),
+            )
+            listOf(
+                Party(
+                    speed = 6f,
+                    maxSpeed = 28f,
+                    damping = 0.9f,
+                    angle = Angle.TOP,
+                    spread = Spread.WIDE,
+                    colors = colors,
+                    emitter = Emitter(duration = 160, TimeUnit.MILLISECONDS).max(52),
+                    position = Position.Relative(0.25, 0.08),
+                ),
+                Party(
+                    speed = 6f,
+                    maxSpeed = 28f,
+                    damping = 0.9f,
+                    angle = Angle.TOP,
+                    spread = Spread.WIDE,
+                    colors = colors,
+                    emitter = Emitter(duration = 160, TimeUnit.MILLISECONDS).max(52),
+                    position = Position.Relative(0.75, 0.08),
+                ),
+            )
+        } else emptyList()
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 700.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.5.dp, (best?.card?.rarity?.accentColor ?: BrassGold)),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .heightIn(max = 700.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.5.dp, (best?.card?.rarity?.accentColor ?: BrassGold)),
             ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -912,6 +921,13 @@ fun WaifuPullRevealDialog(
                         Text("Done", fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+            }
+            if (celebrationParties.isNotEmpty()) {
+                KonfettiView(
+                    modifier = Modifier.fillMaxSize(),
+                    parties = celebrationParties,
+                )
             }
         }
     }

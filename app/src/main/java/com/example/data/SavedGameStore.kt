@@ -46,6 +46,11 @@ data class SavedGameSnapshot(
     val darkBestCaptureCombo: Int = 0,
     val activeComboOwner: Player? = null,
     val aiDifficulty: GameMode = GameMode.AI_MEDIUM,
+    val bossWave: Int = 1,
+    val totalBossWaves: Int = 1,
+    val wave1MatchScore: Int = 0,
+    val wave1CoinsEarned: Int = 0,
+    val wave1Captures: Int = 0,
 ) {
     val redCount: Int get() = board.count { it.owner == Player.RED }
     val darkCount: Int get() = board.count { it.owner == Player.DARK }
@@ -59,13 +64,14 @@ data class SavedGameSnapshot(
             val ascBadge = com.example.game.RoguelikeScaling.forFloor(floor).shortBadge
             val ascTag = if (ascBadge.isNotEmpty()) " $ascBadge" else ""
             val bossTag = if (CheckersEngine.isBossFloor(floor)) " BOSS" else ""
+            val waveTag = if (totalBossWaves > 1) " W$bossWave/$totalBossWaves" else ""
             val sizeTag = if (boardSize > CheckersEngine.BOARD_SIZE) " • ${boardSize}×${boardSize}" else ""
             val diffLabel = when (aiDifficulty) {
                 GameMode.AI_EASY -> "Novice"
                 GameMode.AI_HARD -> "Inquisitor"
                 else -> "Knight"
             }
-            "Floor $floor$ascTag$bossTag$sizeTag • $diffLabel • $turnLabel"
+            "Floor $floor$ascTag$bossTag$waveTag$sizeTag • $diffLabel • $turnLabel"
         }
         mode == GameMode.LOCAL_PVP -> {
             val turnLabel = if (turn == Player.RED) "Crimson's turn" else "Dark's turn"
@@ -175,6 +181,11 @@ class SavedGameStore(
         put("savedAtMillis", snap.savedAtMillis)
         put("boardSize", snap.boardSize)
         put("aiDifficulty", snap.aiDifficulty.apiKey)
+        put("bossWave", snap.bossWave)
+        put("totalBossWaves", snap.totalBossWaves)
+        put("wave1MatchScore", snap.wave1MatchScore)
+        put("wave1CoinsEarned", snap.wave1CoinsEarned)
+        put("wave1Captures", snap.wave1Captures)
         if (snap.bossModifiers.isNotEmpty()) {
             put(
                 "bossModifiers",
@@ -283,6 +294,11 @@ class SavedGameStore(
             aiDifficulty = obj.optString("aiDifficulty").takeIf { it.isNotBlank() }?.let { key ->
                 GameMode.entries.firstOrNull { it.apiKey == key && it.isVsAi && it != GameMode.ROGUELIKE }
             } ?: GameMode.AI_MEDIUM,
+            bossWave = obj.optInt("bossWave", 1).coerceIn(1, 2),
+            totalBossWaves = obj.optInt("totalBossWaves", 1).coerceIn(1, 2),
+            wave1MatchScore = obj.optInt("wave1MatchScore", 0),
+            wave1CoinsEarned = obj.optInt("wave1CoinsEarned", 0),
+            wave1Captures = obj.optInt("wave1Captures", 0),
         )
     }
 

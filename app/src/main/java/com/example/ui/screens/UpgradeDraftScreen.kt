@@ -258,6 +258,33 @@ fun UpgradeDraftScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
+            if (CheckersEngine.isBossFloor(state.floor)) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = RelicCrimsonGold.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, BrassGoldBright.copy(alpha = 0.85f)),
+                    modifier = Modifier.testTag("boss_altar_boosted_badge"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = BrassGoldBright,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "BOSS ALTAR  •  BOOSTED RARE / EPIC / RELIC ODDS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = BrassGoldBright,
+                        )
+                    }
+                }
+            }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

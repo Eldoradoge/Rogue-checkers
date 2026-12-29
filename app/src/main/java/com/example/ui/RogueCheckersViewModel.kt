@@ -40,6 +40,7 @@ import com.example.game.BattleTransitionEvent
 import com.example.game.BattleTransitionFactory
 import com.example.game.BoardEffect
 import com.example.game.BoardSkin
+import com.example.game.BossWaveTransitionEvent
 import com.example.game.CheckerMove
 import com.example.game.CheckerPiece
 import com.example.game.CheckersAi
@@ -81,6 +82,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -179,6 +181,11 @@ data class GameUiState(
     val crownsThisMatch: Int = 0,
     val waifuLootBonusPct: Int = 0,
     val waifuAltarExtraChoices: Int = 0,
+    val bossWave: Int = 1,
+    val totalBossWaves: Int = 1,
+    val wave1MatchScore: Int = 0,
+    val wave1CoinsEarned: Int = 0,
+    val wave1Captures: Int = 0,
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -314,6 +321,9 @@ class RogueCheckersViewModel(
 
     private val _activeTowerClimb = MutableStateFlow<TowerClimbEvent?>(null)
     val activeTowerClimb: StateFlow<TowerClimbEvent?> = _activeTowerClimb.asStateFlow()
+
+    private val _activeBossWaveTransition = MutableStateFlow<BossWaveTransitionEvent?>(null)
+    val activeBossWaveTransition: StateFlow<BossWaveTransitionEvent?> = _activeBossWaveTransition.asStateFlow()
 
     private val _activeUiReaction = MutableStateFlow<RivalUiReactionEvent?>(null)
     val activeUiReaction: StateFlow<RivalUiReactionEvent?> = _activeUiReaction.asStateFlow()
@@ -594,46 +604,116 @@ class RogueCheckersViewModel(
         }
     }
 
-    fun isYandereThemeActive(): Boolean {
-        val profile = (profileState.value as? UiState.Success)?.data
-        return _rivalSkinState.value.yandereModeEnabled ||
-            profile?.equippedBoardSkin == YANDERE_BOARD_ID ||
-            profile?.equippedPieceSkin == YANDERE_PIECE_ID ||
-            _comboSkinState.value.equippedId == YANDERE_COMBO_ID ||
-            (profile != null && SkinCatalog.getBoardSkin(profile.equippedBoardSkin).isYandereExclusive) ||
-            (profile != null && SkinCatalog.getPieceSkin(profile.equippedPieceSkin).isYandereExclusive) ||
-            AccountFrameCatalog.getFrame(_accountFrameState.value.equippedId).isYandereExclusive ||
-            RivalSkinCatalog.getPlayerRival(_rivalSkinState.value.equippedPlayerRivalId).isYandereExclusive ||
-            RivalSkinCatalog.getOpponentRival(_rivalSkinState.value.equippedOpponentRivalId).isYandereExclusive
-    }
+    fun isYandereThemeActive(): Boolean = _rivalSkinState.value.yandereModeEnabled
 
     fun setYandereModeEnabled(enabled: Boolean) {
-        appContext?.let { rivalSkinStore?.saveYandereModeEnabled(it, enabled) }
-        _rivalSkinState.update { it.copy(yandereModeEnabled = enabled) }
         if (enabled) {
+            appContext?.let { rivalSkinStore?.saveYandereModeEnabled(it, true) }
+            _rivalSkinState.update { it.copy(yandereModeEnabled = true) }
+            persistAccountCacheNow()
             emitUiReaction(RivalUiTrigger.ACTIVATE_YANDERE, force = true, speak = true)
             _toastMessage.tryEmit("Yandere Fantasy Mode activated!")
-        } else {
-            _activeUiReaction.value = null
-            _toastMessage.tryEmit("Classic Gothic theme restored.")
+            return
         }
+
+        val currentRival = _rivalSkinState.value
+        val nextPlayerRival = if (RivalSkinCatalog.getPlayerRival(currentRival.equippedPlayerRivalId).isYandereExclusive) {
+            RivalSkinCatalog.DEFAULT_PLAYER_RIVAL_ID
+        } else {
+            currentRival.equippedPlayerRivalId
+        }
+        val nextOpponentRival = if (RivalSkinCatalog.getOpponentRival(currentRival.equippedOpponentRivalId).isYandereExclusive) {
+            RivalSkinCatalog.DEFAULT_OPPONENT_RIVAL_ID
+        } else {
+            currentRival.equippedOpponentRivalId
+        }
+        appContext?.let { ctx ->
+            rivalSkinStore?.saveYandereModeEnabled(ctx, false)
+            if (nextPlayerRival != currentRival.equippedPlayerRivalId) {
+                rivalSkinStore?.savePlayerRival(ctx, nextPlayerRival)
+            }
+            if (nextOpponentRival != currentRival.equippedOpponentRivalId) {
+                rivalSkinStore?.saveOpponentRival(ctx, nextOpponentRival)
+            }
+        }
+        _rivalSkinState.update {
+            it.copy(
+                yandereModeEnabled = false,
+                equippedPlayerRivalId = nextPlayerRival,
+                equippedOpponentRivalId = nextOpponentRival,
+            )
+        }
+
+        if (_comboSkinState.value.equippedId == YANDERE_COMBO_ID) {
+            val nextCombo = _comboSkinState.value.copy(equippedId = ComboSkinState.DEFAULT_COMBO_SKIN_ID)
+            comboSkinStore.save(nextCombo)
+            _comboSkinState.value = nextCombo
+        }
+        if (_musicTrackState.value.equippedId == YANDERE_MUSIC_ID) {
+            val nextMusic = _musicTrackState.value.copy(equippedId = MusicTrackState.DEFAULT_TRACK_ID)
+            musicTrackStore?.save(nextMusic)
+            _musicTrackState.value = nextMusic
+        }
+        if (AccountFrameCatalog.getFrame(_accountFrameState.value.equippedId).isYandereExclusive) {
+            val nextFrame = _accountFrameState.value.copy(equippedId = AccountFrameState.DEFAULT_FRAME_ID)
+            accountFrameStore?.save(nextFrame)
+            _accountFrameState.value = nextFrame
+        }
+
+        _activeUiReaction.value = null
+        persistAccountCacheNow()
+        viewModelScope.launch {
+            val initialProfile = (profileState.value as? UiState.Success)?.data
+                ?: repository.observeProfile(currentUserId).firstOrNull()
+                ?: return@launch
+            val revertBoard = initialProfile.equippedBoardSkin == YANDERE_BOARD_ID ||
+                SkinCatalog.getBoardSkin(initialProfile.equippedBoardSkin).isYandereExclusive
+            val revertPiece = initialProfile.equippedPieceSkin == YANDERE_PIECE_ID ||
+                SkinCatalog.getPieceSkin(initialProfile.equippedPieceSkin).isYandereExclusive
+            if (!revertBoard && !revertPiece) return@launch
+
+            var latestProfile = initialProfile
+            if (revertBoard) {
+                repository.unlockAndEquipBoardSkin(
+                    skinId = DEFAULT_BOARD_SKIN_ID,
+                    costCoins = 0L,
+                    currentProfile = latestProfile,
+                    alreadyUnlocked = true,
+                )
+                latestProfile = repository.observeProfile(currentUserId).firstOrNull()
+                    ?: latestProfile.copy(equippedBoardSkin = DEFAULT_BOARD_SKIN_ID)
+            }
+            if (revertPiece) {
+                repository.unlockAndEquipPieceSkin(
+                    skinId = DEFAULT_PIECE_SKIN_ID,
+                    costCoins = 0L,
+                    currentProfile = latestProfile,
+                    alreadyUnlocked = true,
+                )
+            }
+            persistAccountCacheNow()
+        }
+        _toastMessage.tryEmit("Classic Gothic theme restored.")
     }
 
     fun setCutInDisplayMode(mode: CutInDisplayMode) {
         appContext?.let { rivalSkinStore?.saveCutInMode(it, mode) }
         _rivalSkinState.update { it.copy(cutInDisplayMode = mode) }
+        persistAccountCacheNow()
     }
 
     fun setUiFlirtEnabled(enabled: Boolean) {
         appContext?.let { rivalSkinStore?.saveUiFlirtEnabled(it, enabled) }
         _rivalSkinState.update { it.copy(uiFlirtEnabled = enabled) }
         if (!enabled) _activeUiReaction.value = null
+        persistAccountCacheNow()
     }
 
     fun setBattleTransitionsEnabled(enabled: Boolean) {
         appContext?.let { rivalSkinStore?.saveBattleTransitionsEnabled(it, enabled) }
         _rivalSkinState.update { it.copy(battleTransitionsEnabled = enabled) }
         if (!enabled) _activeBattleTransition.value = null
+        persistAccountCacheNow()
     }
 
     fun dismissBattleTransition() {
@@ -814,6 +894,7 @@ class RogueCheckersViewModel(
             }
             appContext?.let { rivalSkinStore?.saveYandereModeEnabled(it, true) }
             _rivalSkinState.update { it.copy(yandereModeEnabled = true) }
+            persistAccountCacheNow()
             val firstCue = RivalVoiceCue(RivalSpeaker.PLAYER, RivalVoiceBank.unlockPlayerLine, combo = 3)
             val replyCue = RivalVoiceCue(RivalSpeaker.OPPONENT, RivalVoiceBank.unlockOpponentLine, queueAfterCurrent = true)
             emitRivalVoice(firstCue)
@@ -1156,6 +1237,10 @@ class RogueCheckersViewModel(
         _activeTowerClimb.value = null
     }
 
+    fun dismissBossWaveTransition() {
+        _activeBossWaveTransition.value = null
+    }
+
     private fun aiDifficultyShortLabel(mode: GameMode): String = when (mode) {
         GameMode.AI_EASY -> "Novice"
         GameMode.AI_HARD -> "Inquisitor"
@@ -1168,6 +1253,7 @@ class RogueCheckersViewModel(
         positionVisitCounts.clear()
         _activeBattleTransition.value = null
         _activeTowerClimb.value = null
+        _activeBossWaveTransition.value = null
         clearSavedMode(mode)
         val resolvedDifficulty = if (mode == GameMode.ROGUELIKE) {
             (aiDifficultyOverride ?: _selectedAiDifficulty.value)
@@ -1235,6 +1321,7 @@ class RogueCheckersViewModel(
                         activeModifiers = snap.activeModifiers,
                         floor = snap.floor + 1,
                         count = choiceCount,
+                        isBossDraftBoosted = CheckersEngine.isBossFloor(snap.floor),
                     )
                 }
             _game.value = GameUiState(
@@ -1313,6 +1400,11 @@ class RogueCheckersViewModel(
             aiDifficulty = snap.aiDifficulty,
             waifuLootBonusPct = if (snap.mode == GameMode.ROGUELIKE) equippedWaifuCard()?.boost?.bonusRewardPct ?: 0 else 0,
             waifuAltarExtraChoices = if (snap.mode == GameMode.ROGUELIKE) equippedWaifuCard()?.boost?.bonusAltarChoices ?: 0 else 0,
+            bossWave = snap.bossWave,
+            totalBossWaves = snap.totalBossWaves,
+            wave1MatchScore = snap.wave1MatchScore,
+            wave1CoinsEarned = snap.wave1CoinsEarned,
+            wave1Captures = snap.wave1Captures,
         )
         _currentScreen.value = AppScreen.GAME
 
@@ -1337,12 +1429,18 @@ class RogueCheckersViewModel(
 
     fun proceedToUpgradeDraft() {
         val current = _game.value
+        if (current.mode == GameMode.ROGUELIKE && !RogueModifierCatalog.shouldOfferDraft(current.floor)) {
+            advanceFloorWithoutDraft()
+            return
+        }
         val mods = effectiveRogueMods(current.activeModifiers)
+        val bossBoosted = CheckersEngine.isBossFloor(current.floor)
         val draft = current.upgradeDraftOptions.ifEmpty {
             RogueModifierCatalog.draftChoices(
                 activeModifiers = current.activeModifiers,
                 floor = current.floor + 1,
                 count = current.draftChoiceCount(),
+                isBossDraftBoosted = bossBoosted,
             )
         }
         val rerolls = if (current.upgradeDraftOptions.isNotEmpty()) {
@@ -1369,6 +1467,7 @@ class RogueCheckersViewModel(
             floor = current.floor + 1,
             count = current.draftChoiceCount(),
             excludeIds = current.upgradeDraftOptions.map { it.id }.toSet(),
+            isBossDraftBoosted = CheckersEngine.isBossFloor(current.floor),
         )
         _game.update {
             it.copy(
@@ -1396,6 +1495,7 @@ class RogueCheckersViewModel(
                         floor = current.floor + 1,
                         count = current.draftChoiceCount(),
                         excludeIds = current.upgradeDraftOptions.map { it.id }.toSet(),
+                        isBossDraftBoosted = CheckersEngine.isBossFloor(current.floor),
                     )
                     _game.update {
                         it.copy(
@@ -1413,18 +1513,40 @@ class RogueCheckersViewModel(
         }
     }
 
+    fun advanceFloorWithoutDraft() {
+        val current = _game.value
+        startFloor(
+            nextFloor = current.floor + 1,
+            updatedMods = current.activeModifiers,
+            newlyBoundModifier = null,
+        )
+    }
+
     fun selectUpgradeAndAdvanceFloor(modifier: RogueModifier) {
-        aiJob?.cancel()
-        undoStack.clear()
-        positionVisitCounts.clear()
-        _activeBattleTransition.value = null
         val current = _game.value
         val updatedMods = current.activeModifiers.toMutableMap().apply {
             put(modifier.id, ((get(modifier.id) ?: 0) + 1).coerceAtMost(modifier.maxStacks))
         }
+        startFloor(
+            nextFloor = current.floor + 1,
+            updatedMods = updatedMods,
+            newlyBoundModifier = modifier,
+        )
+    }
+
+    private fun startFloor(
+        nextFloor: Int,
+        updatedMods: Map<String, Int>,
+        newlyBoundModifier: RogueModifier?,
+    ) {
+        aiJob?.cancel()
+        undoStack.clear()
+        positionVisitCounts.clear()
+        _activeBattleTransition.value = null
+        _activeBossWaveTransition.value = null
+        val current = _game.value
         val waifu = equippedWaifuCard()
         val aggregated = effectiveRogueMods(updatedMods)
-        val nextFloor = current.floor + 1
         val nextBoardSize = RogueModifierCatalog.boardSizeFor(updatedMods)
         val nextDiff = RoguelikeScaling.forFloor(nextFloor)
         val nextBossModifiers = if (nextDiff.enemyAffixCount > 0) {
@@ -1437,7 +1559,7 @@ class RogueCheckersViewModel(
         val newlyUnlockedSynergies = (nextSynergies - prevSynergies).toList()
         val bonusRevive = if (SynergyResonance.CURSED_ASCENDANCY in nextSynergies) 1 else 0
         val instantModFeats = buildList {
-            if (modifier.rarity == UpgradeRarity.RELIC) add("relic_mod_${modifier.id}")
+            if (newlyBoundModifier?.rarity == UpgradeRarity.RELIC) add("relic_mod_${newlyBoundModifier.id}")
             nextSynergies.forEach { add("synergy_${it.id}") }
         }
         if (instantModFeats.isNotEmpty()) {
@@ -1457,9 +1579,9 @@ class RogueCheckersViewModel(
         val legal = CheckersEngine.getLegalMoves(nextBoard, Player.RED, boardSize = nextBoardSize)
         val totalMult = RogueModifierCatalog.totalRewardMultiplier(updatedMods, nextFloor)
         val bonusTag = when {
-            modifier.effect.extraBoardColumns > 0 ->
+            newlyBoundModifier != null && newlyBoundModifier.effect.extraBoardColumns > 0 ->
                 " • ${nextBoardSize}×${nextBoardSize} • ×${"%.2f".format(totalMult)} Winnings"
-            modifier.category == com.example.game.ModifierCategory.CURSE ->
+            newlyBoundModifier?.category == com.example.game.ModifierCategory.CURSE ->
                 " • ×${"%.2f".format(totalMult)} Winnings"
             else -> ""
         }
@@ -1471,11 +1593,14 @@ class RogueCheckersViewModel(
             100 -> " • PARAGON: Eternity Throne (+100% loot)!"
             else -> ""
         }
+        val isMilestone = CheckersEngine.isMilestoneBossFloor(nextFloor)
         val bossToast = if (nextBossModifiers.isNotEmpty()) {
             val names = nextBossModifiers.entries.mapNotNull { (id, stack) ->
                 RogueModifierCatalog.getById(id)?.title?.let { if (stack > 1) "$it ×$stack" else it }
             }.joinToString(", ")
-            if (nextDiff.isBoss) " • Boss rolled: $names" else " • Foe rolled: $names"
+            if (isMilestone) " • 2-Wave Boss rolled: $names"
+            else if (nextDiff.isBoss) " • Boss rolled: $names"
+            else " • Foe rolled: $names"
         } else ""
         _game.value = GameUiState(
             mode = GameMode.ROGUELIKE,
@@ -1492,7 +1617,9 @@ class RogueCheckersViewModel(
             revivesRemaining = aggregated.reviveCount + bonusRevive,
             bestCaptureCombo = current.bestCaptureCombo,
             statusBanner = if (nextBossModifiers.isNotEmpty()) {
-                val affixTag = if (nextDiff.isBoss) "${nextBossModifiers.values.sum()} relics!" else "${nextBossModifiers.values.sum()} affixes!"
+                val affixTag = if (isMilestone) "Wave 1/2 • ${nextBossModifiers.values.sum()} relics!"
+                else if (nextDiff.isBoss) "${nextBossModifiers.values.sum()} relics!"
+                else "${nextBossModifiers.values.sum()} affixes!"
                 "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)} ($affixTag)"
             } else {
                 "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)}"
@@ -1503,6 +1630,8 @@ class RogueCheckersViewModel(
             aiDifficulty = current.aiDifficulty,
             waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
             waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
+            bossWave = 1,
+            totalBossWaves = if (isMilestone) 2 else 1,
         )
         _activeTowerClimb.value = TowerClimbEvent(
             id = System.nanoTime(),
@@ -1518,7 +1647,8 @@ class RogueCheckersViewModel(
         )
         persistCurrentState(isUpgradeDraft = false)
         _currentScreen.value = AppScreen.GAME
-        _toastMessage.tryEmit("Bound ${modifier.title}!$bonusTag$synergyToast$ascensionEnterTag$bossToast")
+        val leadMsg = if (newlyBoundModifier != null) "Bound ${newlyBoundModifier.title}!" else "Advancing to Floor $nextFloor!"
+        _toastMessage.tryEmit("$leadMsg$bonusTag$synergyToast$ascensionEnterTag$bossToast")
     }
 
     fun undoLastMove() {
@@ -2228,6 +2358,12 @@ class RogueCheckersViewModel(
             null
         }
 
+        // Every 10th Roguelike floor zooms out to an expanded board for Boss Wave 2 instead of ending.
+        if (playerWon && state.mode == GameMode.ROGUELIKE && CheckersEngine.isMilestoneBossFloor(state.floor) && state.bossWave == 1) {
+            transitionToBossWave2(state, mods)
+            return
+        }
+
         val nextWinStreak = when {
             state.mode == GameMode.ROGUELIKE && playerWon -> state.winStreak + 1
             state.mode == GameMode.ROGUELIKE && !playerWon -> 0
@@ -2275,11 +2411,23 @@ class RogueCheckersViewModel(
             isDraw -> 25.0 + state.capturesThisMatch * 5
             else -> 15.0 + state.capturesThisMatch * 4
         }
+        val isMilestoneWave2Victory = playerWon &&
+            state.mode == GameMode.ROGUELIKE &&
+            CheckersEngine.isMilestoneBossFloor(state.floor) &&
+            state.bossWave >= 2
+        val combinedMatchCaptures = state.capturesThisMatch + state.wave1Captures
         val rawCoins = baseCoins + comboBonusCoins + streakBonusCoins
-        val finalCoins = (rawCoins * totalMultiplier).toInt().coerceAtLeast(10)
+        val baseFinalCoins = (rawCoins * totalMultiplier).toInt().coerceAtLeast(10)
+        // Milestone Wave 2 victory doubles the boss Sovereign payout only (plus carried Wave 1 earnings).
+        val finalCoins = if (isMilestoneWave2Victory) {
+            (baseFinalCoins * 2) + state.wave1CoinsEarned
+        } else {
+            baseFinalCoins + state.wave1CoinsEarned
+        }
+        val combinedFinalMatchScore = finalMatchScore + state.wave1MatchScore
 
-        val newRunScore = if (state.mode == GameMode.ROGUELIKE) state.runScore + finalMatchScore else finalMatchScore
-        val newRunCaptures = if (state.mode == GameMode.ROGUELIKE) state.runTotalCaptures + state.capturesThisMatch else state.capturesThisMatch
+        val newRunScore = if (state.mode == GameMode.ROGUELIKE) state.runScore + combinedFinalMatchScore else combinedFinalMatchScore
+        val newRunCaptures = if (state.mode == GameMode.ROGUELIKE) state.runTotalCaptures + combinedMatchCaptures else combinedMatchCaptures
         val newRunCoins = if (state.mode == GameMode.ROGUELIKE) state.runCoinsEarned + finalCoins else finalCoins
         val isFinalRunLoss = state.mode == GameMode.ROGUELIKE && !playerWon
 
@@ -2307,14 +2455,22 @@ class RogueCheckersViewModel(
             )
         }
 
+        val hasNextDraft = state.mode == GameMode.ROGUELIKE && playerWon && RogueModifierCatalog.shouldOfferDraft(state.floor)
+        val isBossDraftBoosted = hasNextDraft && CheckersEngine.isBossFloor(state.floor)
+        val nextDraftFloor = if (state.mode == GameMode.ROGUELIKE && playerWon && !hasNextDraft) {
+            RogueModifierCatalog.nextDraftFloorAfter(state.floor)
+        } else {
+            0
+        }
+
         val outcomeInfo = GameOutcomeInfo(
             winner = if (playerWon && isRawDraw) Player.RED else winner,
             mode = state.mode,
             floor = state.floor,
-            matchScore = finalMatchScore,
+            matchScore = combinedFinalMatchScore,
             runScore = newRunScore,
             coinsEarned = finalCoins,
-            captures = state.capturesThisMatch,
+            captures = combinedMatchCaptures,
             isFinalRunLoss = isFinalRunLoss,
             comboBonusScore = comboBonusScore,
             comboBonusCoins = comboBonusCoins,
@@ -2330,13 +2486,20 @@ class RogueCheckersViewModel(
             aiConcededReason = resolvedConcededReason,
             ascensionBonusPct = ascensionBonusPct,
             ascensionLabel = ascensionLabel,
+            isMilestoneWave2Victory = isMilestoneWave2Victory,
+            hasNextDraft = hasNextDraft,
+            isBossDraftBoosted = isBossDraftBoosted,
+            nextDraftFloor = nextDraftFloor,
+            bossWave = state.bossWave,
+            totalBossWaves = state.totalBossWaves,
         )
 
-        val preRolledDraft = if (state.mode == GameMode.ROGUELIKE && playerWon) {
+        val preRolledDraft = if (hasNextDraft) {
             RogueModifierCatalog.draftChoices(
                 activeModifiers = state.activeModifiers,
                 floor = state.floor + 1,
                 count = state.draftChoiceCount(),
+                isBossDraftBoosted = isBossDraftBoosted,
             )
         } else {
             emptyList()
@@ -2345,7 +2508,7 @@ class RogueCheckersViewModel(
 
         _game.update {
             it.copy(
-                matchScore = finalMatchScore,
+                matchScore = combinedFinalMatchScore,
                 runScore = newRunScore,
                 runTotalCaptures = newRunCaptures,
                 runCoinsEarned = newRunCoins,
@@ -2359,8 +2522,10 @@ class RogueCheckersViewModel(
             )
         }
 
-        if (state.mode == GameMode.ROGUELIKE && playerWon) {
+        if (hasNextDraft) {
             persistCurrentState(isUpgradeDraft = true)
+        } else if (state.mode == GameMode.ROGUELIKE && playerWon) {
+            persistCurrentState(isUpgradeDraft = false)
         } else {
             clearSavedMode(state.mode)
         }
@@ -2436,6 +2601,91 @@ class RogueCheckersViewModel(
                 )
             }
         }
+    }
+
+    private fun transitionToBossWave2(state: GameUiState, mods: AggregatedModifiers) {
+        aiJob?.cancel()
+        undoStack.clear()
+        positionVisitCounts.clear()
+        _activeBattleTransition.value = null
+
+        val oldBoardSize = state.boardSize
+        val newBoardSize = CheckersEngine.wave2BoardSizeFor(oldBoardSize)
+        val extraRoll = RogueModifierCatalog.rollBossModifiers(state.floor)
+        val addedAffixEntry = extraRoll.entries.firstOrNull { (id, _) -> id !in state.bossModifiers }
+            ?: extraRoll.entries.firstOrNull()
+        val wave2BossMods = state.bossModifiers.toMutableMap().apply {
+            if (addedAffixEntry != null) {
+                put(addedAffixEntry.key, (get(addedAffixEntry.key) ?: 0) + 1)
+            }
+        }
+        val addedAffixName = addedAffixEntry?.key?.let { RogueModifierCatalog.getById(it)?.title }
+
+        val (wave2Board, reinforcementsAdded) = CheckersEngine.createWave2Board(
+            floor = state.floor,
+            oldBoard = state.board,
+            oldBoardSize = oldBoardSize,
+            newBoardSize = newBoardSize,
+            mods = mods,
+            bossMods = AggregatedModifiers.from(wave2BossMods),
+        )
+        positionVisitCounts[CheckersAi.positionSignature(wave2Board, Player.RED)] = 1
+        val legal = CheckersEngine.getLegalMoves(wave2Board, Player.RED, boardSize = newBoardSize)
+
+        val totalMult = state.activeRewardMultiplier()
+        val wave1Score = ((state.matchScore + 250) * totalMult).toInt()
+        val wave1Coins = ((state.capturesThisMatch * 10 + state.floor * 12) * totalMult).toInt()
+
+        _hapticCue.tryEmit(HapticCue.CROWN)
+        if (isYandereThemeActive()) {
+            maybeEmitBattleCutIn(
+                speaker = RivalSpeaker.OPPONENT,
+                text = "You survived Wave 1? How adorable — now face my true army!",
+                badge = "WAVE 2!",
+                mood = RivalMood.SMUG,
+                isHighlight = true,
+            )
+        }
+
+        _game.value = state.copy(
+            board = wave2Board,
+            turn = Player.RED,
+            selectedPieceId = null,
+            legalMoves = legal,
+            forcedPieceId = null,
+            lastMoveFrom = null,
+            lastMoveTo = null,
+            isAiThinking = false,
+            matchScore = 0,
+            capturesThisMatch = 0,
+            noProgressPlies = 0,
+            matchComboScore = 0,
+            matchComboCoins = 0,
+            captureCombo = 0,
+            activeEffects = emptyList(),
+            outcome = null,
+            undoAvailable = false,
+            boardSize = newBoardSize,
+            bossModifiers = wave2BossMods,
+            enemyCapturesForRegen = 0,
+            bossWave = 2,
+            totalBossWaves = 2,
+            wave1MatchScore = state.wave1MatchScore + wave1Score,
+            wave1CoinsEarned = state.wave1CoinsEarned + wave1Coins,
+            wave1Captures = state.wave1Captures + state.capturesThisMatch,
+            statusBanner = "Floor ${state.floor} • WAVE 2/2 • ${newBoardSize}×${newBoardSize} Arena!",
+        )
+        _activeBossWaveTransition.value = BossWaveTransitionEvent(
+            id = System.nanoTime(),
+            floor = state.floor,
+            fromBoardSize = oldBoardSize,
+            toBoardSize = newBoardSize,
+            extraAffixName = addedAffixName,
+            reinforcementsAdded = reinforcementsAdded,
+        )
+        persistCurrentState(isUpgradeDraft = false)
+        val affixMsg = addedAffixName?.let { " • +1 Boss Affix: $it" }.orEmpty()
+        _toastMessage.tryEmit("BOSS WAVE 2! Arena expanded to ${newBoardSize}×${newBoardSize} (+$reinforcementsAdded reinforcements)$affixMsg")
     }
 
     private fun evaluateAndPersistAchievements(
@@ -2767,6 +3017,11 @@ class RogueCheckersViewModel(
             darkBestCaptureCombo = st.darkBestCaptureCombo,
             activeComboOwner = st.activeComboOwner,
             aiDifficulty = st.aiDifficulty,
+            bossWave = st.bossWave,
+            totalBossWaves = st.totalBossWaves,
+            wave1MatchScore = st.wave1MatchScore,
+            wave1CoinsEarned = st.wave1CoinsEarned,
+            wave1Captures = st.wave1Captures,
         )
         savedGameStore.save(snapshot)
         _savedGames.update { it + (st.mode to snapshot) }
@@ -2789,5 +3044,7 @@ class RogueCheckersViewModel(
         const val YANDERE_PIECE_ID = "yandere_heart_pieces"
         const val YANDERE_COMBO_ID = "combo_yandere_heart"
         const val YANDERE_MUSIC_ID = "music_yandere_heart"
+        const val DEFAULT_BOARD_SKIN_ID = "obsidian_slate"
+        const val DEFAULT_PIECE_SKIN_ID = "tournament_disc"
     }
 }

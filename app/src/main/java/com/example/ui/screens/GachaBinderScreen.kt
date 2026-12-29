@@ -87,6 +87,7 @@ import com.example.ui.components.DropRatesDialog
 import com.example.ui.components.WaifuBinderCardTile
 import com.example.ui.components.WaifuCardArtwork
 import com.example.ui.components.WaifuCardDetailDialog
+import com.example.ui.components.PackOpeningAnimationOverlay
 import com.example.ui.components.WaifuPullRevealDialog
 import com.example.ui.components.formatCoinCount
 import com.example.ui.theme.BrassGold
@@ -113,6 +114,7 @@ fun GachaBinderScreen(
     onEquipCard: (String?) -> Unit,
     onDismissPullResults: () -> Unit,
     onBack: () -> Unit,
+    yandereModeActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     BackHandler { onBack() }
@@ -217,7 +219,34 @@ fun GachaBinderScreen(
         )
     }
 
-    if (lastPullResults.isNotEmpty()) {
+    var revealedPullBatch by remember { mutableStateOf<List<WaifuPullResult>?>(null) }
+    var activeAnimBatch by remember { mutableStateOf<List<WaifuPullResult>?>(null) }
+    var animCounter by remember { mutableIntStateOf(0) }
+
+    androidx.compose.runtime.LaunchedEffect(lastPullResults) {
+        if (lastPullResults.isEmpty()) {
+            activeAnimBatch = null
+            revealedPullBatch = null
+        } else if (revealedPullBatch !== lastPullResults && activeAnimBatch !== lastPullResults) {
+            animCounter += 1
+            revealedPullBatch = null
+            activeAnimBatch = lastPullResults
+        }
+    }
+
+    if (lastPullResults.isNotEmpty() && activeAnimBatch === lastPullResults) {
+        PackOpeningAnimationOverlay(
+            results = lastPullResults,
+            yandereModeActive = yandereModeActive,
+            animationKey = animCounter,
+            onFinished = {
+                activeAnimBatch = null
+                revealedPullBatch = lastPullResults
+            },
+        )
+    }
+
+    if (lastPullResults.isNotEmpty() && revealedPullBatch === lastPullResults) {
         val nextCost = WaifuCardCatalog.costForPullCount(if (lastPullResults.size == 10) 10 else 1)
         WaifuPullRevealDialog(
             results = lastPullResults,

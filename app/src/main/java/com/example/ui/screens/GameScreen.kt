@@ -2,8 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -26,9 +31,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -79,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.game.BoardSkin
+import com.example.game.BossWaveTransitionEvent
 import com.example.game.CheckersEngine
 import com.example.game.ComboSkin
 import com.example.game.ComboSkinCatalog
@@ -100,6 +108,10 @@ import com.example.ui.theme.BurnishedCrimson
 import com.example.ui.theme.EmeraldRelic
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.SakuraBlush
+import com.example.ui.theme.SakuraRose
+import com.example.ui.theme.VelvetPlumVoid
+import kotlinx.coroutines.delay
 
 @Composable
 fun GameScreen(
@@ -137,6 +149,8 @@ fun GameScreen(
     onToggleUiFlirt: (Boolean) -> Unit = {},
     activeTowerClimb: com.example.game.TowerClimbEvent? = null,
     onDismissTowerClimb: () -> Unit = {},
+    activeBossWaveTransition: BossWaveTransitionEvent? = null,
+    onDismissBossWaveTransition: () -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -217,13 +231,38 @@ fun GameScreen(
                         )
                     }
                     Column(modifier = Modifier.weight(1f, fill = false)) {
-                        Text(
-                            text = if (state.mode == GameMode.ROGUELIKE) "CRYPT ${state.floor}" else state.mode.label.uppercase(),
-                            style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                            color = BrassGoldBright,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = if (state.mode == GameMode.ROGUELIKE) "CRYPT ${state.floor}" else state.mode.label.uppercase(),
+                                style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                                color = BrassGoldBright,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (state.mode == GameMode.ROGUELIKE && state.totalBossWaves > 1) {
+                                val waveBg = if (yandereModeActive) VelvetPlumVoid.copy(alpha = 0.9f) else BurnishedCrimson.copy(alpha = 0.85f)
+                                val waveBorder = if (yandereModeActive) SakuraRose else BrassGoldBright
+                                val waveText = if (yandereModeActive) SakuraBlush else BrassGoldBright
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = waveBg,
+                                    border = BorderStroke(1.dp, waveBorder.copy(alpha = 0.85f)),
+                                    modifier = Modifier.testTag("boss_wave_badge"),
+                                ) {
+                                    Text(
+                                        text = "WAVE ${state.bossWave}/${state.totalBossWaves}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = waveText,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = if (state.mode == GameMode.ROGUELIKE) {
                                 val sizeTag = if (state.boardSize > CheckersEngine.BOARD_SIZE) " • ${state.boardSize}×${state.boardSize}" else ""
@@ -548,6 +587,21 @@ fun GameScreen(
             }
         }
 
+        val boardZoomScale = remember { Animatable(1f) }
+        LaunchedEffect(activeBossWaveTransition?.id) {
+            val event = activeBossWaveTransition ?: return@LaunchedEffect
+            val startScale = if (event.toBoardSize > event.fromBoardSize && event.toBoardSize > 0) {
+                (event.fromBoardSize.toFloat() / event.toBoardSize.toFloat()).coerceIn(0.68f, 0.90f)
+            } else {
+                1.22f
+            }
+            boardZoomScale.snapTo(startScale)
+            boardZoomScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f),
+            )
+        }
+
         val boardWidget: @Composable (Modifier) -> Unit = { boardModifier ->
             Box(modifier = boardModifier, contentAlignment = Alignment.Center) {
                 CheckersBoardView(
@@ -578,7 +632,12 @@ fun GameScreen(
                     onPieceDragStart = onPieceDragStart,
                     onPieceDrop = onPieceDrop,
                     onDragActiveChange = { isDraggingPiece = it },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = boardZoomScale.value
+                            scaleY = boardZoomScale.value
+                        },
                 )
                 com.example.ui.components.RivalBattleCutInOverlay(
                     cutIn = activeCutIn,
@@ -674,6 +733,134 @@ fun GameScreen(
             onDismiss = onDismissTowerClimb,
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Animated Boss Wave 2 phase transition & arena expansion banner
+        BossWave2BannerOverlay(
+            event = activeBossWaveTransition,
+            yandereModeActive = yandereModeActive,
+            onDismiss = onDismissBossWaveTransition,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun BossWave2BannerOverlay(
+    event: BossWaveTransitionEvent?,
+    yandereModeActive: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LaunchedEffect(event?.id) {
+        val current = event ?: return@LaunchedEffect
+        delay(current.durationMs)
+        onDismiss()
+    }
+
+    AnimatedVisibility(
+        visible = event != null,
+        enter = fadeIn(animationSpec = tween(220)),
+        exit = fadeOut(animationSpec = tween(260)),
+        modifier = modifier,
+    ) {
+        val current = event ?: return@AnimatedVisibility
+        val cardBg = if (yandereModeActive) VelvetPlumVoid.copy(alpha = 0.94f) else ObsidianNight.copy(alpha = 0.94f)
+        val borderColor = if (yandereModeActive) SakuraRose else BrassGoldBright
+        val titleColor = if (yandereModeActive) SakuraBlush else BrassGoldBright
+        val accentChip = if (yandereModeActive) SakuraRose else BurnishedCrimson
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.50f))
+                .clickable(onClick = onDismiss)
+                .testTag("boss_wave2_banner"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = cardBg,
+                border = BorderStroke(2.dp, borderColor),
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 420.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = accentChip.copy(alpha = 0.28f),
+                        border = BorderStroke(1.dp, borderColor.copy(alpha = 0.7f)),
+                    ) {
+                        Text(
+                            text = "FLOOR ${current.floor} • MILESTONE BOSS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = titleColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    Text(
+                        text = "PHASE II — ARENA EXPANDS",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = titleColor,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = "${current.fromBoardSize}×${current.fromBoardSize} → ${current.toBoardSize}×${current.toBoardSize}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (yandereModeActive) SakuraRose else BrassGold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EmeraldRelic.copy(alpha = 0.20f),
+                            border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.55f)),
+                        ) {
+                            Text(
+                                text = "+${current.reinforcementsAdded} reinforcements",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldRelic,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        if (!current.extraAffixName.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BloodRose.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, BloodRose.copy(alpha = 0.60f)),
+                            ) {
+                                Text(
+                                    text = "+1 Boss Affix: ${current.extraAffixName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BloodRose,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Tap to engage",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1068,7 +1255,11 @@ private fun GameSettingToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = { onToggle() },
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -1095,7 +1286,7 @@ private fun GameSettingToggleRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = { onToggle() },
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = ObsidianNight,
                 checkedTrackColor = BrassGoldBright,
@@ -1119,6 +1310,7 @@ private fun OutcomeDialog(
     val headline = when {
         outcome.mode == GameMode.LOCAL_PVP && outcome.winner != null -> "${outcome.winner.name} Prevails"
         isDraw -> "Stalemate"
+        outcome.isMilestoneWave2Victory -> "Milestone Boss Defeated"
         isBossCleared -> "Boss Defeated"
         playerWon && outcome.mode == GameMode.ROGUELIKE -> "Crypt ${outcome.floor} Cleared"
         playerWon -> "Victory"
@@ -1208,7 +1400,8 @@ private fun OutcomeDialog(
                     outcome.streakBonusCoins > 0 ||
                     outcome.curseStacks > 0 ||
                     outcome.boardBonusPct > 0 ||
-                    outcome.ascensionBonusPct > 0
+                    outcome.ascensionBonusPct > 0 ||
+                    outcome.isMilestoneWave2Victory
                 if (hasBonusBreakdown) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -1222,6 +1415,13 @@ private fun OutcomeDialog(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
+                            if (outcome.isMilestoneWave2Victory) {
+                                BreakdownRow(
+                                    label = "Wave 2 Milestone",
+                                    value = "2× Boss Sovereigns",
+                                    accent = BrassGoldBright,
+                                )
+                            }
                             if (outcome.comboBonusScore > 0 || outcome.comboBonusCoins > 0) {
                                 BreakdownRow(
                                     label = "Combo Bonus",
@@ -1260,10 +1460,31 @@ private fun OutcomeDialog(
                         }
                     }
                 }
+                if (playerWon && outcome.mode == GameMode.ROGUELIKE && !outcome.hasNextDraft && outcome.nextDraftFloor > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("next_altar_hint"),
+                    ) {
+                        Text(
+                            text = "Next Altar: Floor ${outcome.nextDraftFloor}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrassGoldBright,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             if (playerWon && outcome.mode == GameMode.ROGUELIKE) {
+                val buttonLabel = when {
+                    !outcome.hasNextDraft -> "Next Floor"
+                    outcome.isBossDraftBoosted -> "Boss Altar"
+                    else -> "Bind Modifier"
+                }
                 Button(
                     onClick = onProceedDraft,
                     shape = RoundedCornerShape(8.dp),
@@ -1272,7 +1493,7 @@ private fun OutcomeDialog(
                 ) {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Bind Modifier", fontWeight = FontWeight.Bold)
+                    Text(buttonLabel, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(

@@ -291,6 +291,18 @@ fun EulaScreen(
                     ),
                 )
 
+                EulaSectionCard(
+                    icon = Icons.Filled.VerifiedUser,
+                    accent = BrassGoldBright,
+                    title = "8. Open-Source Acknowledgments",
+                    items = listOf(
+                        "Konfetti (DanielMartinus/Konfetti) — Physics-based celebration particle bursts for gacha reveals. Licensed under the ISC License.",
+                        "Coil (coil-kt/coil) — Lightweight asynchronous image loading for Android & Jetpack Compose. Licensed under the Apache License 2.0.",
+                        "AndroidX, Jetpack Compose, Material 3 & Kotlin Coroutines — Core UI, animation, and concurrency libraries. Licensed under the Apache License 2.0.",
+                        "AGSL Holographic Foil Shader Technique — Real-time iridescent foil shader inspired by open-source Android AGSL references (mejdi14/Android-AGSL-Shader-Playground and JumpingKeyCaps/DynamicVisualEffectsAGSL). Respects upstream Apache License 2.0 notices.",
+                    ),
+                )
+
                 Spacer(Modifier.height(6.dp))
             }
 

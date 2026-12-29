@@ -229,6 +229,24 @@ object RoguelikeScaling {
     }
 
     /**
+     * Wave 2 escalation profile for milestone boss floors (10, 20, 30, ...).
+     * Layers slightly tougher defenses, an extra promoted King, +1 extra boss affix,
+     * and bonus pawns on top of the floor's base boss profile.
+     */
+    fun wave2ForFloor(floor: Int): FloorDifficulty {
+        val base = forFloor(floor)
+        return base.copy(
+            isBoss = true,
+            enemyShieldCount = (base.enemyShieldCount + 2).coerceAtMost(30),
+            enemyKingCount = (base.enemyKingCount + 1).coerceAtMost(14),
+            enemyThornCount = (base.enemyThornCount + 1).coerceAtMost(16),
+            enemyExtraPawns = (base.enemyExtraPawns + 1).coerceAtMost(9),
+            enemyAffixCount = (base.enemyAffixCount + 1).coerceAtMost(11),
+            aiJitterPenalty = (base.aiJitterPenalty + 0.05).coerceAtMost(0.35),
+        )
+    }
+
+    /**
      * Maximum extra search extension (capture quiescence plies) on top of base depth.
      * Escalates every 10 floors starting at Floor 10 while capping safely for mobile performance.
      */

@@ -17,3 +17,17 @@ data class TowerClimbEvent(
     val decadeBonusPct: Int = 0,
     val durationMs: Long = 2250L,
 )
+
+/**
+ * Animated phase-change banner and zoom-out cue triggered on every 10th Roguelike floor
+ * when Wave 1 is cleared and the arena expands for Boss Wave 2.
+ */
+data class BossWaveTransitionEvent(
+    val id: Long,
+    val floor: Int,
+    val fromBoardSize: Int,
+    val toBoardSize: Int,
+    val extraAffixName: String? = null,
+    val reinforcementsAdded: Int = 0,
+    val durationMs: Long = 2200L,
+)

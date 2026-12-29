@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -84,9 +87,17 @@ fun RivalSkinsTabContent(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = yandereModeActive,
+                            role = Role.Switch,
+                            onValueChange = onToggleYandereMode,
+                        )
+                        .testTag("yandere_mode_switch"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -108,7 +119,7 @@ fun RivalSkinsTabContent(
                                 )
                             }
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Yandere Fantasy Mode",
                                 style = MaterialTheme.typography.titleMedium,
@@ -128,12 +139,11 @@ fun RivalSkinsTabContent(
                     }
                     Switch(
                         checked = yandereModeActive,
-                        onCheckedChange = onToggleYandereMode,
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = VelvetPlumVoid,
                             checkedTrackColor = SakuraRose,
                         ),
-                        modifier = Modifier.testTag("yandere_mode_switch"),
                     )
                 }
 
@@ -175,9 +185,17 @@ fun RivalSkinsTabContent(
 
                 // UI Flirt Reactions Toggle
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = rivalState.uiFlirtEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleUiFlirt,
+                        )
+                        .testTag("ui_flirt_switch"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -193,12 +211,11 @@ fun RivalSkinsTabContent(
                     }
                     Switch(
                         checked = rivalState.uiFlirtEnabled,
-                        onCheckedChange = onToggleUiFlirt,
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = VelvetPlumVoid,
                             checkedTrackColor = SakuraRose,
                         ),
-                        modifier = Modifier.testTag("ui_flirt_switch"),
                     )
                 }
             }

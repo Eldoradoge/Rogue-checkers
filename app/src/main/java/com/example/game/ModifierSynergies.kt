@@ -257,31 +257,31 @@ object ModifierSynergies {
                 severity = ConflictSeverity.CAUTION,
             )
         }
-        if (e.startKings > 0 && currentMods.startKings >= 8 && e.extraShields == 0 && e.reviveCount == 0 && e.rewardBonusPct == 0) {
+        if (e.startKings > 0 && currentMods.startKings >= 5 && e.extraShields == 0 && e.reviveCount == 0 && e.rewardBonusPct == 0) {
             warnings += ModifierConflictWarning(
                 title = "Starting Kings Capped",
-                message = "You already have the maximum of 8 starting Kings. Extra starting King bonuses won't add more.",
+                message = "You already have the maximum of 5 starting Kings. Extra starting King bonuses won't add more.",
                 severity = ConflictSeverity.COUNTER,
             )
         }
-        if (e.extraKnights > 0 && currentMods.extraKnights >= 3 && e.chessPieceShields == 0) {
+        if (e.extraKnights > 0 && currentMods.extraKnights >= 2 && e.chessPieceShields == 0) {
             warnings += ModifierConflictWarning(
-                title = "Knights Capped at 3",
-                message = "You already have the maximum of 3 starting Chess Knights.",
+                title = "Knights Capped at 2",
+                message = "You already have the maximum of 2 starting Chess Knights.",
                 severity = ConflictSeverity.COUNTER,
             )
         }
-        if (e.extraRooks > 0 && currentMods.extraRooks >= 3 && e.backrankShields == 0) {
+        if (e.extraRooks > 0 && currentMods.extraRooks >= 2 && e.backrankShields == 0) {
             warnings += ModifierConflictWarning(
-                title = "Rooks Capped at 3",
-                message = "You already have the maximum of 3 starting Chess Rooks.",
+                title = "Rooks Capped at 2",
+                message = "You already have the maximum of 2 starting Chess Rooks.",
                 severity = ConflictSeverity.COUNTER,
             )
         }
-        if (e.extraPawns > 0 && currentMods.extraPawns >= 4 && e.extraShields == 0) {
+        if (e.extraPawns > 0 && currentMods.extraPawns >= 3 && e.extraShields == 0) {
             warnings += ModifierConflictWarning(
                 title = "Bonus Pawns Capped",
-                message = "You already deploy the maximum of 4 bonus forward pawns.",
+                message = "You already deploy the maximum of 3 bonus forward pawns.",
                 severity = ConflictSeverity.COUNTER,
             )
         }

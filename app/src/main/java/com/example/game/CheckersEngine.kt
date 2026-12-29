@@ -20,12 +20,129 @@ object CheckersEngine {
 
     fun isBossFloor(floor: Int): Boolean = floor > 0 && floor % 5 == 0
 
+    fun isMilestoneBossFloor(floor: Int): Boolean = floor > 0 && floor % 10 == 0
+
+    fun wave2BoardSizeFor(currentSize: Int): Int =
+        (currentSize + 2).coerceIn(BOARD_SIZE, MAX_BOARD_SIZE)
+
+    /**
+     * Creates the expanded Wave 2 milestone boss board:
+     * 1. Generates the escalated Wave 2 enemy army for [newBoardSize].
+     * 2. Carries over every surviving player piece (centered & bottom-anchored on the new grid),
+     *    preserving King crowns, remaining shield charges, Thorn Mail, Chess types, and perks.
+     * 3. Spawns fresh reinforcement pawns (2 on unchanged size, up to 3 when expanded) on open back-rank squares.
+     */
+    fun createWave2Board(
+        floor: Int,
+        oldBoard: List<CheckerPiece>,
+        oldBoardSize: Int,
+        newBoardSize: Int,
+        mods: AggregatedModifiers,
+        bossMods: AggregatedModifiers,
+    ): Pair<List<CheckerPiece>, Int> {
+        val targetSize = newBoardSize.coerceIn(BOARD_SIZE, MAX_BOARD_SIZE)
+        val wave2Diff = RoguelikeScaling.wave2ForFloor(floor)
+        val fresh = createInitialBoard(
+            mode = GameMode.ROGUELIKE,
+            floor = floor,
+            mods = mods,
+            boardSize = targetSize,
+            bossMods = bossMods,
+            difficultyOverride = wave2Diff,
+        )
+        val darkPieces = fresh.filter { it.owner == Player.DARK }.toMutableList()
+        var nextId = (darkPieces.maxOfOrNull { it.id } ?: 0) + 1
+        val occupied = darkPieces.map { SquarePos(it.row, it.col) }.toMutableSet()
+
+        val survivingRed = oldBoard
+            .filter { it.owner == Player.RED }
+            .sortedWith(compareByDescending<CheckerPiece> { it.isKing }.thenBy { it.row }.thenBy { it.col })
+
+        val rowShift = (targetSize - oldBoardSize).coerceAtLeast(0)
+        val colShift = ((targetSize - oldBoardSize) / 2).coerceAtLeast(0)
+        val centerCol = (targetSize - 1) / 2.0
+
+        val carriedRed = mutableListOf<CheckerPiece>()
+
+        fun nearestFreeSquare(desiredRow: Int, desiredCol: Int, wantDark: Boolean): SquarePos? {
+            val candidates = mutableListOf<SquarePos>()
+            for (r in 0 until targetSize) {
+                for (c in 0 until targetSize) {
+                    if (isDarkSquare(r, c) != wantDark) continue
+                    val pos = SquarePos(r, c)
+                    if (pos !in occupied) candidates += pos
+                }
+            }
+            return candidates.minByOrNull { pos ->
+                val dist = abs(pos.row - desiredRow) + abs(pos.col - desiredCol)
+                // Gently keep carried pieces in the lower half when resolving collisions
+                val halfPenalty = if (pos.row < targetSize / 2) 4 else 0
+                dist + halfPenalty
+            }
+        }
+
+        for (piece in survivingRed) {
+            val isLightUnit = piece.chessType != ChessPieceType.NONE
+            val wantDark = if (isLightUnit) isDarkSquare(piece.row, piece.col) else true
+            val minRow = if (piece.chessType == ChessPieceType.ASSASSIN) 0 else (targetSize / 2).coerceAtLeast(3)
+            val desiredRow = (piece.row + rowShift).coerceIn(minRow, targetSize - 1)
+            val desiredCol = (piece.col + colShift).coerceIn(0, targetSize - 1)
+
+            val preferredPos = SquarePos(desiredRow, desiredCol)
+            val targetPos = if (preferredPos !in occupied && isDarkSquare(desiredRow, desiredCol) == wantDark) {
+                preferredPos
+            } else {
+                nearestFreeSquare(desiredRow, desiredCol, wantDark)
+                    ?: nearestFreeSquare(desiredRow, desiredCol, !wantDark)
+            } ?: continue
+
+            occupied += targetPos
+            carriedRed += piece.copy(
+                id = nextId++,
+                row = targetPos.row,
+                col = targetPos.col,
+                frozenTurns = 0, // Clear stale Wave 1 freeze when entering Wave 2
+            )
+        }
+
+        // Spawn fresh reinforcement pawns on open back-rank dark squares (center outward)
+        val reinforcementQuota = if (targetSize > oldBoardSize) 3 else 2
+        val reinforceRows = ((targetSize - 1) downTo (targetSize - 3).coerceAtLeast(0))
+        val reinforceCoords = reinforceRows.flatMap { row ->
+            (0 until targetSize)
+                .filter { isDarkSquare(row, it) }
+                .sortedWith(compareBy<Int> { abs(it - centerCol) }.thenBy { it })
+                .map { SquarePos(row, it) }
+        }
+        var reinforcementsAdded = 0
+        for (pos in reinforceCoords) {
+            if (reinforcementsAdded >= reinforcementQuota) break
+            if (pos in occupied) continue
+            occupied += pos
+            carriedRed += CheckerPiece(
+                id = nextId++,
+                row = pos.row,
+                col = pos.col,
+                owner = Player.RED,
+                shieldCharges = if (reinforcementsAdded == 0 && mods.extraShields > 0) 1 else 0,
+                hasBackstep = mods.grantBackstep,
+                hasFlyingKing = mods.grantFlyingKing,
+                hasEmberCapture = mods.grantEmberCapture || mods.emberForAllPieces,
+                hasLeapFriendly = mods.grantLeapFriendly,
+            )
+            reinforcementsAdded++
+        }
+
+        return (darkPieces + carriedRed) to reinforcementsAdded
+    }
+
     fun createInitialBoard(
         mode: GameMode,
         floor: Int = 1,
         mods: AggregatedModifiers = AggregatedModifiers(),
         boardSize: Int = BOARD_SIZE,
         bossMods: AggregatedModifiers = AggregatedModifiers(),
+        difficultyOverride: FloorDifficulty? = null,
     ): List<CheckerPiece> {
         val size = if (mode == GameMode.ROGUELIKE) {
             boardSize.coerceIn(BOARD_SIZE, MAX_BOARD_SIZE)
@@ -71,7 +188,7 @@ object CheckersEngine {
             }
         }
 
-        val floorDiff = RoguelikeScaling.forFloor(floor)
+        val floorDiff = difficultyOverride ?: RoguelikeScaling.forFloor(floor)
 
         // Apply extra pawns for enemy (Curse pact + Boss/Ascended modifier roll + post-50 floor scaling)
         val totalEnemyExtraPawns = (mods.enemyExtraPawn + bossMods.extraPawns + floorDiff.enemyExtraPawns).coerceAtMost(8)

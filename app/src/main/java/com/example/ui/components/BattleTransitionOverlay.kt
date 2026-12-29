@@ -142,6 +142,7 @@ fun AnimeBattleTransitionOverlay(
     if (event == null) return
 
     val quality = LocalGraphicsQuality.current
+    val vfx = rememberBandaiVfxPack()
     val progress = remember(event.id) { Animatable(0f) }
 
     LaunchedEffect(event.id) {
@@ -233,70 +234,135 @@ fun AnimeBattleTransitionOverlay(
                 strokeWidth = 3.5.dp.toPx(),
             )
 
-            // Anime speed lines & VFX inside the clash window
+            // Tapered anime speed lines & painted Bandai VFX inside the clash window
             if (quality != GraphicsQuality.LOW && bandOpen > 0.15f) {
-                val lineCount = if (quality.enableSpecularBloom) 20 else 11
-                val scrollShift = p * w * (if (isRightward) 0.65f else -0.65f)
-                for (i in 0 until lineCount) {
-                    val frac = i / (lineCount - 1).toFloat()
-                    val yBase = (cy - halfBand * 0.9f) + frac * (halfBand * 1.8f)
-                    val xStart = ((i * 97f + scrollShift) % w + w) % w
-                    val len = (w * 0.22f) + (i % 4) * (w * 0.08f)
-                    val strokeW = if (i % 3 == 0) 2.8.dp.toPx() else 1.1.dp.toPx()
-                    val lineColor = if (i % 2 == 0) palette.primary else palette.secondary
-                    drawLine(
-                        color = lineColor.copy(alpha = 0.26f * bandOpen),
-                        start = Offset(xStart - len * 0.5f, yBase - tilt * 0.2f),
-                        end = Offset(xStart + len * 0.5f, yBase + tilt * 0.2f),
-                        strokeWidth = strokeW,
-                        cap = StrokeCap.Round,
-                    )
-                }
+                drawTaperedRadialSpeedlines(
+                    center = Offset(w * 0.5f, cy),
+                    innerRadius = minOf(w, h) * 0.16f,
+                    outerRadius = w * 0.78f,
+                    count = if (quality.enableSpecularBloom) 24 else 14,
+                    color = palette.secondary,
+                    alpha = 0.22f * bandOpen,
+                    phaseOffsetRad = p * (if (isRightward) 1.1f else -1.1f),
+                    seed = 13,
+                )
 
-                // Kind-specific dramatic anime impact graphics
+                // Kind-specific dramatic anime impact graphics using painted VFX plates
                 when (event.kind) {
                     BattleTransitionKind.PLAYER_DEFENDED,
                     BattleTransitionKind.ENEMY_DEFENDED,
-                    -> drawHexWardBarrier(
-                        center = Offset(w * 0.5f, cy),
-                        baseRadius = minOf(w, h) * 0.20f,
-                        actionT = actionT,
-                        bandOpen = bandOpen,
-                        palette = palette,
-                        cracked = event.kind == BattleTransitionKind.ENEMY_DEFENDED,
-                        ultra = quality.enableSpecularBloom,
-                    )
+                    -> {
+                        drawVfxSprite(
+                            image = vfx.magicCircle,
+                            center = Offset(w * 0.5f, cy),
+                            widthPx = minOf(w, h) * (0.46f + actionT * 0.12f),
+                            rotationDeg = actionT * 75f,
+                            tint = palette.primary,
+                            alpha = 0.85f * bandOpen,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            dualCore = true,
+                        )
+                        drawHexWardBarrier(
+                            center = Offset(w * 0.5f, cy),
+                            baseRadius = minOf(w, h) * 0.20f,
+                            actionT = actionT,
+                            bandOpen = bandOpen,
+                            palette = palette,
+                            cracked = event.kind == BattleTransitionKind.ENEMY_DEFENDED,
+                            ultra = quality.enableSpecularBloom,
+                        )
+                    }
 
-                    BattleTransitionKind.PIERCE_BREAK -> drawPierceShatter(
-                        center = Offset(w * 0.5f, cy),
-                        w = w,
-                        bandH = halfBand * 2f,
-                        actionT = actionT,
-                        bandOpen = bandOpen,
-                        palette = palette,
-                        ultra = quality.enableSpecularBloom,
-                    )
+                    BattleTransitionKind.PIERCE_BREAK -> {
+                        drawVfxSprite(
+                            image = vfx.starburst,
+                            center = Offset(w * 0.5f, cy),
+                            widthPx = minOf(w, h) * (0.58f + actionT * 0.34f),
+                            rotationDeg = actionT * 24f,
+                            tint = palette.primary,
+                            alpha = 0.92f * bandOpen,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            dualCore = true,
+                        )
+                        drawVfxSprite(
+                            image = vfx.slash,
+                            center = Offset(w * 0.5f, cy),
+                            widthPx = w * 0.96f,
+                            rotationDeg = if (isRightward) -10f else 10f,
+                            tint = palette.secondary,
+                            alpha = 0.95f * bandOpen,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            dualCore = true,
+                            flipX = !isRightward,
+                        )
+                        drawAnamorphicFlare(
+                            center = Offset(w * 0.5f, cy),
+                            radius = minOf(w, h) * 0.28f,
+                            color = palette.primary,
+                            alpha = 0.85f * bandOpen,
+                        )
+                        drawPierceShatter(
+                            center = Offset(w * 0.5f, cy),
+                            w = w,
+                            bandH = halfBand * 2f,
+                            actionT = actionT,
+                            bandOpen = bandOpen,
+                            palette = palette,
+                            ultra = quality.enableSpecularBloom,
+                        )
+                    }
 
-                    BattleTransitionKind.THORN_COUNTER -> drawThornRetaliation(
-                        center = Offset(w * 0.5f, cy),
-                        baseRadius = minOf(w, h) * 0.26f,
-                        actionT = actionT,
-                        bandOpen = bandOpen,
-                        palette = palette,
-                    )
+                    BattleTransitionKind.THORN_COUNTER -> {
+                        drawVfxSprite(
+                            image = vfx.starburst,
+                            center = Offset(w * 0.5f, cy),
+                            widthPx = minOf(w, h) * (0.52f + actionT * 0.26f),
+                            rotationDeg = -actionT * 22f,
+                            tint = palette.primary,
+                            alpha = 0.90f * bandOpen,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            dualCore = true,
+                        )
+                        drawThornRetaliation(
+                            center = Offset(w * 0.5f, cy),
+                            baseRadius = minOf(w, h) * 0.26f,
+                            actionT = actionT,
+                            bandOpen = bandOpen,
+                            palette = palette,
+                        )
+                    }
 
                     BattleTransitionKind.PLAYER_CAPTURE,
                     BattleTransitionKind.ENEMY_CAPTURE,
-                    -> drawSlashArc(
-                        w = w,
-                        cy = cy,
-                        halfBand = halfBand,
-                        actionT = actionT,
-                        bandOpen = bandOpen,
-                        isRightward = isRightward,
-                        palette = palette,
-                        ultra = quality.enableSpecularBloom,
-                    )
+                    -> {
+                        drawVfxSprite(
+                            image = vfx.slash,
+                            center = Offset(w * 0.5f, cy),
+                            widthPx = w * (0.86f + actionT * 0.16f),
+                            rotationDeg = if (isRightward) -12f else 12f,
+                            tint = palette.primary,
+                            alpha = 0.94f * bandOpen,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            dualCore = true,
+                            flipX = !isRightward,
+                        )
+                        drawVfxSprite(
+                            image = vfx.starburst,
+                            center = Offset(w * 0.5f, cy),
+                            widthPx = minOf(w, h) * (0.46f + actionT * 0.28f),
+                            rotationDeg = actionT * 28f,
+                            tint = palette.secondary,
+                            alpha = 0.78f * bandOpen,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            dualCore = true,
+                        )
+                        drawAnamorphicFlare(
+                            center = Offset(w * 0.5f, cy),
+                            radius = minOf(w, h) * 0.22f,
+                            color = palette.primary,
+                            alpha = 0.72f * bandOpen,
+                        )
+                    }
                 }
 
                 // Manga halftone edge dots + shattering metallic armor plate burst on piece captures!
