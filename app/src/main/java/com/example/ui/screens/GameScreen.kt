@@ -8,7 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import com.example.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -198,13 +200,62 @@ fun GameScreen(
         )
     }
 
+    val activeRealm = if (state.mode == GameMode.ROGUELIKE) {
+        com.example.game.RoguelikeScaling.realmForFloor(state.floor)
+    } else {
+        com.example.game.RogueRealm.TOWER
+    }
+    val isPreview = androidx.compose.ui.platform.LocalInspectionMode.current
+    val realmHeaderColor = when (activeRealm) {
+        com.example.game.RogueRealm.HELL -> Color(0xFFFF7A3D)
+        com.example.game.RogueRealm.VALHALLA -> Color(0xFF7BE8FF)
+        com.example.game.RogueRealm.TOWER -> BrassGoldBright
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .gothicCryptBackdrop()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .gothicCryptBackdrop(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        if (state.mode == GameMode.ROGUELIKE && activeRealm != com.example.game.RogueRealm.TOWER) {
+            val realmBgRes = if (activeRealm == com.example.game.RogueRealm.HELL) {
+                R.drawable.img_hell_descent_bg_1798677282344
+            } else {
+                R.drawable.img_valhalla_realm_bg_1798677282868
+            }
+            coil.compose.AsyncImage(
+                model = realmBgRes,
+                contentDescription = "${activeRealm.displayName} arena backdrop",
+                placeholder = if (isPreview) androidx.compose.ui.res.painterResource(realmBgRes) else null,
+                error = androidx.compose.ui.res.painterResource(realmBgRes),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (activeRealm == com.example.game.RogueRealm.HELL) 0.42f else 0.36f },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = if (activeRealm == com.example.game.RogueRealm.HELL) {
+                                listOf(
+                                    Color(0xFF1A0606).copy(alpha = 0.72f),
+                                    Color(0xFF220808).copy(alpha = 0.48f),
+                                    Color(0xFF140505).copy(alpha = 0.78f),
+                                )
+                            } else {
+                                listOf(
+                                    Color(0xFF0A1128).copy(alpha = 0.72f),
+                                    Color(0xFF122042).copy(alpha = 0.46f),
+                                    Color(0xFF090F22).copy(alpha = 0.76f),
+                                )
+                            },
+                        ),
+                    ),
+            )
+        }
         val isWideTwoPane = maxWidth >= 720.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
         val isCompactHeight = maxHeight < 560.dp
 
@@ -236,9 +287,9 @@ fun GameScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = if (state.mode == GameMode.ROGUELIKE) "CRYPT ${state.floor}" else state.mode.label.uppercase(),
+                                text = if (state.mode == GameMode.ROGUELIKE) "${activeRealm.headerPrefix} ${state.floor}" else state.mode.label.uppercase(),
                                 style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                                color = BrassGoldBright,
+                                color = realmHeaderColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -658,6 +709,7 @@ fun GameScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .widthIn(max = 1280.dp)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -696,6 +748,7 @@ fun GameScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .widthIn(max = 620.dp)
                     .verticalScroll(rememberScrollState(), enabled = !isDraggingPiece)
                     .padding(horizontal = if (isCompactHeight) 10.dp else 14.dp, vertical = if (isCompactHeight) 4.dp else 8.dp),

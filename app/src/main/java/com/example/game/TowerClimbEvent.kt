@@ -15,6 +15,8 @@ data class TowerClimbEvent(
     val difficultyLabel: String = "Knight",
     val decadeTier: Int = 0,
     val decadeBonusPct: Int = 0,
+    val realm: RogueRealm = RogueRealm.TOWER,
+    val transitionKind: RealmTransitionKind = RealmTransitionKind.TOWER_ASCENT,
     val durationMs: Long = 2250L,
 )
 

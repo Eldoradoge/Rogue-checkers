@@ -496,6 +496,9 @@ private fun OfflineGameShell(
         }
     }
 
+    var startupAutoLoadDone by rememberSaveable { mutableStateOf(false) }
+    var userHasNavigated by rememberSaveable { mutableStateOf(false) }
+
     // On startup, quietly reconcile newest save if user linked a persistable cloud drive file
     LaunchedEffect(cloudSaveManager) {
         val linked = cloudSaveManager.getLinkedCloudFile()
@@ -519,6 +522,9 @@ private fun OfflineGameShell(
                     )
                     AccountCacheManager.setLastCloudSaveMillis(context, remoteSave.savedAtMillis)
                     reloadAllRuntimeState()
+                    if (vm.currentScreen.value == AppScreen.HOME && !userHasNavigated) {
+                        vm.autoLoadLatestSavedGame()
+                    }
                     cloudSaveState = cloudSaveState.copy(
                         lastLocalSaveMillis = remoteSave.savedAtMillis,
                         lastCloudSaveMillis = remoteSave.savedAtMillis,
@@ -622,13 +628,22 @@ private fun OfflineGameShell(
         }
     }
 
-    LaunchedEffect(autoLoadedSaveMillis) {
-        if (autoLoadedSaveMillis != null) {
-            snackbarHostState.showSnackbar("Auto-loaded most recent save file.")
+    LaunchedEffect(vm) {
+        if (!startupAutoLoadDone) {
+            startupAutoLoadDone = true
+            val loadedGame = vm.autoLoadLatestSavedGame(emitToast = false)
+            if (loadedGame != null) {
+                snackbarHostState.showSnackbar("Loaded latest save: ${loadedGame.mode.label} • ${loadedGame.summaryText()}")
+            } else if (autoLoadedSaveMillis != null) {
+                snackbarHostState.showSnackbar("Auto-loaded most recent save file.")
+            }
         }
     }
 
     LaunchedEffect(screen) {
+        if (screen != AppScreen.HOME && startupAutoLoadDone) {
+            userHasNavigated = true
+        }
         if (screen != AppScreen.SKINS && previewingMusicId != null) {
             previewingMusicId = null
         }

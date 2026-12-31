@@ -513,6 +513,7 @@ enum class EffectType {
     CROWN_SMITE,
     REVIVE,
     MULTI_JUMP,
+    SMOKE_VANISH,
 }
 
 data class BoardEffect(
@@ -522,6 +523,32 @@ data class BoardEffect(
     val type: EffectType,
     val color: Color,
     val label: String? = null,
+    val delayMs: Long = 0L,
+)
+
+data class SmiteStrikeStep(
+    val targetPiece: CheckerPiece,
+    val shieldBroken: Boolean,
+    val destroyed: Boolean,
+    val label: String,
+    val effectId: Long,
+    val color: Color = Color(0xFF4CF0FF),
+)
+
+data class OpeningBlastStep(
+    val targetPieceId: Int,
+    val row: Int,
+    val col: Int,
+    val shieldBroken: Boolean,
+    val destroyed: Boolean,
+    val boardAfter: List<CheckerPiece>,
+    val effect: BoardEffect,
+)
+
+data class OpeningBoardSetup(
+    val initialBoard: List<CheckerPiece>,
+    val finalBoard: List<CheckerPiece>,
+    val blastSteps: List<OpeningBlastStep>,
 )
 
 data class MoveOutcome(
@@ -542,6 +569,7 @@ data class MoveOutcome(
     val frozenCount: Int = 0,
     val summonedCount: Int = 0,
     val kingCaptureReviveTriggered: Boolean = false,
+    val smiteSteps: List<SmiteStrikeStep> = emptyList(),
 )
 
 enum class SkinTier(val label: String, val accentColor: Color) {

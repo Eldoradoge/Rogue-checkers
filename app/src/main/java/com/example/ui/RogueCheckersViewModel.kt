@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.util.Log
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.achievements.AchievementCatalog
@@ -41,6 +42,9 @@ import com.example.game.BattleTransitionFactory
 import com.example.game.BoardEffect
 import com.example.game.BoardSkin
 import com.example.game.BossWaveTransitionEvent
+import com.example.game.EffectType
+import com.example.game.OpeningBlastStep
+import com.example.game.SmiteStrikeStep
 import com.example.game.CheckerMove
 import com.example.game.CheckerPiece
 import com.example.game.CheckersAi
@@ -55,6 +59,7 @@ import com.example.game.MusicTrack
 import com.example.game.MusicTrackCatalog
 import com.example.game.PieceSkin
 import com.example.game.Player
+import com.example.game.RealmTransitionKind
 import com.example.game.RoguelikeScaling
 import com.example.game.RivalSide
 import com.example.game.RivalSkin
@@ -186,6 +191,8 @@ data class GameUiState(
     val wave1MatchScore: Int = 0,
     val wave1CoinsEarned: Int = 0,
     val wave1Captures: Int = 0,
+    val isOpeningSequenceActive: Boolean = false,
+    val isResolvingEffectSequence: Boolean = false,
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -338,6 +345,18 @@ class RogueCheckersViewModel(
     private val undoStack = ArrayDeque<BoardSnapshot>()
     private val positionVisitCounts = mutableMapOf<String, Int>()
     private var aiJob: Job? = null
+    private var openingSequenceJob: Job? = null
+    private var effectSequenceJob: Job? = null
+    private var pendingOpeningFinalBoard: List<CheckerPiece>? = null
+    private var uiEffectIdSeq = 900_000_000L
+
+    private fun cancelSequenceJobs() {
+        openingSequenceJob?.cancel()
+        openingSequenceJob = null
+        effectSequenceJob?.cancel()
+        effectSequenceJob = null
+        pendingOpeningFinalBoard = null
+    }
 
     val profileState: StateFlow<UiState<UserProfile>> = repository.observeProfile(currentUserId)
         .map<UserProfile?, UiState<UserProfile>> { profile ->
@@ -415,6 +434,7 @@ class RogueCheckersViewModel(
     fun navigateTo(screen: AppScreen) {
         if (_currentScreen.value == AppScreen.GAME && screen != AppScreen.GAME && screen != AppScreen.UPGRADE_DRAFT) {
             aiJob?.cancel()
+            cancelSequenceJobs()
         }
         val prev = _currentScreen.value
         _currentScreen.value = screen
@@ -434,6 +454,7 @@ class RogueCheckersViewModel(
         when (_currentScreen.value) {
             AppScreen.GAME, AppScreen.UPGRADE_DRAFT -> {
                 aiJob?.cancel()
+                cancelSequenceJobs()
                 _activeBattleTransition.value = null
                 _activeTowerClimb.value = null
                 _currentScreen.value = AppScreen.HOME
@@ -947,6 +968,7 @@ class RogueCheckersViewModel(
         if (_isDeletingAccount.value) return
         _isDeletingAccount.value = true
         aiJob?.cancel()
+        cancelSequenceJobs()
         viewModelScope.launch {
             repository.deleteAccountData()
                 .onSuccess {
@@ -1247,8 +1269,22 @@ class RogueCheckersViewModel(
         else -> "Knight"
     }
 
+    fun autoLoadLatestSavedGame(emitToast: Boolean = true): SavedGameSnapshot? {
+        val freshSaves = savedGameStore.loadAll()
+        if (freshSaves.isNotEmpty()) {
+            _savedGames.value = freshSaves
+        }
+        val latest = _savedGames.value.values.maxByOrNull { it.savedAtMillis } ?: return null
+        resumeGame(latest.mode)
+        if (emitToast) {
+            _toastMessage.tryEmit("Loaded latest save: ${latest.mode.label} • ${latest.summaryText()}")
+        }
+        return latest
+    }
+
     fun startNewGame(mode: GameMode, aiDifficultyOverride: GameMode? = null) {
         aiJob?.cancel()
+        cancelSequenceJobs()
         undoStack.clear()
         positionVisitCounts.clear()
         _activeBattleTransition.value = null
@@ -1266,32 +1302,44 @@ class RogueCheckersViewModel(
         }
         val waifu = if (mode == GameMode.ROGUELIKE) equippedWaifuCard() else null
         val startMods = if (mode == GameMode.ROGUELIKE) effectiveRogueMods(emptyMap()) else AggregatedModifiers()
-        val board = CheckersEngine.createInitialBoard(
+        val setup = CheckersEngine.createInitialBoardWithOpeningBlasts(
             mode = mode,
             floor = 1,
             mods = startMods,
             boardSize = CheckersEngine.BOARD_SIZE,
         )
-        positionVisitCounts[CheckersAi.positionSignature(board, Player.RED)] = 1
-        val legal = CheckersEngine.getLegalMoves(board, Player.RED, boardSize = CheckersEngine.BOARD_SIZE)
+        val hasOpeningBlasts = mode == GameMode.ROGUELIKE && setup.blastSteps.isNotEmpty()
+        positionVisitCounts[CheckersAi.positionSignature(setup.finalBoard, Player.RED)] = 1
+        val legal = if (hasOpeningBlasts) emptyList() else CheckersEngine.getLegalMoves(setup.finalBoard, Player.RED, boardSize = CheckersEngine.BOARD_SIZE)
+        val defaultBanner = if (mode == GameMode.ROGUELIKE) {
+            val cardTag = waifu?.let { " • ${it.name}" } ?: ""
+            "Floor 1 • ${CheckersEngine.getFloorTitle(1)} (${aiDifficultyShortLabel(resolvedDifficulty)})$cardTag"
+        } else null
         _game.value = GameUiState(
             mode = mode,
-            board = board,
+            board = if (hasOpeningBlasts) setup.initialBoard else setup.finalBoard,
             turn = Player.RED,
             legalMoves = legal,
             floor = if (mode == GameMode.ROGUELIKE) 1 else 0,
             revivesRemaining = startMods.reviveCount,
             draftRerollsRemaining = (1 + startMods.draftRerolls).coerceAtLeast(1),
-            statusBanner = if (mode == GameMode.ROGUELIKE) {
-                val cardTag = waifu?.let { " • ${it.name}" } ?: ""
-                "Floor 1 • ${CheckersEngine.getFloorTitle(1)} (${aiDifficultyShortLabel(resolvedDifficulty)})$cardTag"
-            } else null,
+            statusBanner = if (hasOpeningBlasts) "Opening Salvo locking on..." else defaultBanner,
             boardSize = CheckersEngine.BOARD_SIZE,
             aiDifficulty = resolvedDifficulty,
             waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
             waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
+            isOpeningSequenceActive = hasOpeningBlasts,
         )
         _currentScreen.value = AppScreen.GAME
+        if (hasOpeningBlasts) {
+            launchOpeningBlastSequence(
+                finalBoard = setup.finalBoard,
+                blastSteps = setup.blastSteps,
+                boardSize = CheckersEngine.BOARD_SIZE,
+                resumeBanner = defaultBanner,
+                persistAfter = true,
+            )
+        }
     }
 
     fun resumeGame(mode: GameMode) {
@@ -1300,6 +1348,7 @@ class RogueCheckersViewModel(
             return
         }
         aiJob?.cancel()
+        cancelSequenceJobs()
         undoStack.clear()
         positionVisitCounts.clear()
         snap.undoStack.forEach { undoStack.addLast(it) }
@@ -1568,15 +1617,17 @@ class RogueCheckersViewModel(
         val synergyToast = if (newlyUnlockedSynergies.isNotEmpty()) {
             " • SYNERGY AWAKENED: ${newlyUnlockedSynergies.joinToString(", ") { it.title }}!"
         } else ""
-        val nextBoard = CheckersEngine.createInitialBoard(
+        cancelSequenceJobs()
+        val setup = CheckersEngine.createInitialBoardWithOpeningBlasts(
             mode = GameMode.ROGUELIKE,
             floor = nextFloor,
             mods = aggregated,
             boardSize = nextBoardSize,
             bossMods = AggregatedModifiers.from(nextBossModifiers),
         )
-        positionVisitCounts[CheckersAi.positionSignature(nextBoard, Player.RED)] = 1
-        val legal = CheckersEngine.getLegalMoves(nextBoard, Player.RED, boardSize = nextBoardSize)
+        val hasOpeningBlasts = setup.blastSteps.isNotEmpty()
+        positionVisitCounts[CheckersAi.positionSignature(setup.finalBoard, Player.RED)] = 1
+        val legal = if (hasOpeningBlasts) emptyList() else CheckersEngine.getLegalMoves(setup.finalBoard, Player.RED, boardSize = nextBoardSize)
         val totalMult = RogueModifierCatalog.totalRewardMultiplier(updatedMods, nextFloor)
         val bonusTag = when {
             newlyBoundModifier != null && newlyBoundModifier.effect.extraBoardColumns > 0 ->
@@ -1602,9 +1653,22 @@ class RogueCheckersViewModel(
             else if (nextDiff.isBoss) " • Boss rolled: $names"
             else " • Foe rolled: $names"
         } else ""
+        val nextRealm = RoguelikeScaling.realmForFloor(nextFloor)
+        val transitionKind = RoguelikeScaling.transitionKindFor(current.floor, nextFloor)
+        val isLandmarkTransition = transitionKind == RealmTransitionKind.TOWER_COLLAPSE ||
+            transitionKind == RealmTransitionKind.VALHALLA_PORTAL
+        val realmPrefix = nextRealm.headerPrefix
+        val floorBanner = if (nextBossModifiers.isNotEmpty()) {
+            val affixTag = if (isMilestone) "Wave 1/2 • ${nextBossModifiers.values.sum()} relics!"
+            else if (nextDiff.isBoss) "${nextBossModifiers.values.sum()} relics!"
+            else "${nextBossModifiers.values.sum()} affixes!"
+            "$realmPrefix $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)} ($affixTag)"
+        } else {
+            "$realmPrefix $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)}"
+        }
         _game.value = GameUiState(
             mode = GameMode.ROGUELIKE,
-            board = nextBoard,
+            board = if (hasOpeningBlasts) setup.initialBoard else setup.finalBoard,
             turn = Player.RED,
             legalMoves = legal,
             floor = nextFloor,
@@ -1616,14 +1680,7 @@ class RogueCheckersViewModel(
             paidRerollsThisFloor = 0,
             revivesRemaining = aggregated.reviveCount + bonusRevive,
             bestCaptureCombo = current.bestCaptureCombo,
-            statusBanner = if (nextBossModifiers.isNotEmpty()) {
-                val affixTag = if (isMilestone) "Wave 1/2 • ${nextBossModifiers.values.sum()} relics!"
-                else if (nextDiff.isBoss) "${nextBossModifiers.values.sum()} relics!"
-                else "${nextBossModifiers.values.sum()} affixes!"
-                "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)} ($affixTag)"
-            } else {
-                "Floor $nextFloor$floorSizeTag • ${CheckersEngine.getFloorTitle(nextFloor)}"
-            },
+            statusBanner = if (hasOpeningBlasts) "Opening Salvo locking on..." else floorBanner,
             boardSize = nextBoardSize,
             bossModifiers = nextBossModifiers,
             enemyCapturesForRegen = 0,
@@ -1632,6 +1689,7 @@ class RogueCheckersViewModel(
             waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
             bossWave = 1,
             totalBossWaves = if (isMilestone) 2 else 1,
+            isOpeningSequenceActive = hasOpeningBlasts,
         )
         _activeTowerClimb.value = TowerClimbEvent(
             id = System.nanoTime(),
@@ -1644,11 +1702,105 @@ class RogueCheckersViewModel(
             difficultyLabel = aiDifficultyShortLabel(current.aiDifficulty),
             decadeTier = nextDiff.decadeTier,
             decadeBonusPct = nextDiff.decadeBonusPct,
+            realm = nextRealm,
+            transitionKind = transitionKind,
+            durationMs = if (isLandmarkTransition) 3600L else 2250L,
         )
-        persistCurrentState(isUpgradeDraft = false)
+        if (hasOpeningBlasts) {
+            pendingOpeningFinalBoard = setup.finalBoard
+            persistCurrentState(isUpgradeDraft = false)
+            launchOpeningBlastSequence(
+                finalBoard = setup.finalBoard,
+                blastSteps = setup.blastSteps,
+                boardSize = nextBoardSize,
+                resumeBanner = floorBanner,
+                persistAfter = true,
+            )
+        } else {
+            persistCurrentState(isUpgradeDraft = false)
+        }
         _currentScreen.value = AppScreen.GAME
-        val leadMsg = if (newlyBoundModifier != null) "Bound ${newlyBoundModifier.title}!" else "Advancing to Floor $nextFloor!"
+        val leadMsg = when {
+            transitionKind == RealmTransitionKind.TOWER_COLLAPSE ->
+                "The Tower collapses! Descending into Hell (Floor $nextFloor)!"
+            transitionKind == RealmTransitionKind.VALHALLA_PORTAL ->
+                "A Portal opens! Entering Valhalla (Floor $nextFloor)!"
+            newlyBoundModifier != null -> "Bound ${newlyBoundModifier.title}!"
+            else -> "Advancing to Floor $nextFloor!"
+        }
         _toastMessage.tryEmit("$leadMsg$bonusTag$synergyToast$ascensionEnterTag$bossToast")
+    }
+
+    private fun launchOpeningBlastSequence(
+        finalBoard: List<CheckerPiece>,
+        blastSteps: List<OpeningBlastStep>,
+        boardSize: Int,
+        resumeBanner: String?,
+        persistAfter: Boolean,
+    ) {
+        pendingOpeningFinalBoard = finalBoard
+        openingSequenceJob?.cancel()
+        openingSequenceJob = viewModelScope.launch {
+            // Wait briefly for the floor intro / collapse / portal overlay to clear so the player sees the salvo!
+            var waited = 0L
+            while (_activeTowerClimb.value != null && waited < 4200L) {
+                delay(100L)
+                waited += 100L
+            }
+            delay(320L)
+
+            var destroyedCount = 0
+            var crackedCount = 0
+            blastSteps.forEachIndexed { idx, step ->
+                if (step.destroyed) destroyedCount++ else if (step.shieldBroken) crackedCount++
+                val fxId = step.effect.id
+                _hapticCue.tryEmit(if (step.shieldBroken) HapticCue.SHIELD_BREAK else HapticCue.CAPTURE)
+                _game.update { st ->
+                    st.copy(
+                        activeEffects = st.activeEffects + step.effect.copy(delayMs = 0L),
+                        shakeCounter = st.shakeCounter + 1,
+                        statusBanner = if (blastSteps.size > 1) {
+                            "Opening Salvo ${idx + 1}/${blastSteps.size}!"
+                        } else {
+                            if (step.shieldBroken) "Opening Salvo cracked an enemy ward!" else "Opening Salvo blasted a foe!"
+                        },
+                    )
+                }
+                // Let the bolt strike visibly onto the unit before removing or cracking it
+                delay(240L)
+                _game.update { st -> st.copy(board = step.boardAfter) }
+                launch {
+                    delay(880L)
+                    _game.update { st ->
+                        st.copy(activeEffects = st.activeEffects.filterNot { it.id == fxId })
+                    }
+                }
+                if (idx < blastSteps.lastIndex) {
+                    delay(380L)
+                }
+            }
+
+            delay(360L)
+            pendingOpeningFinalBoard = null
+            val legal = CheckersEngine.getLegalMoves(finalBoard, Player.RED, boardSize = boardSize)
+            val summary = when {
+                destroyedCount > 0 && crackedCount > 0 -> "Opening Salvo removed $destroyedCount & cracked $crackedCount ward(s)!"
+                destroyedCount > 0 -> "Opening Salvo eliminated $destroyedCount enemy unit(s)!"
+                crackedCount > 0 -> "Opening Salvo cracked $crackedCount enemy ward(s)!"
+                else -> resumeBanner
+            }
+            _game.update { st ->
+                st.copy(
+                    board = finalBoard,
+                    legalMoves = legal,
+                    isOpeningSequenceActive = false,
+                    statusBanner = summary ?: resumeBanner,
+                )
+            }
+            if (persistAfter) {
+                persistCurrentState(isUpgradeDraft = false)
+            }
+        }
     }
 
     fun undoLastMove() {
@@ -1680,7 +1832,7 @@ class RogueCheckersViewModel(
 
     fun onSquareTapped(row: Int, col: Int) {
         val state = _game.value
-        if (state.outcome != null || state.isAiThinking) return
+        if (state.outcome != null || state.isAiThinking || state.isOpeningSequenceActive || state.isResolvingEffectSequence) return
         if (state.mode.isVsAi && state.turn == Player.DARK) return
 
         val tappedPiece = state.board.firstOrNull { it.row == row && it.col == col }
@@ -1723,7 +1875,7 @@ class RogueCheckersViewModel(
 
     fun onPieceDragStart(pieceId: Int) {
         val state = _game.value
-        if (state.outcome != null || state.isAiThinking) return
+        if (state.outcome != null || state.isAiThinking || state.isOpeningSequenceActive || state.isResolvingEffectSequence) return
         if (state.mode.isVsAi && state.turn == Player.DARK) return
         if (state.legalMoves.any { it.pieceId == pieceId }) {
             if (state.selectedPieceId != pieceId) {
@@ -1735,7 +1887,7 @@ class RogueCheckersViewModel(
 
     fun onPieceDrop(pieceId: Int, toRow: Int, toCol: Int) {
         val state = _game.value
-        if (state.outcome != null || state.isAiThinking) return
+        if (state.outcome != null || state.isAiThinking || state.isOpeningSequenceActive || state.isResolvingEffectSequence) return
         if (state.mode.isVsAi && state.turn == Player.DARK) return
         val matchingMove = state.legalMoves.firstOrNull {
             it.pieceId == pieceId && it.toRow == toRow && it.toCol == toCol
@@ -1961,13 +2113,14 @@ class RogueCheckersViewModel(
             nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, null, boardSize = current.boardSize)
         }
 
-        val cue = when {
+        val hasSmiteSequence = outcome.smiteSteps.isNotEmpty()
+        val primaryCue = when {
             outcome.shieldBlocked -> HapticCue.SHIELD_BREAK
-            outcome.crowned -> HapticCue.CROWN
+            !hasSmiteSequence && outcome.crowned -> HapticCue.CROWN
             outcome.wasCapture -> HapticCue.CAPTURE
             else -> HapticCue.MOVE
         }
-        _hapticCue.tryEmit(cue)
+        _hapticCue.tryEmit(primaryCue)
 
         val willShowBattleTransition = current.mode == GameMode.ROGUELIKE &&
             _rivalSkinState.value.battleTransitionsEnabled &&
@@ -1975,119 +2128,123 @@ class RogueCheckersViewModel(
             attackerPiece != null &&
             defenderPiece != null &&
             (outcome.wasCapture || outcome.shieldBlocked || outcome.thornTriggered)
-        var transitionBanterLine: String? = null
-
-        if (isYandereThemeActive() && !isOver) {
-            when {
-                current.turn == Player.RED && outcome.enemyCapturedCount > 0 -> {
-                    val line = RivalVoiceBank.playerCaptureLine(nextCombo)
-                    transitionBanterLine = line
-                    emitRivalVoice(
-                        RivalVoiceCue(
-                            speaker = RivalSpeaker.PLAYER,
-                            text = line,
-                            combo = nextCombo,
-                            pieceId = outcome.movedPieceId,
-                        ),
-                    )
-                    if (!willShowBattleTransition) {
-                        val enemyStage = armorBreakStageForLosses(newCaptures)
-                        val isHighlight = nextCombo >= 2 || outcome.enemyCapturedCount >= 2 || outcome.crowned
-                        val badge = when {
-                            outcome.crowned -> "CROWNED!"
-                            outcome.enemyCapturedCount >= 2 -> "MULTI-BREAK"
-                            nextCombo >= 2 -> "COMBO ×$nextCombo"
-                            else -> "ARMOR BREAK"
-                        }
-                        val breakQuote = RivalVoiceBank.armorBreakLine(RivalSpeaker.OPPONENT, enemyStage)
-                        maybeEmitBattleCutIn(
-                            speaker = RivalSpeaker.OPPONENT,
-                            text = breakQuote,
-                            badge = badge,
-                            mood = if (enemyStage >= 3) RivalMood.BLUSHING else RivalMood.DRAMATIC,
-                            isHighlight = isHighlight,
-                            armorBroken = true,
-                            armorBreakStage = enemyStage,
-                            victimSpeaker = RivalSpeaker.OPPONENT,
+        val emitReactionsAndTransition: () -> Unit = {
+            var transitionBanterLine: String? = null
+            if (isYandereThemeActive() && !isOver) {
+                when {
+                    current.turn == Player.RED && outcome.enemyCapturedCount > 0 -> {
+                        val line = RivalVoiceBank.playerCaptureLine(nextCombo)
+                        transitionBanterLine = line
+                        emitRivalVoice(
+                            RivalVoiceCue(
+                                speaker = RivalSpeaker.PLAYER,
+                                text = line,
+                                combo = nextCombo,
+                                pieceId = outcome.movedPieceId,
+                            ),
                         )
-                    }
-                }
-                current.turn == Player.DARK && outcome.enemyCapturedCount > 0 -> {
-                    val line = RivalVoiceBank.opponentCaptureLine()
-                    transitionBanterLine = line
-                    emitRivalVoice(
-                        RivalVoiceCue(
-                            speaker = RivalSpeaker.OPPONENT,
-                            text = line,
-                            pieceId = outcome.movedPieceId,
-                        ),
-                    )
-                    if (!willShowBattleTransition) {
-                        val playerStage = armorBreakStageForLosses(current.playerLossesThisMatch + outcome.enemyCapturedCount)
-                        val isHighlight = outcome.enemyCapturedCount >= 2 || outcome.crowned
-                        val badge = when {
-                            outcome.crowned -> "RIVAL CROWN!"
-                            outcome.enemyCapturedCount >= 2 -> "GUARD BROKEN"
-                            else -> "ARMOR BREAK"
+                        if (!willShowBattleTransition) {
+                            val enemyStage = armorBreakStageForLosses(newCaptures)
+                            val isHighlight = nextCombo >= 2 || outcome.enemyCapturedCount >= 2 || outcome.crowned
+                            val badge = when {
+                                outcome.crowned -> "CROWNED!"
+                                outcome.enemyCapturedCount >= 2 -> "MULTI-BREAK"
+                                nextCombo >= 2 -> "COMBO ×$nextCombo"
+                                else -> "ARMOR BREAK"
+                            }
+                            val breakQuote = RivalVoiceBank.armorBreakLine(RivalSpeaker.OPPONENT, enemyStage)
+                            maybeEmitBattleCutIn(
+                                speaker = RivalSpeaker.OPPONENT,
+                                text = breakQuote,
+                                badge = badge,
+                                mood = if (enemyStage >= 3) RivalMood.BLUSHING else RivalMood.DRAMATIC,
+                                isHighlight = isHighlight,
+                                armorBroken = true,
+                                armorBreakStage = enemyStage,
+                                victimSpeaker = RivalSpeaker.OPPONENT,
+                            )
                         }
-                        val breakQuote = RivalVoiceBank.armorBreakLine(RivalSpeaker.PLAYER, playerStage)
-                        maybeEmitBattleCutIn(
-                            speaker = RivalSpeaker.PLAYER,
-                            text = breakQuote,
-                            badge = badge,
-                            mood = if (playerStage >= 3) RivalMood.BLUSHING else RivalMood.TEASING,
-                            isHighlight = isHighlight,
-                            armorBroken = true,
-                            armorBreakStage = playerStage,
-                            victimSpeaker = RivalSpeaker.PLAYER,
+                    }
+                    current.turn == Player.DARK && outcome.enemyCapturedCount > 0 -> {
+                        val line = RivalVoiceBank.opponentCaptureLine()
+                        transitionBanterLine = line
+                        emitRivalVoice(
+                            RivalVoiceCue(
+                                speaker = RivalSpeaker.OPPONENT,
+                                text = line,
+                                pieceId = outcome.movedPieceId,
+                            ),
                         )
+                        if (!willShowBattleTransition) {
+                            val playerStage = armorBreakStageForLosses(current.playerLossesThisMatch + outcome.enemyCapturedCount)
+                            val isHighlight = outcome.enemyCapturedCount >= 2 || outcome.crowned
+                            val badge = when {
+                                outcome.crowned -> "RIVAL CROWN!"
+                                outcome.enemyCapturedCount >= 2 -> "GUARD BROKEN"
+                                else -> "ARMOR BREAK"
+                            }
+                            val breakQuote = RivalVoiceBank.armorBreakLine(RivalSpeaker.PLAYER, playerStage)
+                            maybeEmitBattleCutIn(
+                                speaker = RivalSpeaker.PLAYER,
+                                text = breakQuote,
+                                badge = badge,
+                                mood = if (playerStage >= 3) RivalMood.BLUSHING else RivalMood.TEASING,
+                                isHighlight = isHighlight,
+                                armorBroken = true,
+                                armorBreakStage = playerStage,
+                                victimSpeaker = RivalSpeaker.PLAYER,
+                            )
+                        }
                     }
-                }
-                current.turn == Player.RED && outcome.crowned -> {
-                    val line = RivalVoiceBank.playerCrownLine()
-                    transitionBanterLine = line
-                    emitRivalVoice(
-                        RivalVoiceCue(
-                            speaker = RivalSpeaker.PLAYER,
-                            text = line,
-                            combo = 2,
-                            pieceId = outcome.movedPieceId,
-                        ),
-                    )
-                    if (!willShowBattleTransition) {
-                        maybeEmitBattleCutIn(RivalSpeaker.PLAYER, line, "CROWNED!", RivalMood.SMUG, isHighlight = true)
+                    current.turn == Player.RED && outcome.crowned -> {
+                        val line = RivalVoiceBank.playerCrownLine()
+                        transitionBanterLine = line
+                        emitRivalVoice(
+                            RivalVoiceCue(
+                                speaker = RivalSpeaker.PLAYER,
+                                text = line,
+                                combo = 2,
+                                pieceId = outcome.movedPieceId,
+                            ),
+                        )
+                        if (!willShowBattleTransition) {
+                            maybeEmitBattleCutIn(RivalSpeaker.PLAYER, line, "CROWNED!", RivalMood.SMUG, isHighlight = true)
+                        }
                     }
-                }
-                current.turn == Player.DARK && outcome.crowned -> {
-                    val line = RivalVoiceBank.opponentCrownLine()
-                    transitionBanterLine = line
-                    emitRivalVoice(
-                        RivalVoiceCue(
-                            speaker = RivalSpeaker.OPPONENT,
-                            text = line,
-                            pieceId = outcome.movedPieceId,
-                        ),
-                    )
-                    if (!willShowBattleTransition) {
-                        maybeEmitBattleCutIn(RivalSpeaker.OPPONENT, line, "RIVAL CROWN!", RivalMood.SMUG, isHighlight = true)
+                    current.turn == Player.DARK && outcome.crowned -> {
+                        val line = RivalVoiceBank.opponentCrownLine()
+                        transitionBanterLine = line
+                        emitRivalVoice(
+                            RivalVoiceCue(
+                                speaker = RivalSpeaker.OPPONENT,
+                                text = line,
+                                pieceId = outcome.movedPieceId,
+                            ),
+                        )
+                        if (!willShowBattleTransition) {
+                            maybeEmitBattleCutIn(RivalSpeaker.OPPONENT, line, "RIVAL CROWN!", RivalMood.SMUG, isHighlight = true)
+                        }
                     }
                 }
             }
+            if (willShowBattleTransition) {
+                val activeComboForSide = if (current.turn == Player.RED) nextCombo else nextDarkCombo
+                _activeBattleTransition.value = BattleTransitionFactory.fromMoveOutcome(
+                    attacker = attackerPiece,
+                    defender = defenderPiece,
+                    outcome = outcome,
+                    floor = current.floor,
+                    comboCount = activeComboForSide,
+                    isMultiJumpContinuation = isMultiJumpContinuation,
+                    banterLine = transitionBanterLine,
+                )
+            }
         }
 
-        if (willShowBattleTransition) {
-            val activeComboForSide = if (current.turn == Player.RED) nextCombo else nextDarkCombo
-            _activeBattleTransition.value = BattleTransitionFactory.fromMoveOutcome(
-                attacker = attackerPiece,
-                defender = defenderPiece,
-                outcome = outcome,
-                floor = current.floor,
-                comboCount = activeComboForSide,
-                isMultiJumpContinuation = isMultiJumpContinuation,
-                banterLine = transitionBanterLine,
-            )
-        }
+        // Reactions and battle transitions are emitted via emitReactionsAndTransition()
+        // either immediately (non-smite moves) or after lightning strikes finish.
 
+        val assassinVanished = outcome.effects.any { it.type == EffectType.SMOKE_VANISH }
         val banner = when {
             skippedFrozenTurn -> "Foe frozen solid! Bonus turn!"
             outcome.revivedCount > 0 -> "Soul Revive raised a fallen piece!"
@@ -2097,6 +2254,7 @@ class RogueCheckersViewModel(
             outcome.shieldBlocked -> "Ward deflected the jump!"
             outcome.emberKills > 1 -> "Pyre consumed ${outcome.emberKills} foes!"
             outcome.emberKills == 1 -> "Pyre blasted an adjacent foe!"
+            assassinVanished -> "Nightblade struck & vanished in smoke!"
             outcome.frozenCount > 0 -> "Frostbite froze ${outcome.frozenCount} foe(s)!"
             outcome.summonedCount > 0 -> "Raised ${outcome.summonedCount} pawn(s) on the back rank!"
             outcome.thornTriggered -> "Thorn Mail struck back!"
@@ -2164,47 +2322,6 @@ class RogueCheckersViewModel(
         val nextRevivedThisMatch = current.revivedThisMatch || outcome.revivedCount > 0 || outcome.kingCaptureReviveTriggered
         val nextCrownsThisMatch = current.crownsThisMatch + if (current.turn == Player.RED && outcome.crowned) 1 else 0
 
-        _game.update {
-            it.copy(
-                board = resolvedBoard,
-                turn = nextTurn,
-                selectedPieceId = nextSelectedId,
-                forcedPieceId = nextForced,
-                legalMoves = nextLegal,
-                lastMoveFrom = SquarePos(move.fromRow, move.fromCol),
-                lastMoveTo = SquarePos(move.toRow, move.toCol),
-                matchScore = newMatchScore,
-                matchComboScore = newMatchComboScore,
-                matchComboCoins = newMatchComboCoins,
-                capturesThisMatch = newCaptures,
-                totalPlayerCapturesForHeal = nextPlayerCapturesForHeal,
-                captureCombo = nextCombo,
-                bestCaptureCombo = nextBestCombo,
-                comboPulseCounter = nextComboPulse,
-                lastComboBonusScore = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusScore else it.lastComboBonusScore,
-                lastComboBonusCoins = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusCoins else it.lastComboBonusCoins,
-                darkCaptureCombo = nextDarkCombo,
-                darkBestCaptureCombo = nextDarkBestCombo,
-                darkComboPulseCounter = nextDarkComboPulse,
-                darkLastComboBonusScore = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusScore else it.darkLastComboBonusScore,
-                darkLastComboBonusCoins = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusCoins else it.darkLastComboBonusCoins,
-                activeComboOwner = nextActiveComboOwner,
-                revivesRemaining = nextRevives,
-                noProgressPlies = nextNoProgress,
-                activeEffects = it.activeEffects + outcome.effects,
-                shakeCounter = if (shouldShake) it.shakeCounter + 1 else it.shakeCounter,
-                undoAvailable = undoStack.isNotEmpty() && it.mode != GameMode.ROGUELIKE,
-                statusBanner = finalBanner,
-                enemyCapturesForRegen = nextEnemyCapturesForRegen,
-                playerLossesThisMatch = nextPlayerLosses,
-                turnJumpCount = nextTurnJumpCount,
-                kingsCapturedThisMatch = nextKingsCaptured,
-                darkCapturesThisMatch = nextDarkCaptures,
-                revivedThisMatch = nextRevivedThisMatch,
-                crownsThisMatch = nextCrownsThisMatch,
-            )
-        }
-
         val crossModeFeats = mutableListOf<String>()
         if (current.turn == Player.RED) {
             if (nextTurnJumpCount >= 4) crossModeFeats += "play_quad_jump_turn"
@@ -2265,10 +2382,260 @@ class RogueCheckersViewModel(
             )
         }
 
-        if (outcome.effects.isNotEmpty()) {
-            val effectIds = outcome.effects.map { it.id }.toSet()
+        if (hasSmiteSequence) {
+            val smiteEffectIds = outcome.smiteSteps.map { it.effectId }.toSet()
+            val smiteBreakIndices = mutableSetOf<Int>()
+            outcome.effects.forEachIndexed { idx, eff ->
+                if (eff.id in smiteEffectIds && idx > 0) {
+                    val prev = outcome.effects[idx - 1]
+                    if (prev.type == EffectType.SHIELD_BREAK && prev.row == eff.row && prev.col == eff.col && prev.label == null) {
+                        smiteBreakIndices += (idx - 1)
+                    }
+                }
+            }
+            val nonSmiteEffects = outcome.effects.filterIndexed { idx, eff ->
+                eff.id !in smiteEffectIds && idx !in smiteBreakIndices
+            }
+            val primaryEffects = nonSmiteEffects.filter {
+                it.type == EffectType.CAPTURE || it.type == EffectType.THORN_STRIKE || it.type == EffectType.SHIELD_BREAK
+            }
+            val primaryEffectIds = primaryEffects.map { it.id }.toSet()
+            val staggeredSecondaryEffects = nonSmiteEffects
+                .filterNot { it.id in primaryEffectIds }
+                .mapIndexed { idx, eff -> eff.copy(delayMs = idx * 100L) }
+
+            val workingBoard = outcome.board.toMutableList()
+            for (step in outcome.smiteSteps.asReversed()) {
+                val existingIdx = workingBoard.indexOfFirst { it.id == step.targetPiece.id }
+                if (step.destroyed) {
+                    if (existingIdx == -1) {
+                        workingBoard.add(step.targetPiece)
+                    } else {
+                        workingBoard[existingIdx] = step.targetPiece
+                    }
+                } else if (step.shieldBroken) {
+                    if (existingIdx != -1) {
+                        workingBoard[existingIdx] = workingBoard[existingIdx].copy(
+                            shieldCharges = workingBoard[existingIdx].shieldCharges + 1
+                        )
+                    } else {
+                        workingBoard.add(step.targetPiece)
+                    }
+                }
+            }
+            val preSmiteBoard = workingBoard.toList()
+
+            // Beat 0: show move/capture slash with lightning victims still standing
+            _game.update {
+                it.copy(
+                    board = preSmiteBoard,
+                    turn = current.turn,
+                    selectedPieceId = null,
+                    forcedPieceId = nextForced,
+                    legalMoves = emptyList(),
+                    isResolvingEffectSequence = true,
+                    lastMoveFrom = SquarePos(move.fromRow, move.fromCol),
+                    lastMoveTo = SquarePos(move.toRow, move.toCol),
+                    matchScore = newMatchScore,
+                    matchComboScore = newMatchComboScore,
+                    matchComboCoins = newMatchComboCoins,
+                    capturesThisMatch = newCaptures,
+                    totalPlayerCapturesForHeal = nextPlayerCapturesForHeal,
+                    captureCombo = nextCombo,
+                    bestCaptureCombo = nextBestCombo,
+                    comboPulseCounter = nextComboPulse,
+                    lastComboBonusScore = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusScore else it.lastComboBonusScore,
+                    lastComboBonusCoins = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusCoins else it.lastComboBonusCoins,
+                    darkCaptureCombo = nextDarkCombo,
+                    darkBestCaptureCombo = nextDarkBestCombo,
+                    darkComboPulseCounter = nextDarkComboPulse,
+                    darkLastComboBonusScore = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusScore else it.darkLastComboBonusScore,
+                    darkLastComboBonusCoins = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusCoins else it.darkLastComboBonusCoins,
+                    activeComboOwner = nextActiveComboOwner,
+                    revivesRemaining = nextRevives,
+                    noProgressPlies = nextNoProgress,
+                    activeEffects = it.activeEffects + primaryEffects,
+                    shakeCounter = if (outcome.shieldBlocked || outcome.thornTriggered || outcome.enemyCapturedCount > 1) it.shakeCounter + 1 else it.shakeCounter,
+                    undoAvailable = false,
+                    statusBanner = null,
+                    enemyCapturesForRegen = nextEnemyCapturesForRegen,
+                    playerLossesThisMatch = nextPlayerLosses,
+                    turnJumpCount = nextTurnJumpCount,
+                    kingsCapturedThisMatch = nextKingsCaptured,
+                    darkCapturesThisMatch = nextDarkCaptures,
+                    revivedThisMatch = nextRevivedThisMatch,
+                    crownsThisMatch = nextCrownsThisMatch,
+                )
+            }
+
+            effectSequenceJob?.cancel()
+            effectSequenceJob = viewModelScope.launch {
+                // Brief beat so the primary capture jump and slash register first
+                delay(220L)
+
+                // Beat 1: fire each lightning bolt onto its victim BEFORE removing or cracking it
+                var displayBoard = preSmiteBoard
+                outcome.smiteSteps.forEachIndexed { idx, step ->
+                    val boltEffect = outcome.effects.firstOrNull { it.id == step.effectId }?.copy(delayMs = 0L)
+                        ?: BoardEffect(
+                            id = step.effectId,
+                            row = step.targetPiece.row,
+                            col = step.targetPiece.col,
+                            type = EffectType.CROWN_SMITE,
+                            color = step.color,
+                            label = step.label,
+                            delayMs = 0L,
+                        )
+                    _hapticCue.tryEmit(HapticCue.SHIELD_BREAK)
+                    _game.update { st ->
+                        st.copy(
+                            activeEffects = st.activeEffects + boltEffect,
+                            shakeCounter = st.shakeCounter + 1,
+                        )
+                    }
+                    delay(200L)
+                    val impactFxId = if (step.shieldBroken) ++uiEffectIdSeq else null
+                    val impactFx = if (impactFxId != null) {
+                        BoardEffect(
+                            id = impactFxId,
+                            row = step.targetPiece.row,
+                            col = step.targetPiece.col,
+                            type = EffectType.SHIELD_BREAK,
+                            color = Color(0xFF63A8E8),
+                            label = "CRACK!",
+                            delayMs = 0L,
+                        )
+                    } else null
+                    displayBoard = displayBoard.mapNotNull { p ->
+                        if (p.id != step.targetPiece.id) p
+                        else if (step.destroyed) null
+                        else if (step.shieldBroken) p.copy(shieldCharges = (p.shieldCharges - 1).coerceAtLeast(0))
+                        else p
+                    }
+                    _game.update { st ->
+                        st.copy(
+                            board = displayBoard,
+                            activeEffects = if (impactFx != null) st.activeEffects + impactFx else st.activeEffects,
+                        )
+                    }
+                    val cleanupIds = buildSet {
+                        add(boltEffect.id)
+                        if (impactFxId != null) add(impactFxId)
+                    }
+                    launch {
+                        delay(860L)
+                        _game.update { st ->
+                            st.copy(activeEffects = st.activeEffects.filterNot { eff -> eff.id in cleanupIds })
+                        }
+                    }
+                    if (idx < outcome.smiteSteps.lastIndex) {
+                        delay(170L)
+                    }
+                }
+
+                // Beat 2: apply final board, pop secondary effects, status banner, and cut-in/transition
+                delay(120L)
+                _game.update { st ->
+                    st.copy(
+                        board = resolvedBoard,
+                        turn = nextTurn,
+                        selectedPieceId = nextSelectedId,
+                        legalMoves = nextLegal,
+                        isResolvingEffectSequence = false,
+                        activeEffects = st.activeEffects + staggeredSecondaryEffects,
+                        shakeCounter = if (shouldShake) st.shakeCounter + 1 else st.shakeCounter,
+                        undoAvailable = undoStack.isNotEmpty() && st.mode != GameMode.ROGUELIKE,
+                        statusBanner = finalBanner,
+                    )
+                }
+                if (outcome.crowned) {
+                    _hapticCue.tryEmit(HapticCue.CROWN)
+                }
+                emitReactionsAndTransition()
+
+                val cleanupLaterIds = primaryEffectIds + staggeredSecondaryEffects.map { it.id }.toSet()
+                if (cleanupLaterIds.isNotEmpty()) {
+                    val maxDelay = staggeredSecondaryEffects.maxOfOrNull { it.delayMs } ?: 0L
+                    launch {
+                        delay(940L + maxDelay)
+                        _game.update { st ->
+                            st.copy(activeEffects = st.activeEffects.filterNot { eff -> eff.id in cleanupLaterIds })
+                        }
+                    }
+                }
+
+                if (isOver) {
+                    handleGameOver(winner)
+                    return@launch
+                }
+                persistCurrentState(isUpgradeDraft = false)
+                if (current.mode.isVsAi && nextTurn == Player.DARK) {
+                    scheduleAiMove()
+                }
+            }
+            return
+        }
+
+        // Non-smite move: keep state & game-over synchronous while staggering cascading VFX smoothly
+        val staggeredEffects = outcome.effects.map { eff ->
+            val delayMs = when (eff.type) {
+                EffectType.CAPTURE, EffectType.SHIELD_BREAK, EffectType.THORN_STRIKE -> 0L
+                EffectType.EMBER_BLAST -> 120L
+                EffectType.SMOKE_VANISH -> 160L
+                EffectType.CROWNED, EffectType.SHIELD_GAIN, EffectType.REVIVE -> 220L
+                EffectType.MULTI_JUMP -> 320L
+                EffectType.CROWN_SMITE -> 0L
+            }
+            eff.copy(delayMs = delayMs)
+        }
+        _game.update {
+            it.copy(
+                board = resolvedBoard,
+                turn = nextTurn,
+                selectedPieceId = nextSelectedId,
+                forcedPieceId = nextForced,
+                legalMoves = nextLegal,
+                isResolvingEffectSequence = false,
+                lastMoveFrom = SquarePos(move.fromRow, move.fromCol),
+                lastMoveTo = SquarePos(move.toRow, move.toCol),
+                matchScore = newMatchScore,
+                matchComboScore = newMatchComboScore,
+                matchComboCoins = newMatchComboCoins,
+                capturesThisMatch = newCaptures,
+                totalPlayerCapturesForHeal = nextPlayerCapturesForHeal,
+                captureCombo = nextCombo,
+                bestCaptureCombo = nextBestCombo,
+                comboPulseCounter = nextComboPulse,
+                lastComboBonusScore = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusScore else it.lastComboBonusScore,
+                lastComboBonusCoins = if (current.turn == Player.RED && outcome.enemyCapturedCount > 0) comboBonusCoins else it.lastComboBonusCoins,
+                darkCaptureCombo = nextDarkCombo,
+                darkBestCaptureCombo = nextDarkBestCombo,
+                darkComboPulseCounter = nextDarkComboPulse,
+                darkLastComboBonusScore = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusScore else it.darkLastComboBonusScore,
+                darkLastComboBonusCoins = if (isLocalPvp && current.turn == Player.DARK && outcome.enemyCapturedCount > 0) comboBonusCoins else it.darkLastComboBonusCoins,
+                activeComboOwner = nextActiveComboOwner,
+                revivesRemaining = nextRevives,
+                noProgressPlies = nextNoProgress,
+                activeEffects = it.activeEffects + staggeredEffects,
+                shakeCounter = if (shouldShake) it.shakeCounter + 1 else it.shakeCounter,
+                undoAvailable = undoStack.isNotEmpty() && it.mode != GameMode.ROGUELIKE,
+                statusBanner = finalBanner,
+                enemyCapturesForRegen = nextEnemyCapturesForRegen,
+                playerLossesThisMatch = nextPlayerLosses,
+                turnJumpCount = nextTurnJumpCount,
+                kingsCapturedThisMatch = nextKingsCaptured,
+                darkCapturesThisMatch = nextDarkCaptures,
+                revivedThisMatch = nextRevivedThisMatch,
+                crownsThisMatch = nextCrownsThisMatch,
+            )
+        }
+        emitReactionsAndTransition()
+
+        if (staggeredEffects.isNotEmpty()) {
+            val effectIds = staggeredEffects.map { it.id }.toSet()
+            val maxDelay = staggeredEffects.maxOfOrNull { it.delayMs } ?: 0L
             viewModelScope.launch {
-                delay(940L)
+                delay(940L + maxDelay)
                 _game.update { st ->
                     st.copy(activeEffects = st.activeEffects.filterNot { eff -> eff.id in effectIds })
                 }
@@ -2605,6 +2972,7 @@ class RogueCheckersViewModel(
 
     private fun transitionToBossWave2(state: GameUiState, mods: AggregatedModifiers) {
         aiJob?.cancel()
+        cancelSequenceJobs()
         undoStack.clear()
         positionVisitCounts.clear()
         _activeBattleTransition.value = null
@@ -2983,10 +3351,11 @@ class RogueCheckersViewModel(
 
     private fun persistCurrentState(isUpgradeDraft: Boolean) {
         val st = _game.value
+        val boardToSave = pendingOpeningFinalBoard ?: st.board
         val snapshot = SavedGameSnapshot(
             mode = st.mode,
             isUpgradeDraft = isUpgradeDraft,
-            board = st.board,
+            board = boardToSave,
             turn = st.turn,
             forcedPieceId = st.forcedPieceId,
             lastMoveFrom = st.lastMoveFrom,
@@ -3035,6 +3404,7 @@ class RogueCheckersViewModel(
 
     override fun onCleared() {
         aiJob?.cancel()
+        cancelSequenceJobs()
         super.onCleared()
     }
 

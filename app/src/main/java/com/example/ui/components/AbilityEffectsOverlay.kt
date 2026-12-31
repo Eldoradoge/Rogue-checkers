@@ -54,14 +54,23 @@ fun AbilityEffectOverlay(
     val vfx = rememberBandaiVfxPack()
     val duration = when {
         quality == GraphicsQuality.LOW -> 440
-        effect.type == EffectType.CROWNED || effect.type == EffectType.CROWN_SMITE ||
+        effect.type == EffectType.CROWN_SMITE -> 780
+        effect.type == EffectType.SMOKE_VANISH -> 840
+        effect.type == EffectType.CROWNED ||
             effect.type == EffectType.REVIVE || effect.type == EffectType.EMBER_BLAST -> 860
         else -> 680
     }
     val progress = remember(effect.id) { Animatable(0f) }
+    val started = remember(effect.id) { androidx.compose.runtime.mutableStateOf(effect.delayMs <= 0L) }
     LaunchedEffect(effect.id) {
+        if (effect.delayMs > 0L) {
+            kotlinx.coroutines.delay(effect.delayMs)
+            started.value = true
+        }
         progress.animateTo(1f, tween(durationMillis = duration, easing = FastOutSlowInEasing))
     }
+
+    if (!started.value) return
 
     val t = progress.value
     val fade = (1f - t).coerceIn(0f, 1f)
@@ -107,9 +116,10 @@ fun AbilityEffectOverlay(
                     EffectType.EMBER_BLAST -> drawEmberExplosion(center, maxR, t, fade, vfx)
                     EffectType.THORN_STRIKE -> drawThornStrike(center, maxR, t, fade, vfx)
                     EffectType.CROWNED -> drawCoronationBeam(center, maxR, t, fade, vfx)
-                    EffectType.CROWN_SMITE -> drawCrownSmite(center, maxR, t, fade, vfx)
+                    EffectType.CROWN_SMITE -> drawCrownSmite(center, maxR, t, fade, effect.color, vfx)
                     EffectType.REVIVE -> drawSoulRevive(center, maxR, t, fade, vfx)
                     EffectType.MULTI_JUMP -> drawMultiJumpBurst(center, maxR, t, fade, effect.color, vfx)
+                    EffectType.SMOKE_VANISH -> drawSmokeVanish(center, maxR, t, fade, effect.color)
                 }
             }
         }
@@ -390,17 +400,125 @@ private fun DrawScope.drawCrownSmite(
     maxR: Float,
     t: Float,
     fade: Float,
+    boltColor: Color,
     vfx: BandaiVfxPack,
 ) {
-    val bolt = Path().apply {
-        moveTo(center.x + maxR * 0.16f, center.y - maxR * 2.1f)
-        lineTo(center.x - maxR * 0.14f, center.y - maxR * 1.25f)
-        lineTo(center.x + maxR * 0.18f, center.y - maxR * 0.65f)
-        lineTo(center.x, center.y)
+    // Fast downward strike drop (0..0.16), peak flash (0.12..0.26), crackling fade (0.26..1.0)
+    val strikeExtend = (t / 0.14f).coerceIn(0f, 1f)
+    val impactT = ((t - 0.10f) / 0.90f).coerceIn(0f, 1f)
+    val impactFade = (1f - impactT).coerceIn(0f, 1f)
+    val flashAlpha = if (t in 0.08f..0.28f) (1f - ((t - 0.08f) / 0.20f)).coerceIn(0f, 1f) else 0f
+    val flicker = if (t < 0.45f) (0.78f + 0.22f * sin(t * 72f)) else 1f
+    val boltAlpha = (fade * 1.15f * flicker).coerceIn(0f, 1f)
+
+    // Tall vertical thunder pillar descending from above the board
+    val topY = center.y - maxR * 3.4f
+    val tipY = topY + (center.y - topY) * strikeExtend
+    val mainBolt = Path().apply {
+        val pts = listOf(
+            Offset(center.x + maxR * 0.24f, topY),
+            Offset(center.x - maxR * 0.22f, topY + (center.y - topY) * 0.22f),
+            Offset(center.x + maxR * 0.18f, topY + (center.y - topY) * 0.42f),
+            Offset(center.x - maxR * 0.26f, topY + (center.y - topY) * 0.62f),
+            Offset(center.x + maxR * 0.14f, topY + (center.y - topY) * 0.80f),
+            Offset(center.x, center.y),
+        )
+        moveTo(pts.first().x, pts.first().y)
+        for (i in 1 until pts.size) {
+            val prev = pts[i - 1]
+            val next = pts[i]
+            if (prev.y >= tipY) break
+            if (next.y <= tipY) {
+                lineTo(next.x, next.y)
+            } else {
+                val frac = ((tipY - prev.y) / (next.y - prev.y)).coerceIn(0f, 1f)
+                lineTo(prev.x + (next.x - prev.x) * frac, tipY)
+            }
+        }
     }
-    drawPath(bolt, color = Color(0xFFFFA03A).copy(alpha = fade * 0.92f), style = Stroke(width = maxR * 0.22f * fade, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawPath(bolt, color = Color(0xFFFFF9E0).copy(alpha = fade), style = Stroke(width = maxR * 0.08f * fade, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawEmberExplosion(center, maxR * 1.08f, t, fade, vfx)
+
+    // Soft outer ionized beam column
+    val colW = maxR * 0.72f * boltAlpha
+    if (colW > 1f) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, boltColor.copy(alpha = boltAlpha * 0.36f), Color.Transparent),
+                startX = center.x - colW / 2f,
+                endX = center.x + colW / 2f,
+            ),
+            topLeft = Offset(center.x - colW / 2f, topY),
+            size = Size(colW, (tipY - topY).coerceAtLeast(0f)),
+            blendMode = BlendMode.Screen,
+        )
+    }
+
+    // Secondary forked branches once bolt passes mid-air
+    if (strikeExtend > 0.55f) {
+        val branchAlpha = boltAlpha * 0.78f
+        val leftFork = Path().apply {
+            moveTo(center.x - maxR * 0.22f, topY + (center.y - topY) * 0.62f)
+            lineTo(center.x - maxR * 0.64f, center.y - maxR * 0.58f)
+            lineTo(center.x - maxR * 0.82f, center.y - maxR * 0.14f)
+        }
+        val rightFork = Path().apply {
+            moveTo(center.x + maxR * 0.14f, topY + (center.y - topY) * 0.80f)
+            lineTo(center.x + maxR * 0.56f, center.y - maxR * 0.32f)
+            lineTo(center.x + maxR * 0.74f, center.y + maxR * 0.08f)
+        }
+        drawPath(leftFork, color = boltColor.copy(alpha = branchAlpha), style = Stroke(width = maxR * 0.09f * boltAlpha, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(leftFork, color = Color.White.copy(alpha = branchAlpha), style = Stroke(width = maxR * 0.032f * boltAlpha, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(rightFork, color = boltColor.copy(alpha = branchAlpha), style = Stroke(width = maxR * 0.085f * boltAlpha, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(rightFork, color = Color.White.copy(alpha = branchAlpha), style = Stroke(width = maxR * 0.03f * boltAlpha, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+
+    // Main jagged lightning bolt (outer glow + crisp white core)
+    drawPath(mainBolt, color = boltColor.copy(alpha = boltAlpha * 0.92f), style = Stroke(width = maxR * 0.24f * boltAlpha, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(mainBolt, color = Color(0xFFF4FDFF).copy(alpha = boltAlpha), style = Stroke(width = maxR * 0.085f * boltAlpha, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+    // Ground shockwave, white impact flash, starburst & sparks on touchdown
+    if (impactT > 0f) {
+        drawCircle(
+            color = boltColor.copy(alpha = impactFade * 0.92f),
+            radius = maxR * (0.28f + impactT * 0.95f),
+            center = center,
+            style = Stroke(width = maxR * 0.11f * impactFade),
+            blendMode = BlendMode.Screen,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = flashAlpha * 0.92f),
+                    boltColor.copy(alpha = impactFade * 0.65f),
+                    Color.Transparent,
+                ),
+                center = center,
+                radius = maxR * (0.48f + impactT * 0.85f),
+            ),
+            radius = maxR * (0.48f + impactT * 0.85f),
+            center = center,
+            blendMode = BlendMode.Screen,
+        )
+        drawVfxSprite(
+            image = vfx.starburst,
+            center = center,
+            widthPx = maxR * (1.28f + impactT * 0.85f),
+            rotationDeg = impactT * 38f,
+            tint = boltColor,
+            alpha = impactFade * 0.98f,
+            blendMode = BlendMode.Screen,
+            dualCore = true,
+        )
+        drawVfxSprite(
+            image = vfx.magicCircle,
+            center = center,
+            widthPx = maxR * (0.98f + impactT * 0.50f),
+            rotationDeg = -impactT * 85f,
+            tint = boltColor,
+            alpha = impactFade * 0.58f,
+            blendMode = BlendMode.Screen,
+        )
+        drawSparkStreaksBurst(center, maxR * 1.25f, impactT, impactFade, boltColor, count = 14, seedAngle = 0.22f)
+    }
 }
 
 private fun DrawScope.drawSoulRevive(
@@ -496,3 +614,91 @@ private fun DrawScope.drawSparkStreaksBurst(
         )
     }
 }
+
+private fun DrawScope.drawSmokeVanish(
+    center: Offset,
+    maxR: Float,
+    t: Float,
+    fade: Float,
+    accent: Color,
+) {
+    // Soft expanding vapor ring on the board square
+    val ringR = maxR * (0.28f + t * 0.72f)
+    drawCircle(
+        color = accent.copy(alpha = fade * 0.42f),
+        radius = ringR,
+        center = center,
+        style = Stroke(width = (1f - t * 0.65f) * maxR * 0.08f),
+    )
+
+    // Initial sharp violet-white flash right as the assassin slips into shadow
+    if (t < 0.30f) {
+        val flashA = (1f - t / 0.30f) * 0.65f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = flashA), accent.copy(alpha = flashA * 0.4f), Color.Transparent),
+                center = center,
+                radius = maxR * 0.56f,
+            ),
+            radius = maxR * 0.56f,
+            center = center,
+        )
+    }
+
+    // Billowing multi-layered smoke puffs expanding outward & drifting upward
+    val puffCount = 10
+    val riseOffset = -maxR * t * 0.36f
+    for (i in 0 until puffCount) {
+        val angle = (2.0 * PI * i / puffCount).toFloat() + (if (i % 2 == 0) 0.15f else -0.2f)
+        val spread = maxR * (0.08f + (1f - (1f - t) * (1f - t)) * (if (i % 2 == 0) 0.48f else 0.30f))
+        val puffCenter = Offset(
+            x = center.x + cos(angle) * spread,
+            y = center.y + sin(angle) * spread * 0.85f + riseOffset * (0.65f + (i % 3) * 0.25f),
+        )
+        val puffR = maxR * (0.24f + t * 0.34f) * (if (i % 3 == 0) 1.15f else 0.88f)
+        val puffAlpha = fade * (0.52f + (if (i % 2 == 0) 0.18f else 0.05f))
+        val outerColor = if (i % 3 == 0) Color(0xFF3E3554) else Color(0xFF282336)
+        val innerColor = if (i % 2 == 0) Color(0xFF9C8FB8) else Color(0xFF6B6280)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    innerColor.copy(alpha = puffAlpha * 0.85f),
+                    outerColor.copy(alpha = puffAlpha * 0.65f),
+                    Color.Transparent,
+                ),
+                center = Offset(puffCenter.x - puffR * 0.12f, puffCenter.y - puffR * 0.14f),
+                radius = puffR,
+            ),
+            radius = puffR,
+            center = puffCenter,
+        )
+    }
+
+    // Lingering central dense smoke crown rising slowly
+    val coreR = maxR * (0.36f + t * 0.28f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFD6CEEA).copy(alpha = fade * 0.45f),
+                Color(0xFF4A4260).copy(alpha = fade * 0.50f),
+                Color.Transparent,
+            ),
+            center = Offset(center.x, center.y + riseOffset * 0.8f),
+            radius = coreR,
+        ),
+        radius = coreR,
+        center = Offset(center.x, center.y + riseOffset * 0.8f),
+    )
+
+    // Tiny shadow-ember motes scattering through the smoke
+    for (i in 0 until 8) {
+        val a = (2.0 * PI * i / 8.0).toFloat() + t * 0.9f
+        val d = maxR * (0.20f + t * 0.72f)
+        drawCircle(
+            color = accent.copy(alpha = fade * 0.78f),
+            radius = maxR * 0.036f * (1f - t * 0.5f),
+            center = Offset(center.x + cos(a) * d, center.y + sin(a) * d + riseOffset * 0.5f),
+        )
+    }
+}
+

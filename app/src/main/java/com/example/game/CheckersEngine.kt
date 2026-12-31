@@ -143,7 +143,23 @@ object CheckersEngine {
         boardSize: Int = BOARD_SIZE,
         bossMods: AggregatedModifiers = AggregatedModifiers(),
         difficultyOverride: FloorDifficulty? = null,
-    ): List<CheckerPiece> {
+    ): List<CheckerPiece> = createInitialBoardWithOpeningBlasts(
+        mode = mode,
+        floor = floor,
+        mods = mods,
+        boardSize = boardSize,
+        bossMods = bossMods,
+        difficultyOverride = difficultyOverride,
+    ).finalBoard
+
+    fun createInitialBoardWithOpeningBlasts(
+        mode: GameMode,
+        floor: Int = 1,
+        mods: AggregatedModifiers = AggregatedModifiers(),
+        boardSize: Int = BOARD_SIZE,
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
+        difficultyOverride: FloorDifficulty? = null,
+    ): OpeningBoardSetup {
         val size = if (mode == GameMode.ROGUELIKE) {
             boardSize.coerceIn(BOARD_SIZE, MAX_BOARD_SIZE)
         } else {
@@ -171,7 +187,7 @@ object CheckersEngine {
             }
         }
 
-        if (mode != GameMode.ROGUELIKE) return pieces
+        if (mode != GameMode.ROGUELIKE) return OpeningBoardSetup(pieces, pieces, emptyList())
 
         // Apply extra pawns for player (row immediately ahead of RED's frontline, center outward)
         val redExtraRow = size - 4
@@ -586,6 +602,9 @@ object CheckersEngine {
             }
         }
 
+        val initialBoard = assembled.toList()
+        val blastSteps = mutableListOf<OpeningBlastStep>()
+
         // Apply opening smite barrage (leaving at least 1 enemy alive)
         if (mods.smiteOnStart > 0) {
             repeat(mods.smiteOnStart) {
@@ -595,16 +614,42 @@ object CheckersEngine {
                     ?: return@repeat
                 val idx = assembled.indexOfFirst { it.id == victim.id }
                 if (idx != -1) {
-                    if (victim.shieldCharges > 0) {
+                    val shieldBroken = victim.shieldCharges > 0
+                    val destroyed = !shieldBroken && darkCount > 1
+                    if (shieldBroken) {
                         assembled[idx] = victim.copy(shieldCharges = victim.shieldCharges - 1)
-                    } else if (darkCount > 1) {
+                    } else if (destroyed) {
                         assembled.removeAt(idx)
+                    }
+                    if (shieldBroken || destroyed) {
+                        val blastLabel = if (shieldBroken) "CRACK!" else "SALVO!"
+                        val blastColor = if (shieldBroken) Color(0xFF4CF0FF) else Color(0xFFFFD54F)
+                        blastSteps += OpeningBlastStep(
+                            targetPieceId = victim.id,
+                            row = victim.row,
+                            col = victim.col,
+                            shieldBroken = shieldBroken,
+                            destroyed = destroyed,
+                            boardAfter = assembled.toList(),
+                            effect = BoardEffect(
+                                id = nextEffectId(),
+                                row = victim.row,
+                                col = victim.col,
+                                type = EffectType.CROWN_SMITE,
+                                color = blastColor,
+                                label = blastLabel,
+                            ),
+                        )
                     }
                 }
             }
         }
 
-        return assembled
+        return OpeningBoardSetup(
+            initialBoard = initialBoard,
+            finalBoard = assembled,
+            blastSteps = blastSteps,
+        )
     }
 
     fun getFloorTitle(floor: Int): String = RoguelikeScaling.floorTitle(floor)
@@ -968,6 +1013,7 @@ object CheckersEngine {
 
         val attacker = nextBoard[attackerIndex]
         val effects = if (emitEffects) mutableListOf<BoardEffect>() else null
+        val smiteSteps = if (emitEffects) mutableListOf<SmiteStrikeStep>() else null
         var revivedCount = 0
         var crownSmiteCount = 0
         var frozenCount = 0
@@ -1012,7 +1058,7 @@ object CheckersEngine {
                     }
                     val totalCrownSmites = mods.burnEnemyOnCrown + if (SynergyResonance.SOVEREIGNS_DECREE in crownSynergies) 1 else 0
                     if (totalCrownSmites > 0) {
-                        val smiteRes = applyCrownSmite(nextBoard, totalCrownSmites, effects, label = if (mods.burnEnemyOnCrown == 0) "DECREE!" else "SMITE!")
+                        val smiteRes = applyCrownSmite(nextBoard, totalCrownSmites, effects, smiteSteps, label = if (mods.burnEnemyOnCrown == 0) "DECREE!" else "SMITE!")
                         crownSmiteCount = smiteRes.first
                         bonusScore += smiteRes.second
                     }
@@ -1036,6 +1082,7 @@ object CheckersEngine {
                 effects = effects ?: emptyList(),
                 bonusScore = bonusScore,
                 summonedCount = summonedCount,
+                smiteSteps = smiteSteps ?: emptyList(),
             )
         }
 
@@ -1263,7 +1310,7 @@ object CheckersEngine {
 
         // Solar Lance: King captures smite an enemy anywhere on the board
         if (attacker.owner == Player.RED && attacker.isKing && mods.kingCaptureSmite > 0) {
-            val smiteRes = applyCrownSmite(nextBoard, mods.kingCaptureSmite, effects, label = "LANCE!")
+            val smiteRes = applyCrownSmite(nextBoard, mods.kingCaptureSmite, effects, smiteSteps, label = "LANCE!")
             crownSmiteCount += smiteRes.first
             enemyCaptured += smiteRes.first
             bonusScore += smiteRes.second
@@ -1284,7 +1331,7 @@ object CheckersEngine {
 
         // Crimson Ambush: Chess & Assassin captures fire smite bolt(s)
         if (attacker.owner == Player.RED && attacker.chessType != ChessPieceType.NONE && mods.eliteCaptureSmite > 0) {
-            val smiteRes = applyCrownSmite(nextBoard, mods.eliteCaptureSmite, effects, label = "AMBUSH!")
+            val smiteRes = applyCrownSmite(nextBoard, mods.eliteCaptureSmite, effects, smiteSteps, label = "AMBUSH!")
             crownSmiteCount += smiteRes.first
             enemyCaptured += smiteRes.first
             bonusScore += smiteRes.second
@@ -1299,7 +1346,7 @@ object CheckersEngine {
 
         // Rime Shatter: capturing a frozen enemy triggers a smite bolt against another foe!
         if (attacker.owner == Player.RED && mods.smiteOnFrozenCapture && target.frozenTurns > 0) {
-            val smiteRes = applyCrownSmite(nextBoard, 1, effects, label = "RIME!")
+            val smiteRes = applyCrownSmite(nextBoard, 1, effects, smiteSteps, label = "RIME!")
             crownSmiteCount += smiteRes.first
             enemyCaptured += smiteRes.first
             bonusScore += smiteRes.second
@@ -1329,7 +1376,7 @@ object CheckersEngine {
         }
 
         if (isMultiJumpContinuation && attacker.owner == Player.RED && mods.chainSmiteCount > 0) {
-            val smiteRes = applyCrownSmite(nextBoard, mods.chainSmiteCount, effects, label = "ZAP!")
+            val smiteRes = applyCrownSmite(nextBoard, mods.chainSmiteCount, effects, smiteSteps, label = "ZAP!")
             crownSmiteCount += smiteRes.first
             enemyCaptured += smiteRes.first
             bonusScore += smiteRes.second
@@ -1348,7 +1395,7 @@ object CheckersEngine {
                     summonedCount += summonFriendlyPawns(nextBoard, mods.spawnPawnOnCrown, mods, effects, boardSize = boardSize)
                 }
                 if (mods.burnEnemyOnCrown > 0) {
-                    val smiteRes = applyCrownSmite(nextBoard, mods.burnEnemyOnCrown, effects)
+                    val smiteRes = applyCrownSmite(nextBoard, mods.burnEnemyOnCrown, effects, smiteSteps)
                     crownSmiteCount += smiteRes.first
                     enemyCaptured += smiteRes.first
                     bonusScore += smiteRes.second
@@ -1380,7 +1427,7 @@ object CheckersEngine {
                     }
                     val totalLevySmites = mods.burnEnemyOnCrown + if (SynergyResonance.SOVEREIGNS_DECREE in activeSynergies) 1 else 0
                     if (totalLevySmites > 0) {
-                        val smiteRes = applyCrownSmite(nextBoard, totalLevySmites, effects, label = "DECREE!")
+                        val smiteRes = applyCrownSmite(nextBoard, totalLevySmites, effects, smiteSteps, label = "DECREE!")
                         crownSmiteCount += smiteRes.first
                         enemyCaptured += smiteRes.first
                         bonusScore += smiteRes.second
@@ -1556,6 +1603,26 @@ object CheckersEngine {
             revivedCount += raised
         }
 
+        // Assassin contract fulfilled: once it captures a piece, it vanishes in a puff of smoke!
+        // Does not count as a killed piece (no Martyr detonation, no Soul Revive consumed).
+        if (attackerAlive && attacker.chessType == ChessPieceType.ASSASSIN) {
+            val assnIdx = nextBoard.indexOfFirst { it.id == movedAttacker.id }
+            if (assnIdx != -1) {
+                nextBoard.removeAt(assnIdx)
+                attackerAlive = false
+                effects?.add(
+                    BoardEffect(
+                        id = nextEffectId(),
+                        row = move.toRow,
+                        col = move.toCol,
+                        type = EffectType.SMOKE_VANISH,
+                        color = Color(0xFFB79CFF),
+                        label = "VANISH!",
+                    ),
+                )
+            }
+        }
+
         // In classic American checkers, promotion ends the turn immediately even if another capture exists.
         val multiJump = attackerAlive && !shouldCrown &&
             getLegalMoves(nextBoard, movedAttacker.owner, forcedPieceId = movedAttacker.id, boardSize = boardSize).isNotEmpty()
@@ -1590,6 +1657,7 @@ object CheckersEngine {
             frozenCount = frozenCount,
             summonedCount = summonedCount,
             kingCaptureReviveTriggered = kingCaptureReviveTriggered,
+            smiteSteps = smiteSteps ?: emptyList(),
         )
     }
 
@@ -1670,16 +1738,24 @@ object CheckersEngine {
         board: MutableList<CheckerPiece>,
         charges: Int,
         effects: MutableList<BoardEffect>?,
+        smiteSteps: MutableList<SmiteStrikeStep>? = null,
         label: String = "SMITE!",
     ): Pair<Int, Int> {
         var kills = 0
         var score = 0
+        val boltColor = when (label) {
+            "ZAP!", "RIME!" -> Color(0xFF4CF0FF)
+            "LANCE!", "DECREE!" -> Color(0xFFFFE066)
+            else -> Color(0xFFFFA03A)
+        }
         repeat(charges) {
             val victim = board.filter { it.owner == Player.DARK }
                 .minByOrNull { if (it.isKing) 0 else 1 } ?: return kills to score
             val idx = board.indexOfFirst { it.id == victim.id }
             if (idx != -1) {
-                if (victim.shieldCharges > 0) {
+                val preStrikePiece = victim.copy()
+                val shieldBroken = victim.shieldCharges > 0
+                if (shieldBroken) {
                     board[idx] = victim.copy(shieldCharges = victim.shieldCharges - 1)
                     effects?.add(BoardEffect(nextEffectId(), victim.row, victim.col, EffectType.SHIELD_BREAK, Color(0xFF63A8E8)))
                     score += 60
@@ -1688,7 +1764,18 @@ object CheckersEngine {
                     kills++
                     score += 180
                 }
-                effects?.add(BoardEffect(nextEffectId(), victim.row, victim.col, EffectType.CROWN_SMITE, Color(0xFFFFA03A), label = label))
+                val smiteEffectId = nextEffectId()
+                effects?.add(BoardEffect(smiteEffectId, victim.row, victim.col, EffectType.CROWN_SMITE, boltColor, label = label))
+                smiteSteps?.add(
+                    SmiteStrikeStep(
+                        targetPiece = preStrikePiece,
+                        shieldBroken = shieldBroken,
+                        destroyed = !shieldBroken,
+                        label = label,
+                        effectId = smiteEffectId,
+                        color = boltColor,
+                    ),
+                )
             }
         }
         return kills to score

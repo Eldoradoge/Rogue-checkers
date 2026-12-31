@@ -18,6 +18,29 @@ enum class AscensionTier(
 }
 
 /**
+ * Macro realm of the Roguelike journey:
+ * - Floors 1–99: ascend upward through the gothic Tower / Blossom Spire
+ * - Floors 100–299: at Floor 100 the tower collapses into the ground and players descend into Hell
+ * - Floors 300+: at Floor 300 a portal opens and players battle horizontally through Valhalla
+ */
+enum class RogueRealm(
+    val displayName: String,
+    val headerPrefix: String,
+) {
+    TOWER("The Tower", "CRYPT"),
+    HELL("Hell", "HELL"),
+    VALHALLA("Valhalla", "VALHALLA"),
+}
+
+enum class RealmTransitionKind {
+    TOWER_ASCENT,
+    TOWER_COLLAPSE,
+    HELL_DESCENT,
+    VALHALLA_PORTAL,
+    VALHALLA_MARCH,
+}
+
+/**
  * Complete snapshot of enemy scaling and tactical rules for a given Crypt Run floor.
  */
 data class FloorDifficulty(
@@ -80,6 +103,33 @@ data class FloorDifficulty(
 object RoguelikeScaling {
 
     const val ASCENSION_START_FLOOR = 51
+    const val HELL_START_FLOOR = 100
+    const val VALHALLA_START_FLOOR = 300
+
+    fun realmForFloor(floor: Int): RogueRealm = when {
+        floor >= VALHALLA_START_FLOOR -> RogueRealm.VALHALLA
+        floor >= HELL_START_FLOOR -> RogueRealm.HELL
+        else -> RogueRealm.TOWER
+    }
+
+    fun hellDepthFor(floor: Int): Int =
+        if (floor < HELL_START_FLOOR) 0 else (floor - HELL_START_FLOOR) + 1
+
+    fun valhallaHallFor(floor: Int): Int =
+        if (floor < VALHALLA_START_FLOOR) 0 else (floor - VALHALLA_START_FLOOR) + 1
+
+    fun transitionKindFor(fromFloor: Int, toFloor: Int): RealmTransitionKind = when {
+        fromFloor < HELL_START_FLOOR && toFloor >= HELL_START_FLOOR && toFloor < VALHALLA_START_FLOOR ->
+            RealmTransitionKind.TOWER_COLLAPSE
+        fromFloor < VALHALLA_START_FLOOR && toFloor >= VALHALLA_START_FLOOR ->
+            RealmTransitionKind.VALHALLA_PORTAL
+        toFloor >= VALHALLA_START_FLOOR ->
+            RealmTransitionKind.VALHALLA_MARCH
+        toFloor >= HELL_START_FLOOR ->
+            RealmTransitionKind.HELL_DESCENT
+        else ->
+            RealmTransitionKind.TOWER_ASCENT
+    }
 
     fun tierForFloor(floor: Int): AscensionTier = when {
         floor >= 100 -> AscensionTier.PARAGON
@@ -283,8 +333,12 @@ object RoguelikeScaling {
         floor == 85 -> "ASC III • Crimson Seraph"
         floor == 90 -> "ASC III • Abyssal Matriarch"
         floor == 95 -> "ASC III • Night Empress"
-        floor == 100 -> "PARAGON • Eternity Sovereign"
-        CheckersEngine.isBossFloor(floor) && floor > 100 -> "PARAGON ${paragonLevelFor(floor)} • Overlord $floor"
+        floor == 100 -> "COLLAPSE • Brimstone Warden"
+        floor == 300 -> "PORTAL • Einherjar Sovereign"
+        CheckersEngine.isBossFloor(floor) && floor >= VALHALLA_START_FLOOR ->
+            "VALHALLA • Valkyrie Lord ${valhallaHallFor(floor)}"
+        CheckersEngine.isBossFloor(floor) && floor > HELL_START_FLOOR ->
+            "HELL • Archdevil ${hellDepthFor(floor)}"
         CheckersEngine.isBossFloor(floor) -> "BOSS • Dread Lord $floor"
         floor == 1 -> "Crypt Acolyte"
         floor == 2 -> "Iron Bellringer"
@@ -294,7 +348,8 @@ object RoguelikeScaling {
         floor == 7 -> "Lantern Lancer"
         floor == 8 -> "Vesper Sovereign"
         floor == 9 -> "Ashen Inquisitor"
-        floor >= 100 -> "Paragon Champion $floor"
+        floor >= VALHALLA_START_FLOOR -> "Einherjar Hall ${valhallaHallFor(floor)}"
+        floor >= HELL_START_FLOOR -> "Infernal Depth ${hellDepthFor(floor)}"
         floor >= 81 -> "Abyssal Knight $floor"
         floor >= 66 -> "Eclipse Sentinel $floor"
         floor >= 51 -> "Risen Vanguard $floor"

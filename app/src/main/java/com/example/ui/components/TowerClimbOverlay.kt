@@ -119,6 +119,15 @@ fun TowerClimbOverlay(
     ) {
         if (event == null) return@AnimatedVisibility
         val p = progress.value
+        if (event.transitionKind != com.example.game.RealmTransitionKind.TOWER_ASCENT) {
+            RealmTransitionScene(
+                event = event,
+                p = p,
+                yandereModeActive = yandereModeActive,
+                onDismiss = onDismiss,
+            )
+            return@AnimatedVisibility
+        }
         val crossedDecadeBoundary = event.decadeTier > 0 && (event.toFloor / 10) > (event.fromFloor / 10)
 
         val bgRes = if (yandereModeActive) {
