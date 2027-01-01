@@ -76,6 +76,8 @@ import com.example.data.AccountAvatarStore
 import com.example.data.AccountCacheManager
 import com.example.data.AccountFrameStore
 import com.example.data.ApkDownloadProgress
+import com.example.data.AppLanguage
+import com.example.data.AppLanguageStore
 import com.example.data.CloudSaveManager
 import com.example.data.CloudSaveState
 import com.example.data.ComboSkinStore
@@ -107,7 +109,6 @@ import com.example.ui.components.RivalCompanionOverlay
 import com.example.ui.components.YandereAmbientBackdrop
 import com.example.ui.components.isQuickConfirmationMessage
 import com.example.ui.screens.AchievementsScreen
-import com.example.ui.screens.AgeGateScreen
 import com.example.ui.screens.EulaScreen
 import com.example.ui.screens.GachaBinderScreen
 import com.example.ui.screens.GameScreen
@@ -116,6 +117,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LeaderboardScreen
 import com.example.ui.screens.RealmEncounterScreen
 import com.example.ui.screens.SkinsScreen
+import com.example.ui.screens.TitleScreen
 import com.example.ui.screens.UpgradeDraftScreen
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.BrassGoldBright
@@ -177,21 +179,7 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
 @Composable
 private fun AppContent(autoLoadedSaveMillis: Long? = null) {
     val context = LocalContext.current
-    var ageConfirmed by remember(context) { mutableStateOf(EulaPreferences.isAgeConfirmed(context)) }
     var eulaAccepted by remember(context) { mutableStateOf(EulaPreferences.isEulaAccepted(context)) }
-
-    if (!ageConfirmed) {
-        AgeGateScreen(
-            onConfirm18Plus = {
-                EulaPreferences.confirmAge18Plus(context)
-                ageConfirmed = true
-            },
-            onExit = {
-                context.findActivity()?.finishAffinity()
-            },
-        )
-        return
-    }
 
     if (!eulaAccepted) {
         EulaScreen(
@@ -307,6 +295,9 @@ private fun OfflineGameShell(
     var updateDownloadProgress by remember { mutableStateOf<ApkDownloadProgress?>(null) }
     var updateErrorMessage by remember { mutableStateOf<String?>(null) }
     var pendingInstallApkFile by remember { mutableStateOf<File?>(null) }
+    var showTitleScreen by rememberSaveable { mutableStateOf(true) }
+    var showTitleEula by remember { mutableStateOf(false) }
+    var currentLanguage by remember(context) { mutableStateOf(AppLanguageStore.load(context)) }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -332,6 +323,7 @@ private fun OfflineGameShell(
         vm.reloadAllLocalStores()
         avatarStore.reloadFromDisk()
         rivalVoiceManager.reloadFromPrefs()
+        currentLanguage = AppLanguageStore.load(context)
         val m = audioPrefs.getBoolean("music_enabled", true)
         val s = audioPrefs.getBoolean("sound_enabled", true)
         val h = audioPrefs.getBoolean("haptics_enabled", true)
@@ -565,7 +557,7 @@ private fun OfflineGameShell(
                     )
                     AccountCacheManager.setLastCloudSaveMillis(context, remoteSave.savedAtMillis)
                     reloadAllRuntimeState()
-                    if (vm.currentScreen.value == AppScreen.HOME && !userHasNavigated) {
+                    if (!showTitleScreen && vm.currentScreen.value == AppScreen.HOME && !userHasNavigated) {
                         vm.autoLoadLatestSavedGame()
                     }
                     cloudSaveState = cloudSaveState.copy(
@@ -674,9 +666,10 @@ private fun OfflineGameShell(
     LaunchedEffect(vm) {
         if (!startupAutoLoadDone) {
             startupAutoLoadDone = true
-            val loadedGame = vm.autoLoadLatestSavedGame(emitToast = false)
-            if (loadedGame != null) {
-                snackbarHostState.showSnackbar("Loaded latest save: ${loadedGame.mode.label} • ${loadedGame.summaryText()}")
+            vm.reloadAllLocalStores()
+            val hasSave = vm.savedGames.value.isNotEmpty()
+            if (hasSave) {
+                snackbarHostState.showSnackbar("Saved progress loaded and ready to resume.")
             } else if (autoLoadedSaveMillis != null) {
                 snackbarHostState.showSnackbar("Auto-loaded most recent save file.")
             }
@@ -908,6 +901,67 @@ private fun OfflineGameShell(
     CompositionLocalProvider(LocalGraphicsQuality provides graphicsQuality) {
     Box(modifier = Modifier.fillMaxSize()) {
     Box(modifier = Modifier.fillMaxSize()) {
+    if (showTitleScreen) {
+        if (showTitleEula) {
+            EulaScreen(
+                isGateMode = false,
+                acceptedAtMillis = EulaPreferences.acceptedTimestampMillis(context),
+                onBack = { showTitleEula = false },
+            )
+        } else {
+            val latestSaved = savedGames.values.maxByOrNull { it.savedAtMillis }
+            TitleScreen(
+                profile = profile,
+                avatarBitmap = avatarBitmap,
+                latestSavedGame = latestSaved,
+                currentLanguage = currentLanguage,
+                yandereModeActive = yandereModeActive,
+                cloudSaveState = cloudSaveState,
+                onStart = {
+                    showTitleScreen = false
+                    vm.navigateTo(AppScreen.HOME)
+                },
+                onSelectLanguage = { lang: AppLanguage ->
+                    AppLanguageStore.save(context, lang)
+                    currentLanguage = lang
+                    saveLocalCacheNow(null)
+                },
+                onEditName = vm::updateDisplayName,
+                onPickAvatar = {
+                    avatarStatusMessage = null
+                    runCatching {
+                        pickAvatarLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    }.onFailure {
+                        runCatching {
+                            fallbackPickAvatarLauncher.launch("image/*")
+                        }.onFailure { err ->
+                            val msg = err.message ?: "Could not open image picker."
+                            avatarStatusMessage = msg to true
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                onLinkCloudAccount = onLinkGoogleAccount,
+                onLoadCloudFile = onSwitchGoogleAccount,
+                onSyncCloudNow = onSyncCloudNow,
+                onUnlinkCloud = onUnlinkGoogleAccount,
+                onOpenEula = { showTitleEula = true },
+            )
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(16.dp),
+        )
+        return@Box
+    }
+    BackHandler(enabled = screen == AppScreen.HOME) {
+        showTitleScreen = true
+    }
     if (screen == AppScreen.GAME) {
         Box(modifier = Modifier.fillMaxSize()) {
             GameScreen(
