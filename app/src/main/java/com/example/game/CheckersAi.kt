@@ -209,6 +209,12 @@ object CheckersAi {
      * Returns a short player-facing reason when the AI can only end in a draw or loss
      * so the match declares victory immediately instead of shuffling pieces back and forth.
      */
+    data class AiSurrenderDetails(
+        val shortReason: String,
+        val title: String,
+        val explanation: String,
+    )
+
     fun evaluateCpuConcession(
         board: List<CheckerPiece>,
         aiPlayer: Player,
@@ -219,28 +225,63 @@ object CheckersAi {
         floor: Int = 1,
         mods: AggregatedModifiers = AggregatedModifiers(),
         bossMods: AggregatedModifiers = AggregatedModifiers(),
-    ): String? {
+    ): String? = evaluateCpuConcessionDetails(
+        board = board,
+        aiPlayer = aiPlayer,
+        forcedPieceId = forcedPieceId,
+        noProgressPlies = noProgressPlies,
+        positionRepeats = positionRepeats,
+        boardSize = boardSize,
+        floor = floor,
+        mods = mods,
+        bossMods = bossMods,
+    )?.shortReason
+
+    fun evaluateCpuConcessionDetails(
+        board: List<CheckerPiece>,
+        aiPlayer: Player,
+        forcedPieceId: Int?,
+        noProgressPlies: Int,
+        positionRepeats: Int,
+        boardSize: Int = CheckersEngine.BOARD_SIZE,
+        floor: Int = 1,
+        mods: AggregatedModifiers = AggregatedModifiers(),
+        bossMods: AggregatedModifiers = AggregatedModifiers(),
+    ): AiSurrenderDetails? {
         val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) return null // Normal no-move terminal check handles this
-
+        val npcPieces = board.count { it.owner == aiPlayer }
+        val playerPieces = board.count { it.owner != aiPlayer }
         val eval = evaluate(board, aiPlayer, boardSize, floor)
         val isAscended = floor >= RoguelikeScaling.ASCENSION_START_FLOOR
 
         // 1. Repetition loop when CPU has no decisive advantage
         val repeatLimit = if (isAscended) 4 else 3
         if (positionRepeats >= repeatLimit && eval <= 60) {
-            return "Opponent repeated into a draw — victory declared!"
+            return AiSurrenderDetails(
+                shortReason = "Opponent repeated into a draw — victory declared!",
+                title = "Stuck in a Repetition Loop",
+                explanation = "The NPC repeated this exact board position $positionRepeats times without gaining an advantage, so it surrendered rather than loop forever.",
+            )
         }
 
         // 2. Stalled endgame with no captures/crowns where CPU is behind or stuck drawing
         val outmatchedPlies = if (isAscended) 14 else 8
         val outmatchedEval = if (isAscended) -260 else -140
         if (noProgressPlies >= outmatchedPlies && eval <= outmatchedEval) {
-            return "Opponent outmatched — victory declared!"
+            return AiSurrenderDetails(
+                shortReason = "Opponent outmatched — victory declared!",
+                title = "Hopelessly Outmatched",
+                explanation = "After $noProgressPlies moves without a capture or promotion, the NPC fell too far behind ($playerPieces vs $npcPieces pieces) and conceded the match.",
+            )
         }
         val drawPlies = if (isAscended) 22 else 14
         if (noProgressPlies >= drawPlies && eval <= 20) {
-            return "Opponent can only draw — victory declared!"
+            return AiSurrenderDetails(
+                shortReason = "Opponent can only draw — victory declared!",
+                title = "No Path to Victory",
+                explanation = "After $noProgressPlies moves without progress, the NPC couldn't find any way to break the deadlock or win, so it conceded.",
+            )
         }
 
         // 3. Exact bounded forced-loss check: every legal AI move loses within search depth
@@ -282,7 +323,11 @@ object CheckersAi {
             }
         }
         if (allForcedLoss) {
-            return "Forced loss ahead — opponent resigned!"
+            return AiSurrenderDetails(
+                shortReason = "Forced loss ahead — opponent resigned!",
+                title = "Forced Defeat Ahead",
+                explanation = "Every legal move remaining for the NPC (${legal.size} option${if (legal.size == 1) "" else "s"}) leads to a forced loss within $proofDepth turns, so it resigned.",
+            )
         }
 
         return null

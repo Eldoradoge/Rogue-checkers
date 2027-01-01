@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
@@ -194,12 +195,24 @@ fun GameScreen(
     }
 
     state.outcome?.let { outcome ->
-        OutcomeDialog(
-            outcome = outcome,
-            onProceedDraft = onProceedUpgradeDraft,
-            onRematch = onRestart,
-            onHome = onReturnHome,
-        )
+        val showSurrenderPopupFirst = outcome.winner == Player.RED &&
+            outcome.mode.isVsAi &&
+            !outcome.aiConcededReason.isNullOrBlank()
+        var surrenderAcknowledged by remember(outcome) { mutableStateOf(false) }
+
+        if (showSurrenderPopupFirst && !surrenderAcknowledged) {
+            NpcSurrenderDialog(
+                outcome = outcome,
+                onContinue = { surrenderAcknowledged = true },
+            )
+        } else {
+            OutcomeDialog(
+                outcome = outcome,
+                onProceedDraft = onProceedUpgradeDraft,
+                onRematch = onRestart,
+                onHome = onReturnHome,
+            )
+        }
     }
 
     val activeRealm = if (state.mode == GameMode.ROGUELIKE) {
@@ -1446,6 +1459,109 @@ private fun GameSettingToggleRow(
             ),
         )
     }
+}
+
+@Composable
+private fun NpcSurrenderDialog(
+    outcome: GameOutcomeInfo,
+    onContinue: () -> Unit,
+) {
+    val reasonTitle = outcome.aiConcededTitle ?: "Opponent Surrendered"
+    val explanation = outcome.aiConcededDetail
+        ?: outcome.aiConcededReason
+        ?: "The NPC saw no path forward and conceded the match."
+
+    AlertDialog(
+        onDismissRequest = onContinue,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BrassGold.copy(alpha = 0.2f),
+                    border = BorderStroke(1.dp, BrassGoldBright.copy(alpha = 0.65f)),
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Flag,
+                            contentDescription = "Opponent surrendered",
+                            tint = BrassGoldBright,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "Opponent Surrendered",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = BrassGoldBright,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("npc_surrender_popup"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = EmeraldRelic.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.5f)),
+                ) {
+                    Text(
+                        text = reasonTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldRelic,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = explanation,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("npc_surrender_explanation"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onContinue,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldRelic,
+                    contentColor = ObsidianNight,
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("surrender_popup_continue_button"),
+            ) {
+                Text(
+                    text = "Continue",
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+    )
 }
 
 @Composable

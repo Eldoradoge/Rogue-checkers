@@ -3287,8 +3287,8 @@ class RogueCheckersViewModel(
                 val simFloor = if (snapshot.mode == GameMode.ROGUELIKE) snapshot.floor else 1
                 val aiMods = if (snapshot.mode == GameMode.ROGUELIKE) effectiveRogueMods(snapshot.activeModifiers) else AggregatedModifiers()
                 val aiBossMods = if (snapshot.mode == GameMode.ROGUELIKE) AggregatedModifiers.from(snapshot.bossModifiers) else AggregatedModifiers()
-                val concessionReason = withContext(Dispatchers.Default) {
-                    CheckersAi.evaluateCpuConcession(
+                val concession = withContext(Dispatchers.Default) {
+                    CheckersAi.evaluateCpuConcessionDetails(
                         board = snapshot.board,
                         aiPlayer = Player.DARK,
                         forcedPieceId = safeForced,
@@ -3300,9 +3300,14 @@ class RogueCheckersViewModel(
                         bossMods = aiBossMods,
                     )
                 }
-                if (concessionReason != null && _game.value.outcome == null) {
-                    _game.update { it.copy(isAiThinking = false, statusBanner = concessionReason) }
-                    handleGameOver(Player.RED, aiConcededReason = concessionReason)
+                if (concession != null && _game.value.outcome == null) {
+                    _game.update { it.copy(isAiThinking = false, statusBanner = concession.shortReason) }
+                    handleGameOver(
+                        winner = Player.RED,
+                        aiConcededReason = concession.shortReason,
+                        aiConcededTitle = concession.title,
+                        aiConcededDetail = concession.explanation,
+                    )
                     return@launch
                 }
                 val move = withContext(Dispatchers.Default) {
@@ -3352,7 +3357,12 @@ class RogueCheckersViewModel(
         aiJob = myAiJob
     }
 
-    private fun handleGameOver(winner: Player?, aiConcededReason: String? = null) {
+    private fun handleGameOver(
+        winner: Player?,
+        aiConcededReason: String? = null,
+        aiConcededTitle: String? = null,
+        aiConcededDetail: String? = null,
+    ) {
         val state = _game.value
         val mods = if (state.mode == GameMode.ROGUELIKE) {
             effectiveRogueMods(state.activeModifiers)
@@ -3365,6 +3375,16 @@ class RogueCheckersViewModel(
         val isDraw = isRawDraw && !playerWon
         val resolvedConcededReason = aiConcededReason ?: if (isRawDraw && state.mode.isVsAi) {
             "Stalemate forced against CPU — victory declared!"
+        } else {
+            null
+        }
+        val resolvedConcededTitle = aiConcededTitle ?: if (isRawDraw && state.mode.isVsAi) {
+            "Forced Stalemate"
+        } else {
+            null
+        }
+        val resolvedConcededDetail = aiConcededDetail ?: if (isRawDraw && state.mode.isVsAi) {
+            "Neither side could make progress and the NPC was forced into a stalemate after ${state.noProgressPlies} moves, awarding you the victory."
         } else {
             null
         }
@@ -3495,6 +3515,8 @@ class RogueCheckersViewModel(
             boardSize = state.boardSize,
             totalMultiplier = totalMultiplier,
             aiConcededReason = resolvedConcededReason,
+            aiConcededTitle = resolvedConcededTitle,
+            aiConcededDetail = resolvedConcededDetail,
             ascensionBonusPct = ascensionBonusPct,
             ascensionLabel = ascensionLabel,
             isMilestoneWave2Victory = isMilestoneWave2Victory,

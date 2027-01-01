@@ -688,6 +688,8 @@ data class GameOutcomeInfo(
     val boardSize: Int = CheckersEngine.BOARD_SIZE,
     val totalMultiplier: Double = 1.0,
     val aiConcededReason: String? = null,
+    val aiConcededTitle: String? = null,
+    val aiConcededDetail: String? = null,
     val ascensionBonusPct: Int = 0,
     val ascensionLabel: String = "",
     val isMilestoneWave2Victory: Boolean = false,
