@@ -49,7 +49,7 @@ class WaifuGachaCatalogTest {
         val legChase = WaifuCardCatalog.season1Cards.first { it.rarity == WaifuRarity.LEGENDARY && it.isChase }
         assertTrue(WaifuCardCatalog.exactCardRatePct(legChase) < WaifuCardCatalog.exactCardRatePct(legRegular))
 
-        val sumExactRates = WaifuCardCatalog.allSummonableCards.sumOf { WaifuCardCatalog.exactCardRatePct(it) }
+        val sumExactRates = WaifuCardCatalog.summonableCardsFor(WaifuCardCatalog.SEASON_NUMBER).sumOf { WaifuCardCatalog.exactCardRatePct(it) }
         assertEquals(100.0, sumExactRates, 0.0001)
     }
 
@@ -126,9 +126,10 @@ class WaifuGachaCatalogTest {
         assertEquals(6, secrets.size)
         assertTrue(secrets.all { it.isSecret && it.rarity == WaifuRarity.RELIC })
         assertTrue(secrets.none { it.id in WaifuCardCatalog.season1Cards.map { c -> c.id } })
-        assertEquals(106, WaifuCardCatalog.allSummonableCards.size)
+        assertEquals(106, WaifuCardCatalog.summonableCardsFor(WaifuCardCatalog.SEASON_NUMBER).size)
+        assertEquals(212, WaifuCardCatalog.allSummonableCards.size)
 
-        val sumAllExactRates = WaifuCardCatalog.allSummonableCards.sumOf { WaifuCardCatalog.exactCardRatePct(it) }
+        val sumAllExactRates = WaifuCardCatalog.summonableCardsFor(WaifuCardCatalog.SEASON_NUMBER).sumOf { WaifuCardCatalog.exactCardRatePct(it) }
         assertEquals(100.0, sumAllExactRates, 0.0001)
 
         secrets.forEach { relic ->
@@ -168,7 +169,7 @@ class WaifuGachaCatalogTest {
 
     @Test
     fun noDifferentNamesSharePortrait_sameNameUpgradesAreFoil_topTwoRaritiesAreBeach() {
-        val all = WaifuCardCatalog.allSummonableCards
+        val all = WaifuCardCatalog.summonableCardsFor(WaifuCardCatalog.SEASON_NUMBER)
 
         // No two different character names may share the same portraitKey
         all.groupBy { it.portraitKey }.forEach { (key, cards) ->

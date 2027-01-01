@@ -13,6 +13,7 @@ data class WaifuGachaState(
     val equippedCardId: String? = null,
     val totalPulls: Int = 0,
     val pityCounter: Int = 0,
+    val pityCounterS2: Int = 0,
     val duplicateCoinsConverted: Long = 0L,
     val lastSavedAtMillis: Long = 0L,
 ) {
@@ -26,21 +27,41 @@ data class WaifuGachaState(
         }
     }
 
+    fun pityFor(season: Int): Int = when (season) {
+        WaifuCardCatalog.SEASON_2_NUMBER -> pityCounterS2
+        else -> pityCounter
+    }
+
+    fun uniqueOwnedCountFor(season: Int): Int =
+        WaifuCardCatalog.listedCardsFor(season).count { it.id in ownedIds }
+
+    fun secretRelicsOwnedCountFor(season: Int): Int =
+        WaifuCardCatalog.secretRelicsFor(season).count { it.id in ownedIds }
+
+    val totalUniqueListedOwnedCount: Int
+        get() = WaifuCardCatalog.SUPPORTED_SEASONS.sumOf { uniqueOwnedCountFor(it) }
+
+    val totalListedCardCount: Int
+        get() = WaifuCardCatalog.SUPPORTED_SEASONS.sumOf { WaifuCardCatalog.listedCardsFor(it).size }
+
+    val totalSecretRelicsOwnedCount: Int
+        get() = WaifuCardCatalog.SUPPORTED_SEASONS.sumOf { secretRelicsOwnedCountFor(it) }
+
     val uniqueOwnedCount: Int
-        get() = WaifuCardCatalog.season1Cards.count { it.id in ownedIds }
+        get() = uniqueOwnedCountFor(WaifuCardCatalog.SEASON_NUMBER)
 
     val totalCopiesOwned: Int
         get() = ownedIds.sumOf { countFor(it) }
 
     val secretRelicsOwnedCount: Int
-        get() = WaifuCardCatalog.secretRelicCards.count { it.id in ownedIds }
+        get() = secretRelicsOwnedCountFor(WaifuCardCatalog.SEASON_NUMBER)
 
     val equippedCard: WaifuCard? get() = WaifuCardCatalog.getById(equippedCardId)
 }
 
 /**
- * Local persistent store for the Season 1 Sovereign Maidens binder,
- * per-card pull counts, equipped Roguelike card boost, pull pity counter,
+ * Local persistent store for the Sovereign Maidens & Grandmaster Court binders,
+ * per-card pull counts, equipped Roguelike card boost, per-season pull pity counters,
  * and converted coins total.
  */
 class WaifuGachaStore(
@@ -86,6 +107,7 @@ class WaifuGachaStore(
                 equippedCardId = equipped,
                 totalPulls = obj.optInt("total_pulls", 0).coerceAtLeast(0),
                 pityCounter = obj.optInt("pity_counter", 0).coerceIn(0, WaifuCardCatalog.PITY_LIMIT),
+                pityCounterS2 = obj.optInt("pity_counter_s2", 0).coerceIn(0, WaifuCardCatalog.PITY_LIMIT),
                 duplicateCoinsConverted = obj.optLong("dup_coins", 0L).coerceAtLeast(0L),
                 lastSavedAtMillis = obj.optLong("last_saved_ms", 0L).coerceAtLeast(0L),
             )
@@ -111,6 +133,7 @@ class WaifuGachaStore(
             put("equipped", state.equippedCardId?.takeIf { it in normalizedOwned } ?: "")
             put("total_pulls", state.totalPulls.coerceAtLeast(0))
             put("pity_counter", state.pityCounter.coerceIn(0, WaifuCardCatalog.PITY_LIMIT))
+            put("pity_counter_s2", state.pityCounterS2.coerceIn(0, WaifuCardCatalog.PITY_LIMIT))
             put("dup_coins", state.duplicateCoinsConverted.coerceAtLeast(0L))
             put("last_saved_ms", savedAt)
         }

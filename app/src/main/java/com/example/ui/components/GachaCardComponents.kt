@@ -992,7 +992,11 @@ fun WaifuPullRevealDialog(
 }
 
 @Composable
-fun DropRatesDialog(onDismiss: () -> Unit) {
+fun DropRatesDialog(
+    onDismiss: () -> Unit,
+    season: Int = WaifuCardCatalog.SEASON_NUMBER,
+) {
+    val listedPool = remember(season) { WaifuCardCatalog.listedCardsFor(season) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -1006,19 +1010,19 @@ fun DropRatesDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Season 1 Drop Rates",
+                    text = "${WaifuCardCatalog.seasonTitleFor(season)} • Drop Rates",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = BrassGoldBright,
                 )
                 Text(
-                    text = "100 unique cards • Single Pull: 10,000¢ • 10× Pull: 90,000¢ (Save 10,000¢, guaranteed Epic+ on slot 10) • Hard Mythic Pity at 50 pulls.",
+                    text = "${listedPool.size} unique cards • Single Pull: 10,000¢ • 10× Pull: 90,000¢ (Save 10,000¢, guaranteed Epic+ on slot 10) • Hard Mythic Pity at 50 pulls (per season).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 WaifuRarity.entries.filterNot { it.isSecret }.forEach { rarity ->
-                    val count = WaifuCardCatalog.season1Cards.count { it.rarity == rarity }
-                    val chaseCount = WaifuCardCatalog.season1Cards.count { it.rarity == rarity && it.isChase }
+                    val count = listedPool.count { it.rarity == rarity }
+                    val chaseCount = listedPool.count { it.rarity == rarity && it.isChase }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
@@ -1052,7 +1056,7 @@ fun DropRatesDialog(onDismiss: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (chaseCount > 0) {
-                                val minRate = WaifuCardCatalog.season1Cards
+                                val minRate = listedPool
                                     .filter { it.rarity == rarity && it.isChase }
                                     .minOf { WaifuCardCatalog.exactCardRatePct(it) }
                                 Text(

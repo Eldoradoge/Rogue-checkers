@@ -110,7 +110,7 @@ fun GachaBinderScreen(
     coins: Long,
     gachaState: WaifuGachaState,
     lastPullResults: List<WaifuPullResult>,
-    onPull: (Int) -> Unit,
+    onPull: (Int, Int) -> Unit,
     onEquipCard: (String?) -> Unit,
     onDismissPullResults: () -> Unit,
     onBack: () -> Unit,
@@ -119,6 +119,7 @@ fun GachaBinderScreen(
 ) {
     BackHandler { onBack() }
 
+    var selectedSeason by rememberSaveable { mutableIntStateOf(WaifuCardCatalog.SEASON_NUMBER) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Summon, 1 = Binder (100)
     var showRatesDialog by remember { mutableStateOf(false) }
     var inspectedCardId by remember { mutableStateOf<String?>(null) }
@@ -134,11 +135,19 @@ fun GachaBinderScreen(
     val sortMode = BinderSort.entries.firstOrNull { it.name == sortName } ?: BinderSort.NUMBER
     var showRarityBreakdown by rememberSaveable { mutableStateOf(false) }
 
+    val seasonListedCards = remember(selectedSeason) { WaifuCardCatalog.listedCardsFor(selectedSeason) }
+    val seasonOwnedCount = gachaState.uniqueOwnedCountFor(selectedSeason)
+    val seasonSecretCount = gachaState.secretRelicsOwnedCountFor(selectedSeason)
+
     if (showRatesDialog) {
-        DropRatesDialog(onDismiss = { showRatesDialog = false })
+        DropRatesDialog(
+            onDismiss = { showRatesDialog = false },
+            season = selectedSeason,
+        )
     }
 
     val filteredCards = remember(
+        selectedSeason,
         rarityFilter,
         ownedOnly,
         missingOnly,
@@ -150,8 +159,8 @@ fun GachaBinderScreen(
         gachaState.ownedIds,
         gachaState.ownedCounts,
     ) {
-        val discoveredSecrets = WaifuCardCatalog.secretRelicCards.filter { it.id in gachaState.ownedIds }
-        val pool = discoveredSecrets + WaifuCardCatalog.season1Cards
+        val discoveredSecrets = WaifuCardCatalog.secretRelicsFor(selectedSeason).filter { it.id in gachaState.ownedIds }
+        val pool = discoveredSecrets + WaifuCardCatalog.listedCardsFor(selectedSeason)
         val q = searchQuery.trim().lowercase()
         val matched = pool.filter { card ->
             val owned = card.id in gachaState.ownedIds
@@ -248,12 +257,13 @@ fun GachaBinderScreen(
 
     if (lastPullResults.isNotEmpty() && revealedPullBatch === lastPullResults) {
         val nextCost = WaifuCardCatalog.costForPullCount(if (lastPullResults.size == 10) 10 else 1)
+        val pullSeason = lastPullResults.firstOrNull()?.card?.season ?: selectedSeason
         WaifuPullRevealDialog(
             results = lastPullResults,
             onEquipCard = { onEquipCard(it.id) },
             onDismiss = onDismissPullResults,
             canPullAgain = coins >= nextCost,
-            onPullAgain = { count -> onPull(count) },
+            onPullAgain = { count -> onPull(count, pullSeason) },
         )
     }
 
@@ -299,7 +309,7 @@ fun GachaBinderScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Sovereign Maidens",
+                            text = WaifuCardCatalog.seasonShortName(selectedSeason),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -310,7 +320,7 @@ fun GachaBinderScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "Season 1 • ${gachaState.uniqueOwnedCount} / ${WaifuCardCatalog.season1Cards.size}",
+                                text = "Season $selectedSeason • $seasonOwnedCount / ${seasonListedCards.size}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrassGoldBright,
                             )
@@ -344,6 +354,77 @@ fun GachaBinderScreen(
                     CoinPill(coins = coins)
                 }
 
+                // Season selector pill row (Season 1 • Sovereign Maidens / Season 2 • Grandmaster Court)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WaifuCardCatalog.SUPPORTED_SEASONS.forEach { seasonNum ->
+                        val isSelected = selectedSeason == seasonNum
+                        val ownedInSeason = gachaState.uniqueOwnedCountFor(seasonNum)
+                        val totalInSeason = WaifuCardCatalog.listedCardsFor(seasonNum).size
+                        val accent = if (seasonNum == WaifuCardCatalog.SEASON_2_NUMBER) {
+                            BrassGoldBright
+                        } else {
+                            WaifuRarity.MYTHIC.accentColor
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    if (selectedSeason != seasonNum) {
+                                        selectedSeason = seasonNum
+                                        if (seasonNum != WaifuCardCatalog.SEASON_NUMBER) {
+                                            beachOnly = false
+                                        }
+                                    }
+                                }
+                                .testTag("season_selector_$seasonNum"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) accent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) accent else ObsidianOutline.copy(alpha = 0.45f),
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (seasonNum == WaifuCardCatalog.SEASON_2_NUMBER) "S2 • Chess Court" else "S1 • Maidens",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (seasonNum == WaifuCardCatalog.SEASON_2_NUMBER) "Grandmaster Set" else "Original Set",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Text(
+                                    text = "$ownedInSeason/$totalInSeason",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Equipped card boost banner (visible across both tabs)
                 EquippedCardBanner(
                     card = gachaState.equippedCard,
@@ -369,7 +450,7 @@ fun GachaBinderScreen(
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Binder (${gachaState.uniqueOwnedCount}/100)", fontWeight = FontWeight.Bold) },
+                        text = { Text("Binder ($seasonOwnedCount/${seasonListedCards.size})", fontWeight = FontWeight.Bold) },
                         icon = { Icon(Icons.Filled.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.testTag("gacha_tab_binder"),
                     )
@@ -377,16 +458,20 @@ fun GachaBinderScreen(
 
                 if (selectedTab == 0) {
                     SummonAltarTab(
+                        season = selectedSeason,
                         coins = coins,
                         gachaState = gachaState,
-                        onPull = onPull,
+                        onPull = { count -> onPull(count, selectedSeason) },
                         onOpenRates = { showRatesDialog = true },
                         onInspectFeatured = { inspectedCardId = it.id },
                     )
                 } else {
                     BinderGridTab(
+                        season = selectedSeason,
                         cards = filteredCards,
                         gachaState = gachaState,
+                        seasonOwnedCount = seasonOwnedCount,
+                        seasonSecretCount = seasonSecretCount,
                         rarityFilter = rarityFilter,
                         ownedOnly = ownedOnly,
                         missingOnly = missingOnly,
@@ -495,7 +580,7 @@ private fun EquippedCardBanner(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Summon & equip a Season 1 card to boost every floor run.",
+                        text = "Summon & equip any card to boost every Roguelike floor run.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -507,19 +592,28 @@ private fun EquippedCardBanner(
 
 @Composable
 private fun SummonAltarTab(
+    season: Int,
     coins: Long,
     gachaState: WaifuGachaState,
     onPull: (Int) -> Unit,
     onOpenRates: () -> Unit,
     onInspectFeatured: (WaifuCard) -> Unit,
 ) {
-    val featuredMythics = remember {
-        WaifuCardCatalog.season1Cards.filter { it.rarity == WaifuRarity.MYTHIC }
+    val isSeason2 = season == WaifuCardCatalog.SEASON_2_NUMBER
+    val featuredMythics = remember(season) {
+        WaifuCardCatalog.listedCardsFor(season).filter { it.rarity == WaifuRarity.MYTHIC }
     }
-    val pityProgress = (gachaState.pityCounter.toFloat() / WaifuCardCatalog.PITY_LIMIT.toFloat()).coerceIn(0f, 1f)
-    val pullsUntilMythic = (WaifuCardCatalog.PITY_LIMIT - gachaState.pityCounter).coerceAtLeast(1)
+    val seasonPity = gachaState.pityFor(season)
+    val pityProgress = (seasonPity.toFloat() / WaifuCardCatalog.PITY_LIMIT.toFloat()).coerceIn(0f, 1f)
+    val pullsUntilMythic = (WaifuCardCatalog.PITY_LIMIT - seasonPity).coerceAtLeast(1)
     val canAffordSingle = coins >= WaifuCardCatalog.SINGLE_PULL_COST
     val canAffordTen = coins >= WaifuCardCatalog.TEN_PULL_COST
+    val bannerAccent = if (isSeason2) BrassGoldBright else WaifuRarity.MYTHIC.accentColor
+    val bannerColors = if (isSeason2) {
+        listOf(Color(0xFF1F2740), Color(0xFF101320))
+    } else {
+        listOf(Color(0xFF2B1328), Color(0xFF120C18))
+    }
 
     Column(
         modifier = Modifier
@@ -532,16 +626,12 @@ private fun SummonAltarTab(
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = ObsidianNight,
-            border = BorderStroke(1.5.dp, WaifuRarity.MYTHIC.accentColor.copy(alpha = 0.7f)),
+            border = BorderStroke(1.5.dp, bannerAccent.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF2B1328), Color(0xFF120C18)),
-                        ),
-                    )
+                    .background(Brush.verticalGradient(bannerColors))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -552,19 +642,23 @@ private fun SummonAltarTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SEASON 1 FEATURED CHASE",
+                            text = if (isSeason2) "SEASON 2 FEATURED CHASE" else "SEASON 1 FEATURED CHASE",
                             style = MaterialTheme.typography.labelSmall,
-                            color = WaifuRarity.MYTHIC.accentColor,
+                            color = bannerAccent,
                             fontWeight = FontWeight.Black,
                         )
                         Text(
-                            text = "Beach Episode Mythics",
+                            text = if (isSeason2) "Grandmaster Court Mythics" else "Beach Episode Mythics",
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "20 Unique Heroines • Foil Upgrades • 4 Mythic Beach Chase (0.6%)",
+                            text = if (isSeason2) {
+                                "100 Chess Heroines • 4 Mythic Royals (0.6%) • 6 Hidden Relics"
+                            } else {
+                                "20 Unique Heroines • Foil Upgrades • 4 Mythic Beach Chase (0.6%)"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.78f),
                         )
@@ -636,14 +730,14 @@ private fun SummonAltarTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Mythic Pity Counter",
+                        text = "Season $season Mythic Pity",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "${gachaState.pityCounter} / ${WaifuCardCatalog.PITY_LIMIT} ($pullsUntilMythic left)",
+                        text = "$seasonPity / ${WaifuCardCatalog.PITY_LIMIT} ($pullsUntilMythic left)",
                         style = MaterialTheme.typography.labelLarge,
-                        color = WaifuRarity.MYTHIC.accentColor,
+                        color = bannerAccent,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -653,7 +747,7 @@ private fun SummonAltarTab(
                         .fillMaxWidth()
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp)),
-                    color = WaifuRarity.MYTHIC.accentColor,
+                    color = bannerAccent,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
                 Row(
@@ -805,8 +899,11 @@ private fun SummonAltarTab(
 
 @Composable
 private fun BinderGridTab(
+    season: Int,
     cards: List<WaifuCard>,
     gachaState: WaifuGachaState,
+    seasonOwnedCount: Int,
+    seasonSecretCount: Int,
     rarityFilter: WaifuRarity?,
     ownedOnly: Boolean,
     missingOnly: Boolean,
@@ -828,7 +925,9 @@ private fun BinderGridTab(
     onClearFilters: () -> Unit,
     onCardClick: (WaifuCard) -> Unit,
 ) {
-    val progress = gachaState.uniqueOwnedCount.toFloat() / WaifuCardCatalog.season1Cards.size.toFloat()
+    val listedCards = remember(season) { WaifuCardCatalog.listedCardsFor(season) }
+    val secretCards = remember(season) { WaifuCardCatalog.secretRelicsFor(season) }
+    val progress = if (listedCards.isEmpty()) 0f else seasonOwnedCount.toFloat() / listedCards.size.toFloat()
     val hasActiveFilters = rarityFilter != null || ownedOnly || missingOnly || chaseOnly ||
         foilOnly || beachOnly || searchQuery.isNotBlank()
 
@@ -846,14 +945,14 @@ private fun BinderGridTab(
             ) {
                 Text(
                     text = buildString {
-                        append("Binder: ${gachaState.uniqueOwnedCount} / 100")
-                        if (gachaState.secretRelicsOwnedCount > 0) {
-                            append(" • +${gachaState.secretRelicsOwnedCount} Relic")
+                        append("S$season Binder: $seasonOwnedCount / ${listedCards.size}")
+                        if (seasonSecretCount > 0) {
+                            append(" • +$seasonSecretCount Relic")
                         }
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (gachaState.secretRelicsOwnedCount > 0) WaifuRarity.RELIC.accentColor else BrassGoldBright,
+                    color = if (seasonSecretCount > 0) WaifuRarity.RELIC.accentColor else BrassGoldBright,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -916,9 +1015,9 @@ private fun BinderGridTab(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         WaifuRarity.entries
-                            .filter { !it.isSecret || gachaState.secretRelicsOwnedCount > 0 }
+                            .filter { !it.isSecret || seasonSecretCount > 0 }
                             .forEach { rarity ->
-                                val pool = if (rarity.isSecret) WaifuCardCatalog.secretRelicCards else WaifuCardCatalog.season1Cards.filter { it.rarity == rarity }
+                                val pool = if (rarity.isSecret) secretCards else listedCards.filter { it.rarity == rarity }
                                 val owned = pool.count { it.id in gachaState.ownedIds }
                                 val frac = when {
                                     rarity.isSecret -> 1f
@@ -1060,19 +1159,21 @@ private fun BinderGridTab(
                     onClick = onToggleFoilOnly,
                     label = { Text("Foil") },
                 )
-                FilterChip(
-                    selected = beachOnly,
-                    onClick = onToggleBeachOnly,
-                    label = { Text("Beach") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF2EDBFF).copy(alpha = 0.24f),
-                        selectedLabelColor = Color(0xFF4CF0FF),
-                    ),
-                )
+                if (season == WaifuCardCatalog.SEASON_NUMBER) {
+                    FilterChip(
+                        selected = beachOnly,
+                        onClick = onToggleBeachOnly,
+                        label = { Text("Beach") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF2EDBFF).copy(alpha = 0.24f),
+                            selectedLabelColor = Color(0xFF4CF0FF),
+                        ),
+                    )
+                }
                 WaifuRarity.entries
-                    .filter { !it.isSecret || gachaState.secretRelicsOwnedCount > 0 }
+                    .filter { !it.isSecret || seasonSecretCount > 0 }
                     .forEach { rarity ->
-                        val pool = if (rarity.isSecret) WaifuCardCatalog.secretRelicCards else WaifuCardCatalog.season1Cards.filter { it.rarity == rarity }
+                        val pool = if (rarity.isSecret) secretCards else listedCards.filter { it.rarity == rarity }
                         val owned = pool.count { it.id in gachaState.ownedIds }
                         FilterChip(
                             selected = rarityFilter == rarity,

@@ -527,8 +527,10 @@ class RogueCheckersViewModel(
 
     private fun evaluateGachaAchievements(state: WaifuGachaState, wasTenPull: Boolean = false) {
         val ownedCards = state.ownedIds.mapNotNull(WaifuCardCatalog::getById)
-        val listedCount = state.uniqueOwnedCount
-        val secretCount = state.secretRelicsOwnedCount
+        val totalListedCount = state.totalUniqueListedOwnedCount
+        val season1ListedCount = state.uniqueOwnedCountFor(WaifuCardCatalog.SEASON_NUMBER)
+        val totalSecretCount = state.totalSecretRelicsOwnedCount
+        val season1SecretCount = state.secretRelicsOwnedCountFor(WaifuCardCatalog.SEASON_NUMBER)
         val toUnlock = buildList {
             if (state.totalPulls >= 1) add("gacha_first_summon")
             if (wasTenPull) add("gacha_ten_pull")
@@ -538,20 +540,21 @@ class RogueCheckersViewModel(
             if (ownedCards.any { it.rarity == com.example.game.WaifuRarity.LEGENDARY }) add("gacha_first_legendary")
             if (ownedCards.any { it.rarity == com.example.game.WaifuRarity.MYTHIC }) add("gacha_first_mythic")
             if (ownedCards.any { it.isChase && !it.isSecret }) add("gacha_first_chase")
-            if (listedCount >= 25) add("gacha_binder_25")
-            if (listedCount >= 50) add("gacha_binder_50")
-            if (listedCount >= 75) add("gacha_binder_75")
-            if (listedCount >= WaifuCardCatalog.season1Cards.size) add("gacha_season_1_complete")
+            if (totalListedCount >= 25) add("gacha_binder_25")
+            if (totalListedCount >= 50) add("gacha_binder_50")
+            if (totalListedCount >= 75) add("gacha_binder_75")
+            if (season1ListedCount >= WaifuCardCatalog.season1Cards.size) add("gacha_season_1_complete")
             if (state.totalPulls >= 50) add("gacha_fifty_pulls")
             if (state.duplicateCoinsConverted >= 100_000L) add("gacha_dup_coins_100k")
-            if (secretCount >= 1) add("gacha_secret_relic_first")
-            if (secretCount >= WaifuCardCatalog.secretRelicCards.size) add("gacha_secret_relic_all")
+            if (totalSecretCount >= 1) add("gacha_secret_relic_first")
+            if (season1SecretCount >= WaifuCardCatalog.secretRelicCards.size) add("gacha_secret_relic_all")
         }
         if (toUnlock.isNotEmpty()) unlockInstantFeats(toUnlock)
     }
 
-    fun pullWaifuCards(count: Int) {
+    fun pullWaifuCards(count: Int, season: Int = WaifuCardCatalog.SEASON_NUMBER) {
         if (isPullingWaifu) return
+        val normalizedSeason = if (season in WaifuCardCatalog.SUPPORTED_SEASONS) season else WaifuCardCatalog.SEASON_NUMBER
         val normalizedCount = if (count == 10) 10 else 1
         val cost = WaifuCardCatalog.costForPullCount(normalizedCount)
         val profile = (profileState.value as? UiState.Success)?.data ?: return
@@ -569,7 +572,8 @@ class RogueCheckersViewModel(
                         val roll = WaifuCardCatalog.rollPulls(
                             count = normalizedCount,
                             alreadyOwnedIds = prev.ownedIds,
-                            currentPity = prev.pityCounter,
+                            currentPity = prev.pityFor(normalizedSeason),
+                            season = normalizedSeason,
                         )
                         val newCounts = prev.ownedCounts.toMutableMap()
                         prev.ownedIds.forEach { id -> newCounts.putIfAbsent(id, 1) }
@@ -583,7 +587,8 @@ class RogueCheckersViewModel(
                             ownedCounts = newCounts,
                             equippedCardId = autoEquipId,
                             totalPulls = prev.totalPulls + normalizedCount,
-                            pityCounter = roll.updatedPityCounter,
+                            pityCounter = if (normalizedSeason == WaifuCardCatalog.SEASON_NUMBER) roll.updatedPityCounter else prev.pityCounter,
+                            pityCounterS2 = if (normalizedSeason == WaifuCardCatalog.SEASON_2_NUMBER) roll.updatedPityCounter else prev.pityCounterS2,
                             duplicateCoinsConverted = prev.duplicateCoinsConverted + roll.totalRefundCoins,
                         )
                         val savedAt = waifuGachaStore?.save(updated) ?: System.currentTimeMillis()

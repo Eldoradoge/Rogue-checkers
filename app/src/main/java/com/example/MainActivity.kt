@@ -1156,8 +1156,8 @@ private fun OfflineGameShell(
                                 vm.emitUiReaction(com.example.audio.RivalUiTrigger.MENU_PEEK)
                             },
                             accountFrame = com.example.game.AccountFrameCatalog.getFrame(accountFrameState.equippedId),
-                            gachaOwnedCount = waifuGachaState.uniqueOwnedCount,
-                            gachaTotalCount = WaifuCardCatalog.season1Cards.size,
+                            gachaOwnedCount = waifuGachaState.totalUniqueListedOwnedCount,
+                            gachaTotalCount = waifuGachaState.totalListedCardCount,
                             equippedWaifuCard = waifuGachaState.equippedCard,
                             onOpenGachaBinder = { vm.navigateTo(AppScreen.GACHA_BINDER) },
                         )
