@@ -75,11 +75,13 @@ import com.example.audio.SoundEffectsManager
 import com.example.data.AccountAvatarStore
 import com.example.data.AccountCacheManager
 import com.example.data.AccountFrameStore
+import com.example.data.ApkDownloadProgress
 import com.example.data.CloudSaveManager
 import com.example.data.CloudSaveState
 import com.example.data.ComboSkinStore
 import com.example.data.GitHubReleaseInfo
 import com.example.data.GitHubUpdateChecker
+import java.io.File
 import com.example.data.LocalGameRepository
 import com.example.data.MusicTrackStore
 import com.example.data.RivalSkinStore
@@ -127,6 +129,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Clean up any leftover APK files from a previous completed update
+        GitHubUpdateChecker.cleanupOldUpdateApks(this)
         // Automatically load the most recent valid save file across all local cache stores
         val autoLoadedSave = AccountCacheManager.restoreAccountCacheIfNewerSync(
             context = this,
@@ -300,6 +304,29 @@ private fun OfflineGameShell(
     var pendingUpdateRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
     var showConfigureRepoDialog by remember { mutableStateOf(false) }
     var isSavingBeforeUpdate by remember { mutableStateOf(false) }
+    var updateDownloadProgress by remember { mutableStateOf<ApkDownloadProgress?>(null) }
+    var updateErrorMessage by remember { mutableStateOf<String?>(null) }
+    var pendingInstallApkFile by remember { mutableStateOf<File?>(null) }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val apkFile = pendingInstallApkFile
+        pendingInstallApkFile = null
+        if (apkFile != null && apkFile.exists()) {
+            if (GitHubUpdateChecker.canInstallUnknownApps(context)) {
+                val launched = GitHubUpdateChecker.launchApkInstaller(context, apkFile)
+                if (launched) {
+                    pendingUpdateRelease = null
+                    updateErrorMessage = null
+                } else {
+                    updateErrorMessage = "Could not open Android's package installer."
+                }
+            } else {
+                updateErrorMessage = "Permission to install unknown apps is still disabled. Enable it to update automatically."
+            }
+        }
+    }
 
     val reloadAllRuntimeState: () -> Unit = {
         vm.reloadAllLocalStores()
@@ -1319,31 +1346,79 @@ private fun OfflineGameShell(
         modifier = Modifier.align(Alignment.TopCenter),
     )
     pendingUpdateRelease?.let { release ->
+        val persistAllBeforeUpdate: suspend () -> Unit = {
+            vm.persistActiveGameSnapshotNow()
+            val ts = saveLocalCacheNow(null)
+            val linked = cloudSaveManager.getLinkedCloudFile()
+            if (linked != null && cloudSaveManager.hasPersistablePermission(linked.uriString)) {
+                val payload = AccountCacheManager.buildStoresPayloadJson(context)
+                val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+                val avatarB64 = avatarStore.exportBase64()
+                cloudSaveManager.writeSaveToUri(
+                    uri = Uri.parse(linked.uriString),
+                    summary = summary,
+                    payloadJson = payload,
+                    savedAtMillis = ts,
+                    avatarBase64 = avatarB64,
+                ).onSuccess {
+                    AccountCacheManager.setLastCloudSaveMillis(context, ts)
+                    cloudSaveState = cloudSaveState.copy(lastCloudSaveMillis = ts)
+                }
+            }
+        }
+
         GitHubUpdateAvailableDialog(
             release = release,
-            isSavingBeforeUpdate = isSavingBeforeUpdate,
-            onSaveAndOpenUpdate = {
+            isUpdating = isSavingBeforeUpdate,
+            downloadProgress = updateDownloadProgress,
+            errorMessage = updateErrorMessage,
+            onSaveAndInstallUpdate = {
                 if (isSavingBeforeUpdate) return@GitHubUpdateAvailableDialog
                 isSavingBeforeUpdate = true
+                updateErrorMessage = null
+                updateDownloadProgress = ApkDownloadProgress(0L, -1L, "Saving game…")
                 scope.launch {
-                    vm.persistActiveGameSnapshotNow()
-                    val ts = saveLocalCacheNow(null)
-                    val linked = cloudSaveManager.getLinkedCloudFile()
-                    if (linked != null && cloudSaveManager.hasPersistablePermission(linked.uriString)) {
-                        val payload = AccountCacheManager.buildStoresPayloadJson(context)
-                        val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
-                        val avatarB64 = avatarStore.exportBase64()
-                        cloudSaveManager.writeSaveToUri(
-                            uri = Uri.parse(linked.uriString),
-                            summary = summary,
-                            payloadJson = payload,
-                            savedAtMillis = ts,
-                            avatarBase64 = avatarB64,
-                        ).onSuccess {
-                            AccountCacheManager.setLastCloudSaveMillis(context, ts)
-                            cloudSaveState = cloudSaveState.copy(lastCloudSaveMillis = ts)
+                    persistAllBeforeUpdate()
+                    val downloadResult = GitHubUpdateChecker.downloadAndVerifyApk(
+                        context = context,
+                        release = release,
+                        onProgress = { progress -> updateDownloadProgress = progress },
+                    )
+                    isSavingBeforeUpdate = false
+                    updateDownloadProgress = null
+                    downloadResult
+                        .onSuccess { apkFile ->
+                            if (!GitHubUpdateChecker.canInstallUnknownApps(context)) {
+                                pendingInstallApkFile = apkFile
+                                updateErrorMessage = "Allow \"Install unknown apps\" for Rogue Checkers to complete the update."
+                                runCatching {
+                                    unknownSourcesLauncher.launch(GitHubUpdateChecker.createUnknownSourcesIntent(context))
+                                }.onFailure {
+                                    pendingInstallApkFile = null
+                                    updateErrorMessage = "Could not open install permission settings."
+                                }
+                            } else {
+                                val launched = GitHubUpdateChecker.launchApkInstaller(context, apkFile)
+                                if (launched) {
+                                    pendingUpdateRelease = null
+                                    updateErrorMessage = null
+                                    snackbarHostState.showSnackbar("Game saved. Launching installer…")
+                                } else {
+                                    updateErrorMessage = "Game saved, but could not launch Android's package installer."
+                                }
+                            }
                         }
-                    }
+                        .onFailure { err ->
+                            updateErrorMessage = err.message ?: "Failed to download update APK."
+                        }
+                }
+            },
+            onOpenGitHubFallback = {
+                if (isSavingBeforeUpdate) return@GitHubUpdateAvailableDialog
+                isSavingBeforeUpdate = true
+                updateErrorMessage = null
+                scope.launch {
+                    persistAllBeforeUpdate()
                     val opened = GitHubUpdateChecker.openReleasePage(context, release.releasePageUrl)
                     isSavingBeforeUpdate = false
                     pendingUpdateRelease = null
@@ -1353,7 +1428,11 @@ private fun OfflineGameShell(
                     )
                 }
             },
-            onDismiss = { pendingUpdateRelease = null },
+            onDismiss = {
+                pendingUpdateRelease = null
+                updateErrorMessage = null
+                updateDownloadProgress = null
+            },
         )
     }
     if (showConfigureRepoDialog) {

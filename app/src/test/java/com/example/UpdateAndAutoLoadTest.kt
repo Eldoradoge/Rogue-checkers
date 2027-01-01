@@ -47,15 +47,20 @@ class UpdateAndAutoLoadTest {
 
     @Test
     fun parseReleaseJson_matchesBuildApkWorkflowFormat() {
+        val sampleSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         val json = """
             {
               "tag_name": "latest-test",
               "name": "Rogue Checkers v13.2 — Latest Test APK",
               "html_url": "https://github.com/alice/rogue-checkers/releases/tag/latest-test",
               "published_at": "2027-01-01T10:00:00Z",
-              "body": "Download **rogue-checkers-test.apk** on an Android device.\n\n- **Edition:** M18+ GitHub Edition\n- **Version:** `v13.2` (build `14`)\n- **Commit:** `abc1234`",
+              "body": "Download **rogue-checkers-test.apk** on an Android device.\n\n- **Edition:** M18+ GitHub Edition\n- **Version:** `v13.2` (build `14`)\n- **Commit:** `abc1234`\n- **APK SHA-256:** `$sampleSha`\n- **Signing Cert SHA-256:** `AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99`",
               "assets": [
-                { "name": "rogue-checkers-test.apk", "size": 123456 }
+                {
+                  "name": "rogue-checkers-test.apk",
+                  "size": 123456,
+                  "browser_download_url": "https://github.com/alice/rogue-checkers/releases/download/latest-test/rogue-checkers-test.apk"
+                }
               ]
             }
         """.trimIndent()
@@ -70,6 +75,13 @@ class UpdateAndAutoLoadTest {
         assertEquals("13.2", parsed!!.versionName)
         assertEquals(14, parsed.versionCode)
         assertEquals("rogue-checkers-test.apk", parsed.apkAssetName)
+        assertEquals(
+            "https://github.com/alice/rogue-checkers/releases/download/latest-test/rogue-checkers-test.apk",
+            parsed.apkDownloadUrl,
+        )
+        assertEquals(123456L, parsed.apkSizeBytes)
+        assertEquals(sampleSha, parsed.apkSha256)
+        assertTrue(parsed.canSelfUpdate)
         assertEquals("https://github.com/alice/rogue-checkers/releases/tag/latest-test", parsed.releasePageUrl)
         assertTrue(parsed.isNewer)
     }
@@ -100,6 +112,14 @@ class UpdateAndAutoLoadTest {
         assertNull(GitHubUpdateChecker.validateGitHubPageUrl("https://evil.com/alice/rogue-checkers/releases/latest"))
         assertNull(GitHubUpdateChecker.validateGitHubPageUrl("https://user:pass@github.com/alice/rogue-checkers"))
         assertNull(GitHubUpdateChecker.validateGitHubPageUrl("javascript:alert(1)"))
+
+        assertEquals(
+            "https://objects.githubusercontent.com/github-production-release-asset/123/abc",
+            GitHubUpdateChecker.validateApkDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/123/abc"),
+        )
+        assertNull(GitHubUpdateChecker.validateApkDownloadUrl("http://objects.githubusercontent.com/abc"))
+        assertNull(GitHubUpdateChecker.validateApkDownloadUrl("https://evil.com/app.apk"))
+        assertNull(GitHubUpdateChecker.validateApkDownloadUrl("https://github.com/alice/../evil.apk"))
     }
 
     @Test

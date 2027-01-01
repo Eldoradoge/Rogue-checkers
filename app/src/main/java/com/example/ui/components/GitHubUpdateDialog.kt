@@ -4,19 +4,19 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.data.ApkDownloadProgress
 import com.example.data.GitHubReleaseInfo
 import com.example.data.GitHubUpdateChecker
 import com.example.ui.theme.BloodRose
@@ -41,12 +42,16 @@ import com.example.ui.theme.BrassGoldBright
 import com.example.ui.theme.EmeraldRelic
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.ObsidianOutline
+import java.util.Locale
 
 @Composable
 fun GitHubUpdateAvailableDialog(
     release: GitHubReleaseInfo,
-    isSavingBeforeUpdate: Boolean,
-    onSaveAndOpenUpdate: () -> Unit,
+    isUpdating: Boolean,
+    downloadProgress: ApkDownloadProgress?,
+    errorMessage: String?,
+    onSaveAndInstallUpdate: () -> Unit,
+    onOpenGitHubFallback: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val currentLabel = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
@@ -56,9 +61,12 @@ fun GitHubUpdateAvailableDialog(
             append(" (build ${release.versionCode})")
         }
     }
+    val sizeMbLabel = release.apkSizeBytes?.let { bytes ->
+        String.format(Locale.US, "%.1f MB", bytes.toDouble() / (1024.0 * 1024.0))
+    }
 
     AlertDialog(
-        onDismissRequest = { if (!isSavingBeforeUpdate) onDismiss() },
+        onDismissRequest = { if (!isUpdating) onDismiss() },
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         icon = {
             Icon(
@@ -94,31 +102,106 @@ fun GitHubUpdateAvailableDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = "Latest: $remoteLabel",
+                            text = buildString {
+                                append("Latest: $remoteLabel")
+                                if (sizeMbLabel != null) append(" • $sizeMbLabel")
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = EmeraldRelic,
                         )
+                        if (!release.apkSha256.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.VerifiedUser,
+                                    contentDescription = "SHA-256 verified",
+                                    tint = EmeraldRelic,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "SHA-256 checksum check enabled",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldRelic.copy(alpha = 0.9f),
+                                )
+                            }
+                        }
                     }
                 }
-                if (release.releaseNotes.isNotBlank()) {
+
+                if (isUpdating && downloadProgress != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = buildString {
+                                append(downloadProgress.stageLabel)
+                                if (downloadProgress.totalBytes > 0L) {
+                                    val doneMb = downloadProgress.bytesDownloaded.toDouble() / (1024.0 * 1024.0)
+                                    val totalMb = downloadProgress.totalBytes.toDouble() / (1024.0 * 1024.0)
+                                    append(String.format(Locale.US, " %.1f / %.1f MB", doneMb, totalMb))
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrassGoldBright,
+                        )
+                        val fraction = downloadProgress.fraction
+                        if (fraction != null) {
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                color = EmeraldRelic,
+                                trackColor = ObsidianOutline.copy(alpha = 0.4f),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = EmeraldRelic,
+                                trackColor = ObsidianOutline.copy(alpha = 0.4f),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    if (release.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = release.releaseNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
-                        text = release.releaseNotes,
+                        text = if (release.canSelfUpdate) {
+                            "Saves your active game and local backup first, downloads & verifies the APK, then launches Android's installer."
+                        } else {
+                            "Saves your active game and local backup first, then opens the GitHub release page."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
                     )
                 }
-                Text(
-                    text = "Tapping below saves your active game and local backup first, then opens the GitHub release page in your browser.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
-                )
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BloodRose,
+                    )
+                    TextButton(
+                        onClick = onOpenGitHubFallback,
+                        enabled = !isUpdating,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("update_open_github_fallback_button"),
+                    ) {
+                        Text("Open GitHub Page Instead")
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = onSaveAndOpenUpdate,
-                enabled = !isSavingBeforeUpdate,
+                onClick = if (release.canSelfUpdate) onSaveAndInstallUpdate else onOpenGitHubFallback,
+                enabled = !isUpdating,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EmeraldRelic,
                     contentColor = ObsidianNight,
@@ -128,7 +211,11 @@ fun GitHubUpdateAvailableDialog(
                     .testTag("update_save_and_open_button"),
             ) {
                 Text(
-                    text = if (isSavingBeforeUpdate) "Saving…" else "Save & Open GitHub",
+                    text = when {
+                        isUpdating -> "Updating…"
+                        release.canSelfUpdate -> "Save & Update Now"
+                        else -> "Save & Open GitHub"
+                    },
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -136,7 +223,7 @@ fun GitHubUpdateAvailableDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                enabled = !isSavingBeforeUpdate,
+                enabled = !isUpdating,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("update_later_button"),
@@ -169,7 +256,7 @@ fun ConfigureGitHubRepoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Enter your GitHub repository (owner/repo) to check for newer releases on launch. Leave blank to disable update checks.",
+                    text = "Enter your GitHub repository (owner/repo) to check for newer APK releases on launch. Leave blank to disable auto-updates.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

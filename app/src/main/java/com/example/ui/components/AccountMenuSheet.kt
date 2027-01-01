@@ -793,7 +793,7 @@ fun AccountMenuSheet(
                 SettingActionRow(
                     icon = Icons.Filled.SystemUpdate,
                     title = if (githubRepo.isNotBlank()) "Repo: $githubRepo" else "Set GitHub Repository",
-                    subtitle = updateStatusText ?: "Checks latest GitHub release on launch and saves before opening.",
+                    subtitle = updateStatusText ?: "Checks latest GitHub release on launch, saves, and installs updates.",
                     tint = if (githubRepo.isNotBlank()) EmeraldRelic else BrassGoldBright,
                     onClick = onConfigureGitHubRepo,
                     testTag = "account_configure_github_repo_button",
