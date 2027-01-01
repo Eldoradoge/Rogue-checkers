@@ -136,6 +136,11 @@ fun HomeScreen(
     gachaTotalCount: Int = WaifuCardCatalog.season1Cards.size,
     equippedWaifuCard: WaifuCard? = null,
     onOpenGachaBinder: () -> Unit = {},
+    githubRepo: String = "",
+    updateStatusText: String? = null,
+    isCheckingUpdates: Boolean = false,
+    onConfigureGitHubRepo: () -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -198,6 +203,14 @@ fun HomeScreen(
             graphicsQuality = graphicsQuality,
             onSetGraphicsQuality = onSetGraphicsQuality,
             accountFrame = accountFrame,
+            githubRepo = githubRepo,
+            updateStatusText = updateStatusText,
+            isCheckingUpdates = isCheckingUpdates,
+            onConfigureGitHubRepo = {
+                showAccountSheet = false
+                onConfigureGitHubRepo()
+            },
+            onCheckForUpdates = onCheckForUpdates,
         )
     }
 

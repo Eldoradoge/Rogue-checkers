@@ -126,8 +126,40 @@ class SavedGameStore(
     }
 
     fun load(mode: GameMode): SavedGameSnapshot? {
-        val raw = prefs.getString(keyFor(mode), null) ?: return null
-        return runCatching { decodeSnapshot(JSONObject(raw)) }.getOrNull()
+        val primaryKey = keyFor(mode)
+        val raw = prefs.getString(primaryKey, null)
+        if (raw != null) {
+            val decoded = runCatching { decodeSnapshot(JSONObject(raw)) }
+                .onFailure { err ->
+                    android.util.Log.w(TAG, "Failed decoding saved game for ${mode.apiKey}: ${err.message}")
+                }
+                .getOrNull()
+            if (decoded != null) return decoded
+        }
+
+        // Fallback: locate the newest valid save for this mode created under a different userId prefix.
+        val suffix = "_${mode.apiKey}"
+        var bestFallback: SavedGameSnapshot? = null
+        var bestKey: String? = null
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith("save_") || !key.endsWith(suffix) || key == primaryKey) continue
+            val candidateRaw = value as? String ?: continue
+            val candidate = runCatching { decodeSnapshot(JSONObject(candidateRaw)) }
+                .onFailure { err ->
+                    android.util.Log.w(TAG, "Failed decoding fallback save '$key': ${err.message}")
+                }
+                .getOrNull() ?: continue
+            if (bestFallback == null || candidate.savedAtMillis > bestFallback.savedAtMillis) {
+                bestFallback = candidate
+                bestKey = key
+            }
+        }
+        if (bestFallback != null && bestKey != null) {
+            android.util.Log.i(TAG, "Recovered saved ${mode.apiKey} game from legacy key '$bestKey'.")
+            val migratedJson = encodeSnapshot(bestFallback).toString()
+            prefs.edit(commit = true) { putString(primaryKey, migratedJson) }
+        }
+        return bestFallback
     }
 
     fun loadAll(): Map<GameMode, SavedGameSnapshot> {
@@ -139,14 +171,20 @@ class SavedGameStore(
     }
 
     fun clear(mode: GameMode) {
-        prefs.edit(commit = true) { remove(keyFor(mode)) }
+        val suffix = "_${mode.apiKey}"
+        prefs.edit(commit = true) {
+            remove(keyFor(mode))
+            prefs.all.keys
+                .filter { it.startsWith("save_") && it.endsWith(suffix) }
+                .forEach { remove(it) }
+        }
     }
 
     fun clearAll() {
         prefs.edit(commit = true) {
-            for (mode in GameMode.entries) {
-                remove(keyFor(mode))
-            }
+            prefs.all.keys
+                .filter { it.startsWith("save_") }
+                .forEach { remove(it) }
         }
     }
 
@@ -592,6 +630,7 @@ class SavedGameStore(
     }
 
     private companion object {
+        const val TAG = "SavedGameStore"
         const val PREFS_NAME = "rogue_checkers_saves_v1"
     }
 }

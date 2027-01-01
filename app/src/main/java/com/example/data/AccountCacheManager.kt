@@ -317,7 +317,17 @@ object AccountCacheManager {
             ?: return null
         val currentLocalTs = getLastLocalSaveMillis(context)
         val hasProgress = hasMeaningfulLocalProgress(context)
-        if (hasProgress && newest.savedAtMillis <= currentLocalTs) {
+        val localHasSaves = localHasSavedGames(context)
+        val cachedHasProgress = payloadHasProgress(newest.payloadJson)
+        val cachedHasSaves = payloadHasSavedGames(newest.payloadJson)
+        val shouldRestore = when {
+            !hasProgress && (cachedHasProgress || cachedHasSaves) -> true
+            !localHasSaves && cachedHasSaves && newest.savedAtMillis >= currentLocalTs -> true
+            !hasProgress && !cachedHasProgress && newest.savedAtMillis > currentLocalTs -> true
+            newest.savedAtMillis > currentLocalTs -> true
+            else -> false
+        }
+        if (!shouldRestore) {
             return null
         }
         val restored = restoreFromPayloadJsonSync(
@@ -408,9 +418,105 @@ object AccountCacheManager {
 
     fun hasMeaningfulLocalProgress(context: Context): Boolean {
         val appContext = context.applicationContext
+        if (localHasSavedGames(appContext)) return true
+
         val offlinePrefs = appContext.getSharedPreferences("rogue_checkers_offline_v1", Context.MODE_PRIVATE)
-        return offlinePrefs.contains("profile_json")
+        val rawProfile = offlinePrefs.getString("profile_json", null)
+        if (rawProfile != null && isProfileJsonMeaningful(rawProfile)) return true
+        val rawMatches = offlinePrefs.getString("matches_json", null)
+        if (!rawMatches.isNullOrBlank() && rawMatches != "[]") return true
+
+        val achPrefs = appContext.getSharedPreferences("rogue_checkers_achievements_v1", Context.MODE_PRIVATE)
+        if (achPrefs.all.values.any { (it as? Set<*>)?.isNotEmpty() == true || (it is String && it.length > 2) }) return true
+
+        val gachaPrefs = appContext.getSharedPreferences("rogue_checkers_waifu_gacha_v1", Context.MODE_PRIVATE)
+        if (gachaPrefs.all.values.any {
+                when (it) {
+                    is Int -> it > 0
+                    is Long -> it > 0L
+                    is Set<*> -> it.isNotEmpty()
+                    is String -> it.length > 2 && it != "{}" && it != "[]"
+                    else -> false
+                }
+            }
+        ) return true
+
+        return false
     }
+
+    fun localHasSavedGames(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences("rogue_checkers_saves_v1", Context.MODE_PRIVATE)
+        return prefs.all.any { (key, value) -> key.startsWith("save_") && value is String && value.length > 2 }
+    }
+
+    internal fun payloadHasSavedGames(payloadJson: String): Boolean = runCatching {
+        val stores = JSONObject(payloadJson).optJSONObject("stores") ?: return@runCatching false
+        val saves = stores.optJSONObject("rogue_checkers_saves_v1") ?: return@runCatching false
+        val keys = saves.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (!k.startsWith("save_")) continue
+            val v = saves.optJSONObject(k)?.optString("v").orEmpty()
+            if (v.length > 2) return@runCatching true
+        }
+        false
+    }.getOrDefault(false)
+
+    internal fun payloadHasProgress(payloadJson: String): Boolean = runCatching {
+        if (payloadHasSavedGames(payloadJson)) return@runCatching true
+        val stores = JSONObject(payloadJson).optJSONObject("stores") ?: return@runCatching false
+        val offline = stores.optJSONObject("rogue_checkers_offline_v1")
+        if (offline != null) {
+            val rawProfile = offline.optJSONObject("profile_json")?.optString("v").orEmpty()
+            if (rawProfile.isNotBlank() && isProfileJsonMeaningful(rawProfile)) return@runCatching true
+            val rawMatches = offline.optJSONObject("matches_json")?.optString("v").orEmpty()
+            if (rawMatches.isNotBlank() && rawMatches != "[]") return@runCatching true
+        }
+        val ach = stores.optJSONObject("rogue_checkers_achievements_v1")
+        if (ach != null && ach.length() > 0) {
+            val keys = ach.keys()
+            while (keys.hasNext()) {
+                val entry = ach.optJSONObject(keys.next()) ?: continue
+                if (entry.optString("t") == "ss" && (entry.optJSONArray("v")?.length() ?: 0) > 0) return@runCatching true
+                if (entry.optString("t") == "s" && entry.optString("v").length > 2) return@runCatching true
+            }
+        }
+        val gacha = stores.optJSONObject("rogue_checkers_waifu_gacha_v1")
+        if (gacha != null && gacha.length() > 0) {
+            val keys = gacha.keys()
+            while (keys.hasNext()) {
+                val entry = gacha.optJSONObject(keys.next()) ?: continue
+                val t = entry.optString("t")
+                if ((t == "i" || t == "l") && entry.optLong("v", 0L) > 0L) return@runCatching true
+                if (t == "ss" && (entry.optJSONArray("v")?.length() ?: 0) > 0) return@runCatching true
+                if (t == "s") {
+                    val v = entry.optString("v")
+                    if (v.length > 2 && v != "{}" && v != "[]") return@runCatching true
+                }
+            }
+        }
+        false
+    }.getOrDefault(false)
+
+    private fun isProfileJsonMeaningful(rawProfile: String): Boolean = runCatching {
+        val obj = JSONObject(rawProfile)
+        val totalGames = obj.optLong("totalGames", 0L)
+        val totalWins = obj.optLong("totalWins", 0L)
+        val bestFloor = obj.optLong("bestRogueFloor", 0L)
+        val bestScore = obj.optLong("bestRogueScore", 0L)
+        val coins = obj.optLong("coins", 150L)
+        val boards = obj.optJSONArray("unlockedBoardSkins")?.length() ?: 1
+        val pieces = obj.optJSONArray("unlockedPieceSkins")?.length() ?: 1
+        val displayName = obj.optString("displayName", "Tactician")
+        totalGames > 0L ||
+            totalWins > 0L ||
+            bestFloor > 0L ||
+            bestScore > 0L ||
+            coins != 150L ||
+            boards > 1 ||
+            pieces > 1 ||
+            (displayName.isNotBlank() && displayName != "Tactician")
+    }.getOrDefault(false)
 
     private fun writeAtomically(target: File, bytes: ByteArray) {
         val tmp = File(target.parentFile, "${target.name}.tmp")

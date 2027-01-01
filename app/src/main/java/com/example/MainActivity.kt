@@ -78,10 +78,13 @@ import com.example.data.AccountFrameStore
 import com.example.data.CloudSaveManager
 import com.example.data.CloudSaveState
 import com.example.data.ComboSkinStore
+import com.example.data.GitHubReleaseInfo
+import com.example.data.GitHubUpdateChecker
 import com.example.data.LocalGameRepository
 import com.example.data.MusicTrackStore
 import com.example.data.RivalSkinStore
 import com.example.data.SavedGameStore
+import com.example.data.UpdateCheckResult
 import com.example.data.UserProfile
 import com.example.data.WaifuGachaStore
 import com.example.game.RivalSkinCatalog
@@ -93,6 +96,8 @@ import com.example.ui.HapticCue
 import com.example.ui.LocalGraphicsQuality
 import com.example.ui.RogueCheckersViewModel
 import com.example.ui.UiState
+import com.example.ui.components.ConfigureGitHubRepoDialog
+import com.example.ui.components.GitHubUpdateAvailableDialog
 import com.example.ui.components.QuickPurchaseToastOverlay
 import com.example.ui.components.QuickToastEvent
 import com.example.ui.components.RivalBattleCutInOverlay
@@ -289,6 +294,12 @@ private fun OfflineGameShell(
             ),
         )
     }
+    var githubRepo by remember(context) { mutableStateOf(GitHubUpdateChecker.getConfiguredRepo(context)) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
+    var pendingUpdateRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+    var showConfigureRepoDialog by remember { mutableStateOf(false) }
+    var isSavingBeforeUpdate by remember { mutableStateOf(false) }
 
     val reloadAllRuntimeState: () -> Unit = {
         vm.reloadAllLocalStores()
@@ -511,7 +522,7 @@ private fun OfflineGameShell(
             val uri = Uri.parse(linked.uriString)
             val localTs = AccountCacheManager.getLastLocalSaveMillis(context)
             cloudSaveManager.readSaveFromUri(uri).onSuccess { remoteSave ->
-                if (remoteSave.savedAtMillis > localTs) {
+                if (remoteSave.savedAtMillis > localTs || !AccountCacheManager.hasMeaningfulLocalProgress(context)) {
                     AccountCacheManager.restoreFromPayloadJsonSync(
                         context = context,
                         payloadJson = remoteSave.payloadJson,
@@ -642,6 +653,47 @@ private fun OfflineGameShell(
             } else if (autoLoadedSaveMillis != null) {
                 snackbarHostState.showSnackbar("Auto-loaded most recent save file.")
             }
+        }
+    }
+
+    val runUpdateCheck: (Boolean) -> Unit = { manual ->
+        if (!isCheckingUpdates) {
+            scope.launch {
+                val repo = GitHubUpdateChecker.getConfiguredRepo(context)
+                if (repo.isBlank()) {
+                    if (manual) {
+                        showConfigureRepoDialog = true
+                    }
+                    return@launch
+                }
+                isCheckingUpdates = true
+                if (manual) updateStatusText = "Checking $repo…"
+                when (val result = GitHubUpdateChecker.checkForUpdate(context, repoOverride = repo)) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        pendingUpdateRelease = result.release
+                        updateStatusText = "Update available: v${result.release.versionName}" +
+                            (result.release.versionCode?.let { " (build $it)" } ?: "")
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        updateStatusText = "Up to date (v${result.currentVersionName}, build ${result.currentVersionCode})"
+                        if (manual) snackbarHostState.showSnackbar(updateStatusText!!)
+                    }
+                    is UpdateCheckResult.Error -> {
+                        updateStatusText = result.message
+                        if (manual) snackbarHostState.showSnackbar(result.message)
+                    }
+                    UpdateCheckResult.NotConfigured -> {
+                        updateStatusText = null
+                    }
+                }
+                isCheckingUpdates = false
+            }
+        }
+    }
+
+    LaunchedEffect(context) {
+        if (githubRepo.isNotBlank()) {
+            runUpdateCheck(false)
         }
     }
 
@@ -1160,6 +1212,11 @@ private fun OfflineGameShell(
                             gachaTotalCount = waifuGachaState.totalListedCardCount,
                             equippedWaifuCard = waifuGachaState.equippedCard,
                             onOpenGachaBinder = { vm.navigateTo(AppScreen.GACHA_BINDER) },
+                            githubRepo = githubRepo,
+                            updateStatusText = updateStatusText,
+                            isCheckingUpdates = isCheckingUpdates,
+                            onConfigureGitHubRepo = { showConfigureRepoDialog = true },
+                            onCheckForUpdates = { runUpdateCheck(true) },
                         )
                         AppScreen.SKINS -> SkinsScreen(
                             profile = profile,
@@ -1261,6 +1318,63 @@ private fun OfflineGameShell(
         event = quickToastEvent,
         modifier = Modifier.align(Alignment.TopCenter),
     )
+    pendingUpdateRelease?.let { release ->
+        GitHubUpdateAvailableDialog(
+            release = release,
+            isSavingBeforeUpdate = isSavingBeforeUpdate,
+            onSaveAndOpenUpdate = {
+                if (isSavingBeforeUpdate) return@GitHubUpdateAvailableDialog
+                isSavingBeforeUpdate = true
+                scope.launch {
+                    vm.persistActiveGameSnapshotNow()
+                    val ts = saveLocalCacheNow(null)
+                    val linked = cloudSaveManager.getLinkedCloudFile()
+                    if (linked != null && cloudSaveManager.hasPersistablePermission(linked.uriString)) {
+                        val payload = AccountCacheManager.buildStoresPayloadJson(context)
+                        val summary = AccountCacheManager.extractSummary(context, initialDisplayName)
+                        val avatarB64 = avatarStore.exportBase64()
+                        cloudSaveManager.writeSaveToUri(
+                            uri = Uri.parse(linked.uriString),
+                            summary = summary,
+                            payloadJson = payload,
+                            savedAtMillis = ts,
+                            avatarBase64 = avatarB64,
+                        ).onSuccess {
+                            AccountCacheManager.setLastCloudSaveMillis(context, ts)
+                            cloudSaveState = cloudSaveState.copy(lastCloudSaveMillis = ts)
+                        }
+                    }
+                    val opened = GitHubUpdateChecker.openReleasePage(context, release.releasePageUrl)
+                    isSavingBeforeUpdate = false
+                    pendingUpdateRelease = null
+                    snackbarHostState.showSnackbar(
+                        if (opened) "Game saved. Opening GitHub release page…"
+                        else "Game saved, but could not open the browser link.",
+                    )
+                }
+            },
+            onDismiss = { pendingUpdateRelease = null },
+        )
+    }
+    if (showConfigureRepoDialog) {
+        ConfigureGitHubRepoDialog(
+            currentRepo = githubRepo,
+            onDismiss = { showConfigureRepoDialog = false },
+            onSave = { nextRepo ->
+                val saved = GitHubUpdateChecker.setConfiguredRepo(context, nextRepo)
+                showConfigureRepoDialog = false
+                if (saved != null) {
+                    githubRepo = saved
+                    updateStatusText = if (saved.isBlank()) "Update checks disabled." else null
+                    if (saved.isNotBlank()) {
+                        runUpdateCheck(true)
+                    } else {
+                        scope.launch { snackbarHostState.showSnackbar("GitHub update checks disabled.") }
+                    }
+                }
+            },
+        )
+    }
     }
     }
     }

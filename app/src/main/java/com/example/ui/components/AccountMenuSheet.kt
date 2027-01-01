@@ -41,8 +41,10 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -215,6 +217,11 @@ fun AccountMenuSheet(
     onToggleYandereMode: (Boolean) -> Unit = {},
     onToggleUiFlirt: (Boolean) -> Unit = {},
     accountFrame: AccountFrame = AccountFrameCatalog.getFrame(AccountFrameCatalog.DEFAULT_FRAME_ID),
+    githubRepo: String = "",
+    updateStatusText: String? = null,
+    isCheckingUpdates: Boolean = false,
+    onConfigureGitHubRepo: () -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -777,6 +784,31 @@ fun AccountMenuSheet(
                             )
                         }
                     }
+                }
+            }
+
+            // GitHub Updates Card (Policy-compliant check + open release page after saving)
+            SectionHeader("GITHUB UPDATES")
+            SettingsCardContainer {
+                SettingActionRow(
+                    icon = Icons.Filled.SystemUpdate,
+                    title = if (githubRepo.isNotBlank()) "Repo: $githubRepo" else "Set GitHub Repository",
+                    subtitle = updateStatusText ?: "Checks latest GitHub release on launch and saves before opening.",
+                    tint = if (githubRepo.isNotBlank()) EmeraldRelic else BrassGoldBright,
+                    onClick = onConfigureGitHubRepo,
+                    testTag = "account_configure_github_repo_button",
+                )
+                if (githubRepo.isNotBlank()) {
+                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                    SettingActionRow(
+                        icon = Icons.Filled.Refresh,
+                        title = if (isCheckingUpdates) "Checking GitHub…" else "Check for Updates",
+                        subtitle = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                        tint = BrassGoldBright,
+                        enabled = !isCheckingUpdates,
+                        onClick = onCheckForUpdates,
+                        testTag = "account_check_updates_button",
+                    )
                 }
             }
 

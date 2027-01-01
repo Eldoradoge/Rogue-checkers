@@ -373,12 +373,39 @@ class RogueCheckersViewModel(
     private var pendingOpeningFinalBoard: List<CheckerPiece>? = null
     private var uiEffectIdSeq = 900_000_000L
 
-    private fun cancelSequenceJobs() {
+    private fun cancelSequenceJobs(restorePendingState: Boolean = false) {
+        val pendingFinal = pendingOpeningFinalBoard
         openingSequenceJob?.cancel()
         openingSequenceJob = null
         effectSequenceJob?.cancel()
         effectSequenceJob = null
         pendingOpeningFinalBoard = null
+        if (restorePendingState) {
+            _game.update { st ->
+                val targetBoard = if (pendingFinal != null && st.outcome == null) pendingFinal else st.board
+                val safeForced = st.forcedPieceId?.takeIf { fid ->
+                    CheckersEngine.getLegalMoves(targetBoard, st.turn, fid, boardSize = st.boardSize).isNotEmpty()
+                }
+                val restoredLegal = if (st.outcome != null) {
+                    emptyList()
+                } else {
+                    CheckersEngine.getLegalMoves(targetBoard, st.turn, safeForced, boardSize = st.boardSize)
+                }
+                st.copy(
+                    board = targetBoard,
+                    forcedPieceId = safeForced,
+                    legalMoves = if (st.isOpeningSequenceActive || st.isResolvingEffectSequence || st.legalMoves.isEmpty()) restoredLegal else st.legalMoves,
+                    isOpeningSequenceActive = false,
+                    isResolvingEffectSequence = false,
+                )
+            }
+        } else {
+            _game.update { st ->
+                if (st.isOpeningSequenceActive || st.isResolvingEffectSequence) {
+                    st.copy(isOpeningSequenceActive = false, isResolvingEffectSequence = false)
+                } else st
+            }
+        }
     }
 
     val profileState: StateFlow<UiState<UserProfile>> = repository.observeProfile(currentUserId)
@@ -457,7 +484,9 @@ class RogueCheckersViewModel(
     fun navigateTo(screen: AppScreen) {
         if (_currentScreen.value == AppScreen.GAME && screen != AppScreen.GAME && screen != AppScreen.UPGRADE_DRAFT && screen != AppScreen.ENCOUNTER) {
             aiJob?.cancel()
-            cancelSequenceJobs()
+            aiJob = null
+            cancelSequenceJobs(restorePendingState = true)
+            _game.update { if (it.isAiThinking) it.copy(isAiThinking = false) else it }
         }
         val prev = _currentScreen.value
         _currentScreen.value = screen
@@ -477,7 +506,9 @@ class RogueCheckersViewModel(
         when (_currentScreen.value) {
             AppScreen.GAME, AppScreen.UPGRADE_DRAFT, AppScreen.ENCOUNTER -> {
                 aiJob?.cancel()
-                cancelSequenceJobs()
+                aiJob = null
+                cancelSequenceJobs(restorePendingState = true)
+                _game.update { if (it.isAiThinking) it.copy(isAiThinking = false) else it }
                 _activeBattleTransition.value = null
                 _activeTowerClimb.value = null
                 _currentScreen.value = AppScreen.HOME
@@ -1310,6 +1341,22 @@ class RogueCheckersViewModel(
         return latest
     }
 
+    fun persistActiveGameSnapshotNow() {
+        val screen = _currentScreen.value
+        val state = _game.value
+        val canSave = when (screen) {
+            AppScreen.GAME -> state.outcome == null && state.board.isNotEmpty()
+            AppScreen.UPGRADE_DRAFT -> state.mode == GameMode.ROGUELIKE && state.upgradeDraftOptions.isNotEmpty()
+            AppScreen.ENCOUNTER -> state.mode == GameMode.ROGUELIKE && state.activeEncounter != null
+            else -> false
+        }
+        if (canSave) {
+            persistCurrentState(isUpgradeDraft = screen == AppScreen.UPGRADE_DRAFT)
+        } else {
+            persistAccountCacheNow()
+        }
+    }
+
     fun startNewGame(mode: GameMode, aiDifficultyOverride: GameMode? = null) {
         aiJob?.cancel()
         cancelSequenceJobs()
@@ -1477,10 +1524,16 @@ class RogueCheckersViewModel(
             return
         }
 
-        val legal = CheckersEngine.getLegalMoves(snap.board, snap.turn, snap.forcedPieceId, boardSize = restoredBoardSize)
+        val safeForcedId = sanitizeForcedPieceId(
+            board = snap.board,
+            turn = snap.turn,
+            forcedPieceId = snap.forcedPieceId,
+            boardSize = restoredBoardSize,
+        )
+        val legal = CheckersEngine.getLegalMoves(snap.board, snap.turn, safeForcedId, boardSize = restoredBoardSize)
         val isHumanTurn = !(snap.mode.isVsAi && snap.turn == Player.DARK)
         val autoSingleForced = isHumanTurn && legal.size == 1 && legal.first().isCapture
-        val restoredSelected = if (autoSingleForced) legal.first().pieceId else snap.forcedPieceId
+        val restoredSelected = if (autoSingleForced) legal.first().pieceId else safeForcedId
         positionVisitCounts[CheckersAi.positionSignature(snap.board, snap.turn)] = 1
         _game.value = GameUiState(
             mode = snap.mode,
@@ -1488,10 +1541,12 @@ class RogueCheckersViewModel(
             turn = snap.turn,
             selectedPieceId = restoredSelected,
             legalMoves = legal,
-            forcedPieceId = snap.forcedPieceId,
+            forcedPieceId = safeForcedId,
             lastMoveFrom = snap.lastMoveFrom,
             lastMoveTo = snap.lastMoveTo,
             isAiThinking = false,
+            isOpeningSequenceActive = false,
+            isResolvingEffectSequence = false,
             floor = snap.floor,
             runScore = snap.runScore,
             matchScore = snap.matchScore,
@@ -2087,67 +2142,97 @@ class RogueCheckersViewModel(
     ) {
         pendingOpeningFinalBoard = finalBoard
         openingSequenceJob?.cancel()
-        openingSequenceJob = viewModelScope.launch {
-            // Wait briefly for the floor intro / collapse / portal overlay to clear so the player sees the salvo!
-            var waited = 0L
-            while (_activeTowerClimb.value != null && waited < 4200L) {
-                delay(100L)
-                waited += 100L
-            }
-            delay(320L)
-
-            var destroyedCount = 0
-            var crackedCount = 0
-            blastSteps.forEachIndexed { idx, step ->
-                if (step.destroyed) destroyedCount++ else if (step.shieldBroken) crackedCount++
-                val fxId = step.effect.id
-                _hapticCue.tryEmit(if (step.shieldBroken) HapticCue.SHIELD_BREAK else HapticCue.CAPTURE)
-                _game.update { st ->
-                    st.copy(
-                        activeEffects = st.activeEffects + step.effect.copy(delayMs = 0L),
-                        shakeCounter = st.shakeCounter + 1,
-                        statusBanner = if (blastSteps.size > 1) {
-                            "Opening Salvo ${idx + 1}/${blastSteps.size}!"
-                        } else {
-                            if (step.shieldBroken) "Opening Salvo cracked an enemy ward!" else "Opening Salvo blasted a foe!"
-                        },
-                    )
+        var myJob: Job? = null
+        myJob = viewModelScope.launch {
+            try {
+                // Wait briefly for the floor intro / collapse / portal overlay to clear so the player sees the salvo!
+                var waited = 0L
+                while (_activeTowerClimb.value != null && waited < 4200L) {
+                    delay(100L)
+                    waited += 100L
                 }
-                // Let the bolt strike visibly onto the unit before removing or cracking it
-                delay(240L)
-                _game.update { st -> st.copy(board = step.boardAfter) }
-                launch {
-                    delay(880L)
+                delay(320L)
+
+                var destroyedCount = 0
+                var crackedCount = 0
+                blastSteps.forEachIndexed { idx, step ->
+                    if (step.destroyed) destroyedCount++ else if (step.shieldBroken) crackedCount++
+                    val fxId = step.effect.id
+                    _hapticCue.tryEmit(if (step.shieldBroken) HapticCue.SHIELD_BREAK else HapticCue.CAPTURE)
                     _game.update { st ->
-                        st.copy(activeEffects = st.activeEffects.filterNot { it.id == fxId })
+                        st.copy(
+                            activeEffects = st.activeEffects + step.effect.copy(delayMs = 0L),
+                            shakeCounter = st.shakeCounter + 1,
+                            statusBanner = if (blastSteps.size > 1) {
+                                "Opening Salvo ${idx + 1}/${blastSteps.size}!"
+                            } else {
+                                if (step.shieldBroken) "Opening Salvo cracked an enemy ward!" else "Opening Salvo blasted a foe!"
+                            },
+                        )
+                    }
+                    // Let the bolt strike visibly onto the unit before removing or cracking it
+                    delay(240L)
+                    _game.update { st -> st.copy(board = step.boardAfter) }
+                    launch {
+                        delay(880L)
+                        _game.update { st ->
+                            st.copy(activeEffects = st.activeEffects.filterNot { it.id == fxId })
+                        }
+                    }
+                    if (idx < blastSteps.lastIndex) {
+                        delay(380L)
                     }
                 }
-                if (idx < blastSteps.lastIndex) {
-                    delay(380L)
+
+                delay(360L)
+                pendingOpeningFinalBoard = null
+                val legal = CheckersEngine.getLegalMoves(finalBoard, Player.RED, boardSize = boardSize)
+                val summary = when {
+                    destroyedCount > 0 && crackedCount > 0 -> "Opening Salvo removed $destroyedCount & cracked $crackedCount ward(s)!"
+                    destroyedCount > 0 -> "Opening Salvo eliminated $destroyedCount enemy unit(s)!"
+                    crackedCount > 0 -> "Opening Salvo cracked $crackedCount enemy ward(s)!"
+                    else -> resumeBanner
+                }
+                _game.update { st ->
+                    st.copy(
+                        board = finalBoard,
+                        legalMoves = legal,
+                        isOpeningSequenceActive = false,
+                        statusBanner = summary ?: resumeBanner,
+                    )
+                }
+                if (persistAfter) {
+                    persistCurrentState(isUpgradeDraft = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                Log.w(TAG, "Opening blast sequence aborted; restoring playable board", err)
+                pendingOpeningFinalBoard = null
+                val legal = CheckersEngine.getLegalMoves(finalBoard, Player.RED, boardSize = boardSize)
+                _game.update { st ->
+                    st.copy(
+                        board = finalBoard,
+                        legalMoves = legal,
+                        isOpeningSequenceActive = false,
+                        statusBanner = resumeBanner,
+                    )
+                }
+            } finally {
+                if (openingSequenceJob === myJob) {
+                    openingSequenceJob = null
+                    _game.update { st ->
+                        if (st.isOpeningSequenceActive) {
+                            val legal = if (st.outcome == null) {
+                                CheckersEngine.getLegalMoves(finalBoard, Player.RED, boardSize = boardSize)
+                            } else emptyList()
+                            st.copy(board = finalBoard, legalMoves = legal, isOpeningSequenceActive = false)
+                        } else st
+                    }
                 }
             }
-
-            delay(360L)
-            pendingOpeningFinalBoard = null
-            val legal = CheckersEngine.getLegalMoves(finalBoard, Player.RED, boardSize = boardSize)
-            val summary = when {
-                destroyedCount > 0 && crackedCount > 0 -> "Opening Salvo removed $destroyedCount & cracked $crackedCount ward(s)!"
-                destroyedCount > 0 -> "Opening Salvo eliminated $destroyedCount enemy unit(s)!"
-                crackedCount > 0 -> "Opening Salvo cracked $crackedCount enemy ward(s)!"
-                else -> resumeBanner
-            }
-            _game.update { st ->
-                st.copy(
-                    board = finalBoard,
-                    legalMoves = legal,
-                    isOpeningSequenceActive = false,
-                    statusBanner = summary ?: resumeBanner,
-                )
-            }
-            if (persistAfter) {
-                persistCurrentState(isUpgradeDraft = false)
-            }
         }
+        openingSequenceJob = myJob
     }
 
     fun undoLastMove() {
@@ -2156,14 +2241,15 @@ class RogueCheckersViewModel(
         val prev = undoStack.removeLastOrNull() ?: return
         positionVisitCounts.clear()
         positionVisitCounts[CheckersAi.positionSignature(prev.board, prev.turn)] = 1
-        val prevLegal = CheckersEngine.getLegalMoves(prev.board, prev.turn, prev.forcedPieceId, boardSize = state.boardSize)
+        val safeForced = sanitizeForcedPieceId(prev.board, prev.turn, prev.forcedPieceId, state.boardSize)
+        val prevLegal = CheckersEngine.getLegalMoves(prev.board, prev.turn, safeForced, boardSize = state.boardSize)
         val autoSingle = prevLegal.size == 1 && prevLegal.first().isCapture
         _game.update {
             it.copy(
                 board = prev.board,
                 turn = prev.turn,
-                forcedPieceId = prev.forcedPieceId,
-                selectedPieceId = if (autoSingle) prevLegal.first().pieceId else prev.forcedPieceId,
+                forcedPieceId = safeForced,
+                selectedPieceId = if (autoSingle) prevLegal.first().pieceId else safeForced,
                 legalMoves = prevLegal,
                 matchScore = prev.matchScore,
                 capturesThisMatch = prev.captures,
@@ -2177,10 +2263,36 @@ class RogueCheckersViewModel(
         persistCurrentState(isUpgradeDraft = false)
     }
 
-    fun onSquareTapped(row: Int, col: Int) {
+    private fun resyncLegalMovesIfStuck(): GameUiState {
         val state = _game.value
-        if (state.outcome != null || state.isAiThinking || state.isOpeningSequenceActive || state.isResolvingEffectSequence) return
-        if (state.mode.isVsAi && state.turn == Player.DARK) return
+        if (state.outcome != null || state.isAiThinking || state.isOpeningSequenceActive || state.isResolvingEffectSequence) {
+            return state
+        }
+        if (state.legalMoves.isNotEmpty()) return state
+        val safeForced = sanitizeForcedPieceId(state.board, state.turn, state.forcedPieceId, state.boardSize)
+        val recoveredLegal = CheckersEngine.getLegalMoves(state.board, state.turn, safeForced, boardSize = state.boardSize)
+        if (recoveredLegal.isNotEmpty()) {
+            val updated = state.copy(
+                forcedPieceId = safeForced,
+                legalMoves = recoveredLegal,
+                selectedPieceId = safeForced ?: state.selectedPieceId,
+            )
+            _game.value = updated
+            return updated
+        }
+        val (isOver, winner) = CheckersEngine.evaluateWinner(state.board, state.turn, state.noProgressPlies, boardSize = state.boardSize)
+        if (isOver) {
+            handleGameOver(winner)
+        }
+        return _game.value
+    }
+
+    fun onSquareTapped(row: Int, col: Int) {
+        val rawState = _game.value
+        if (rawState.outcome != null || rawState.isAiThinking || rawState.isOpeningSequenceActive || rawState.isResolvingEffectSequence) return
+        if (rawState.mode.isVsAi && rawState.turn == Player.DARK) return
+        val state = resyncLegalMovesIfStuck()
+        if (state.outcome != null || state.legalMoves.isEmpty()) return
 
         val tappedPiece = state.board.firstOrNull { it.row == row && it.col == col }
 
@@ -2221,9 +2333,11 @@ class RogueCheckersViewModel(
     }
 
     fun onPieceDragStart(pieceId: Int) {
-        val state = _game.value
-        if (state.outcome != null || state.isAiThinking || state.isOpeningSequenceActive || state.isResolvingEffectSequence) return
-        if (state.mode.isVsAi && state.turn == Player.DARK) return
+        val rawState = _game.value
+        if (rawState.outcome != null || rawState.isAiThinking || rawState.isOpeningSequenceActive || rawState.isResolvingEffectSequence) return
+        if (rawState.mode.isVsAi && rawState.turn == Player.DARK) return
+        val state = resyncLegalMovesIfStuck()
+        if (state.outcome != null || state.legalMoves.isEmpty()) return
         if (state.legalMoves.any { it.pieceId == pieceId }) {
             if (state.selectedPieceId != pieceId) {
                 _hapticCue.tryEmit(HapticCue.SELECT)
@@ -2233,9 +2347,11 @@ class RogueCheckersViewModel(
     }
 
     fun onPieceDrop(pieceId: Int, toRow: Int, toCol: Int) {
-        val state = _game.value
-        if (state.outcome != null || state.isAiThinking || state.isOpeningSequenceActive || state.isResolvingEffectSequence) return
-        if (state.mode.isVsAi && state.turn == Player.DARK) return
+        val rawState = _game.value
+        if (rawState.outcome != null || rawState.isAiThinking || rawState.isOpeningSequenceActive || rawState.isResolvingEffectSequence) return
+        if (rawState.mode.isVsAi && rawState.turn == Player.DARK) return
+        val state = resyncLegalMovesIfStuck()
+        if (state.outcome != null || state.legalMoves.isEmpty()) return
         val matchingMove = state.legalMoves.firstOrNull {
             it.pieceId == pieceId && it.toRow == toRow && it.toCol == toCol
         }
@@ -2496,6 +2612,16 @@ class RogueCheckersViewModel(
         }
         val nextRevives = (current.revivesRemaining - outcome.revivedCount).coerceAtLeast(0)
 
+        // Release forced chain-jump lock if a special tile (Portal warp, Rune smite, Crown Rune) or
+        // boss gimmick (Infernal Chain) invalidated the jumping piece's follow-up capture.
+        if (nextForced != null) {
+            val forcedLegal = CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced, boardSize = current.boardSize)
+            if (forcedLegal.isEmpty()) {
+                nextForced = null
+                nextTurn = current.turn.opponent()
+            }
+        }
+
         var (isOver, winner) = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
         var nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced, boardSize = current.boardSize)
 
@@ -2515,6 +2641,9 @@ class RogueCheckersViewModel(
                 extraRealmEffects += roundTick.effects
                 if (roundTick.banner != null && realmBanner == null) realmBanner = roundTick.banner
                 if (roundTick.effects.any { it.type == EffectType.CROWN_SMITE }) realmShouldShake = true
+                if (nextForced != null && CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced, boardSize = current.boardSize).isEmpty()) {
+                    nextForced = null
+                }
                 val recheck = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
                 isOver = recheck.first
                 winner = recheck.second
@@ -2528,6 +2657,15 @@ class RogueCheckersViewModel(
             nextTurn = current.turn
             nextForced = null
             skippedFrozenTurn = true
+            val recheck = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
+            isOver = recheck.first
+            winner = recheck.second
+            nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, null, boardSize = current.boardSize)
+        }
+
+        // Final invariant: never emit a non-terminal state with an empty legalMoves list caused by a stale forcedPieceId.
+        if (!isOver && nextLegal.isEmpty() && nextForced != null) {
+            nextForced = null
             val recheck = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
             isOver = recheck.first
             winner = recheck.second
@@ -2891,115 +3029,158 @@ class RogueCheckersViewModel(
             }
 
             effectSequenceJob?.cancel()
-            effectSequenceJob = viewModelScope.launch {
-                // Brief beat so the primary capture jump and slash register first
-                delay(220L)
+            var myEffectJob: Job? = null
+            myEffectJob = viewModelScope.launch {
+                try {
+                    // Brief beat so the primary capture jump and slash register first
+                    delay(220L)
 
-                // Beat 1: fire each lightning bolt onto its victim BEFORE removing or cracking it
-                var displayBoard = preSmiteBoard
-                outcome.smiteSteps.forEachIndexed { idx, step ->
-                    val boltEffect = outcome.effects.firstOrNull { it.id == step.effectId }?.copy(delayMs = 0L)
-                        ?: BoardEffect(
-                            id = step.effectId,
-                            row = step.targetPiece.row,
-                            col = step.targetPiece.col,
-                            type = EffectType.CROWN_SMITE,
-                            color = step.color,
-                            label = step.label,
-                            delayMs = 0L,
-                        )
-                    _hapticCue.tryEmit(HapticCue.SHIELD_BREAK)
-                    _game.update { st ->
-                        st.copy(
-                            activeEffects = st.activeEffects + boltEffect,
-                            shakeCounter = st.shakeCounter + 1,
-                        )
-                    }
-                    delay(200L)
-                    val impactFxId = if (step.shieldBroken) ++uiEffectIdSeq else null
-                    val impactFx = if (impactFxId != null) {
-                        BoardEffect(
-                            id = impactFxId,
-                            row = step.targetPiece.row,
-                            col = step.targetPiece.col,
-                            type = EffectType.SHIELD_BREAK,
-                            color = Color(0xFF63A8E8),
-                            label = "CRACK!",
-                            delayMs = 0L,
-                        )
-                    } else null
-                    displayBoard = displayBoard.mapNotNull { p ->
-                        if (p.id != step.targetPiece.id) p
-                        else if (step.destroyed) null
-                        else if (step.shieldBroken) p.copy(shieldCharges = (p.shieldCharges - 1).coerceAtLeast(0))
-                        else p
-                    }
-                    _game.update { st ->
-                        st.copy(
-                            board = displayBoard,
-                            activeEffects = if (impactFx != null) st.activeEffects + impactFx else st.activeEffects,
-                        )
-                    }
-                    val cleanupIds = buildSet {
-                        add(boltEffect.id)
-                        if (impactFxId != null) add(impactFxId)
-                    }
-                    launch {
-                        delay(860L)
+                    // Beat 1: fire each lightning bolt onto its victim BEFORE removing or cracking it
+                    var displayBoard = preSmiteBoard
+                    outcome.smiteSteps.forEachIndexed { idx, step ->
+                        val boltEffect = outcome.effects.firstOrNull { it.id == step.effectId }?.copy(delayMs = 0L)
+                            ?: BoardEffect(
+                                id = step.effectId,
+                                row = step.targetPiece.row,
+                                col = step.targetPiece.col,
+                                type = EffectType.CROWN_SMITE,
+                                color = step.color,
+                                label = step.label,
+                                delayMs = 0L,
+                            )
+                        _hapticCue.tryEmit(HapticCue.SHIELD_BREAK)
                         _game.update { st ->
-                            st.copy(activeEffects = st.activeEffects.filterNot { eff -> eff.id in cleanupIds })
+                            st.copy(
+                                activeEffects = st.activeEffects + boltEffect,
+                                shakeCounter = st.shakeCounter + 1,
+                            )
+                        }
+                        delay(200L)
+                        val impactFxId = if (step.shieldBroken) ++uiEffectIdSeq else null
+                        val impactFx = if (impactFxId != null) {
+                            BoardEffect(
+                                id = impactFxId,
+                                row = step.targetPiece.row,
+                                col = step.targetPiece.col,
+                                type = EffectType.SHIELD_BREAK,
+                                color = Color(0xFF63A8E8),
+                                label = "CRACK!",
+                                delayMs = 0L,
+                            )
+                        } else null
+                        displayBoard = displayBoard.mapNotNull { p ->
+                            if (p.id != step.targetPiece.id) p
+                            else if (step.destroyed) null
+                            else if (step.shieldBroken) p.copy(shieldCharges = (p.shieldCharges - 1).coerceAtLeast(0))
+                            else p
+                        }
+                        _game.update { st ->
+                            st.copy(
+                                board = displayBoard,
+                                activeEffects = if (impactFx != null) st.activeEffects + impactFx else st.activeEffects,
+                            )
+                        }
+                        val cleanupIds = buildSet {
+                            add(boltEffect.id)
+                            if (impactFxId != null) add(impactFxId)
+                        }
+                        launch {
+                            delay(860L)
+                            _game.update { st ->
+                                st.copy(activeEffects = st.activeEffects.filterNot { eff -> eff.id in cleanupIds })
+                            }
+                        }
+                        if (idx < outcome.smiteSteps.lastIndex) {
+                            delay(170L)
                         }
                     }
-                    if (idx < outcome.smiteSteps.lastIndex) {
-                        delay(170L)
+
+                    // Beat 2: apply final board, pop secondary effects, status banner, and cut-in/transition
+                    delay(120L)
+                    _game.update { st ->
+                        st.copy(
+                            board = resolvedBoard,
+                            turn = nextTurn,
+                            selectedPieceId = nextSelectedId,
+                            forcedPieceId = nextForced,
+                            legalMoves = nextLegal,
+                            isResolvingEffectSequence = false,
+                            activeEffects = st.activeEffects + staggeredSecondaryEffects + extraRealmEffects,
+                            shakeCounter = if (shouldShake) st.shakeCounter + 1 else st.shakeCounter,
+                            undoAvailable = undoStack.isNotEmpty() && st.mode != GameMode.ROGUELIKE,
+                            statusBanner = finalBanner,
+                            specialTiles = nextTiles,
+                            bossGimmickState = nextGimmickState,
+                        )
                     }
-                }
+                    if (outcome.crowned) {
+                        _hapticCue.tryEmit(HapticCue.CROWN)
+                    }
+                    emitReactionsAndTransition()
 
-                // Beat 2: apply final board, pop secondary effects, status banner, and cut-in/transition
-                delay(120L)
-                _game.update { st ->
-                    st.copy(
-                        board = resolvedBoard,
-                        turn = nextTurn,
-                        selectedPieceId = nextSelectedId,
-                        legalMoves = nextLegal,
-                        isResolvingEffectSequence = false,
-                        activeEffects = st.activeEffects + staggeredSecondaryEffects + extraRealmEffects,
-                        shakeCounter = if (shouldShake) st.shakeCounter + 1 else st.shakeCounter,
-                        undoAvailable = undoStack.isNotEmpty() && st.mode != GameMode.ROGUELIKE,
-                        statusBanner = finalBanner,
-                        specialTiles = nextTiles,
-                        bossGimmickState = nextGimmickState,
-                    )
-                }
-                if (outcome.crowned) {
-                    _hapticCue.tryEmit(HapticCue.CROWN)
-                }
-                emitReactionsAndTransition()
-
-                val cleanupLaterIds = primaryEffectIds + staggeredSecondaryEffects.map { it.id }.toSet() + extraRealmEffects.map { it.id }.toSet()
-                if (cleanupLaterIds.isNotEmpty()) {
-                    val maxDelay = maxOf(
-                        staggeredSecondaryEffects.maxOfOrNull { it.delayMs } ?: 0L,
-                        extraRealmEffects.maxOfOrNull { it.delayMs } ?: 0L,
-                    )
-                    launch {
-                        delay(940L + maxDelay)
-                        _game.update { st ->
-                            st.copy(activeEffects = st.activeEffects.filterNot { eff -> eff.id in cleanupLaterIds })
+                    val cleanupLaterIds = primaryEffectIds + staggeredSecondaryEffects.map { it.id }.toSet() + extraRealmEffects.map { it.id }.toSet()
+                    if (cleanupLaterIds.isNotEmpty()) {
+                        val maxDelay = maxOf(
+                            staggeredSecondaryEffects.maxOfOrNull { it.delayMs } ?: 0L,
+                            extraRealmEffects.maxOfOrNull { it.delayMs } ?: 0L,
+                        )
+                        launch {
+                            delay(940L + maxDelay)
+                            _game.update { st ->
+                                st.copy(activeEffects = st.activeEffects.filterNot { eff -> eff.id in cleanupLaterIds })
+                            }
                         }
                     }
-                }
 
-                if (isOver) {
-                    handleGameOver(winner)
-                    return@launch
-                }
-                persistCurrentState(isUpgradeDraft = false)
-                if (current.mode.isVsAi && nextTurn == Player.DARK) {
-                    scheduleAiMove()
+                    if (isOver) {
+                        handleGameOver(winner)
+                        return@launch
+                    }
+                    persistCurrentState(isUpgradeDraft = false)
+                    if (current.mode.isVsAi && nextTurn == Player.DARK) {
+                        scheduleAiMove()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (err: Throwable) {
+                    Log.w(TAG, "Effect sequence aborted; restoring final board state", err)
+                    _game.update { st ->
+                        st.copy(
+                            board = resolvedBoard,
+                            turn = nextTurn,
+                            selectedPieceId = nextSelectedId,
+                            forcedPieceId = nextForced,
+                            legalMoves = nextLegal,
+                            isResolvingEffectSequence = false,
+                            statusBanner = finalBanner,
+                            specialTiles = nextTiles,
+                            bossGimmickState = nextGimmickState,
+                        )
+                    }
+                    if (isOver) {
+                        handleGameOver(winner)
+                    } else if (current.mode.isVsAi && nextTurn == Player.DARK) {
+                        scheduleAiMove()
+                    }
+                } finally {
+                    if (effectSequenceJob === myEffectJob) {
+                        effectSequenceJob = null
+                        _game.update { st ->
+                            if (st.isResolvingEffectSequence) {
+                                st.copy(
+                                    board = resolvedBoard,
+                                    turn = nextTurn,
+                                    selectedPieceId = nextSelectedId,
+                                    forcedPieceId = nextForced,
+                                    legalMoves = nextLegal,
+                                    isResolvingEffectSequence = false,
+                                )
+                            } else st
+                        }
+                    }
                 }
             }
+            effectSequenceJob = myEffectJob
             return
         }
 
@@ -3085,57 +3266,90 @@ class RogueCheckersViewModel(
 
     private fun scheduleAiMove() {
         aiJob?.cancel()
-        aiJob = viewModelScope.launch {
-            _game.update { it.copy(isAiThinking = true) }
-            val transitionWaitMs = _activeBattleTransition.value?.let { (it.durationMs + 120L).coerceAtMost(980L) } ?: 460L
-            delay(transitionWaitMs)
-            val snapshot = _game.value
-            if (snapshot.outcome != null || snapshot.turn != Player.DARK) {
-                _game.update { it.copy(isAiThinking = false) }
-                return@launch
-            }
-            val currentSig = CheckersAi.positionSignature(snapshot.board, Player.DARK)
-            val repeats = positionVisitCounts[currentSig] ?: 1
-            val simFloor = if (snapshot.mode == GameMode.ROGUELIKE) snapshot.floor else 1
-            val aiMods = if (snapshot.mode == GameMode.ROGUELIKE) effectiveRogueMods(snapshot.activeModifiers) else AggregatedModifiers()
-            val aiBossMods = if (snapshot.mode == GameMode.ROGUELIKE) AggregatedModifiers.from(snapshot.bossModifiers) else AggregatedModifiers()
-            val concessionReason = withContext(Dispatchers.Default) {
-                CheckersAi.evaluateCpuConcession(
+        var myAiJob: Job? = null
+        myAiJob = viewModelScope.launch {
+            try {
+                _game.update { it.copy(isAiThinking = true) }
+                val transitionWaitMs = _activeBattleTransition.value?.let { (it.durationMs + 120L).coerceAtMost(980L) } ?: 460L
+                delay(transitionWaitMs)
+                val snapshot = _game.value
+                if (snapshot.outcome != null || snapshot.turn != Player.DARK) {
+                    return@launch
+                }
+                val safeForced = sanitizeForcedPieceId(
                     board = snapshot.board,
-                    aiPlayer = Player.DARK,
-                    forcedPieceId = snapshot.forcedPieceId,
-                    noProgressPlies = snapshot.noProgressPlies,
-                    positionRepeats = repeats,
-                    boardSize = snapshot.boardSize,
-                    floor = simFloor,
-                    mods = aiMods,
-                    bossMods = aiBossMods,
-                )
-            }
-            if (concessionReason != null && _game.value.outcome == null) {
-                _game.update { it.copy(isAiThinking = false, statusBanner = concessionReason) }
-                handleGameOver(Player.RED, aiConcededReason = concessionReason)
-                return@launch
-            }
-            val move = withContext(Dispatchers.Default) {
-                CheckersAi.chooseMove(
-                    board = snapshot.board,
-                    aiPlayer = Player.DARK,
-                    mode = snapshot.mode,
-                    floor = snapshot.floor,
+                    turn = Player.DARK,
                     forcedPieceId = snapshot.forcedPieceId,
                     boardSize = snapshot.boardSize,
-                    mods = aiMods,
-                    bossMods = aiBossMods,
-                    roguelikeDifficulty = snapshot.aiDifficulty,
-                    specialTiles = snapshot.specialTiles,
                 )
-            }
-            _game.update { it.copy(isAiThinking = false) }
-            if (move != null && _game.value.outcome == null) {
-                executeMove(move, saveUndo = false)
+                val currentSig = CheckersAi.positionSignature(snapshot.board, Player.DARK)
+                val repeats = positionVisitCounts[currentSig] ?: 1
+                val simFloor = if (snapshot.mode == GameMode.ROGUELIKE) snapshot.floor else 1
+                val aiMods = if (snapshot.mode == GameMode.ROGUELIKE) effectiveRogueMods(snapshot.activeModifiers) else AggregatedModifiers()
+                val aiBossMods = if (snapshot.mode == GameMode.ROGUELIKE) AggregatedModifiers.from(snapshot.bossModifiers) else AggregatedModifiers()
+                val concessionReason = withContext(Dispatchers.Default) {
+                    CheckersAi.evaluateCpuConcession(
+                        board = snapshot.board,
+                        aiPlayer = Player.DARK,
+                        forcedPieceId = safeForced,
+                        noProgressPlies = snapshot.noProgressPlies,
+                        positionRepeats = repeats,
+                        boardSize = snapshot.boardSize,
+                        floor = simFloor,
+                        mods = aiMods,
+                        bossMods = aiBossMods,
+                    )
+                }
+                if (concessionReason != null && _game.value.outcome == null) {
+                    _game.update { it.copy(isAiThinking = false, statusBanner = concessionReason) }
+                    handleGameOver(Player.RED, aiConcededReason = concessionReason)
+                    return@launch
+                }
+                val move = withContext(Dispatchers.Default) {
+                    CheckersAi.chooseMove(
+                        board = snapshot.board,
+                        aiPlayer = Player.DARK,
+                        mode = snapshot.mode,
+                        floor = snapshot.floor,
+                        forcedPieceId = safeForced,
+                        boardSize = snapshot.boardSize,
+                        mods = aiMods,
+                        bossMods = aiBossMods,
+                        roguelikeDifficulty = snapshot.aiDifficulty,
+                        specialTiles = snapshot.specialTiles,
+                    )
+                }
+                if (aiJob === myAiJob) {
+                    _game.update { it.copy(isAiThinking = false) }
+                }
+                if (_game.value.outcome == null) {
+                    if (move != null) {
+                        executeMove(move, saveUndo = false)
+                    } else {
+                        val (isOver, winner) = CheckersEngine.evaluateWinner(snapshot.board, Player.DARK, snapshot.noProgressPlies, boardSize = snapshot.boardSize)
+                        if (isOver) {
+                            handleGameOver(winner)
+                        } else {
+                            val fallbackLegal = CheckersEngine.getLegalMoves(snapshot.board, Player.RED, boardSize = snapshot.boardSize)
+                            _game.update {
+                                it.copy(
+                                    turn = Player.RED,
+                                    forcedPieceId = null,
+                                    legalMoves = fallbackLegal,
+                                    isAiThinking = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (aiJob === myAiJob) {
+                    aiJob = null
+                    _game.update { if (it.isAiThinking) it.copy(isAiThinking = false) else it }
+                }
             }
         }
+        aiJob = myAiJob
     }
 
     private fun handleGameOver(winner: Player?, aiConcededReason: String? = null) {
@@ -3454,6 +3668,8 @@ class RogueCheckersViewModel(
             lastMoveFrom = null,
             lastMoveTo = null,
             isAiThinking = false,
+            isOpeningSequenceActive = false,
+            isResolvingEffectSequence = false,
             matchScore = 0,
             capturesThisMatch = 0,
             noProgressPlies = 0,
@@ -3852,7 +4068,7 @@ class RogueCheckersViewModel(
         super.onCleared()
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "RogueCheckersVM"
         const val YANDERE_BOARD_ID = "yandere_heart"
         const val YANDERE_PIECE_ID = "yandere_heart_pieces"
@@ -3860,5 +4076,21 @@ class RogueCheckersViewModel(
         const val YANDERE_MUSIC_ID = "music_yandere_heart"
         const val DEFAULT_BOARD_SKIN_ID = "obsidian_slate"
         const val DEFAULT_PIECE_SKIN_ID = "tournament_disc"
+
+        /**
+         * Returns [forcedPieceId] only if that piece still has at least one legal capture on [board];
+         * otherwise returns null so a stale multi-jump lock can never deadlock the turn.
+         */
+        fun sanitizeForcedPieceId(
+            board: List<CheckerPiece>,
+            turn: Player,
+            forcedPieceId: Int?,
+            boardSize: Int,
+        ): Int? {
+            if (forcedPieceId == null) return null
+            return forcedPieceId.takeIf { fid ->
+                CheckersEngine.getLegalMoves(board, turn, fid, boardSize = boardSize).isNotEmpty()
+            }
+        }
     }
 }
