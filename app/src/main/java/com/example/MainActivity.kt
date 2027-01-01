@@ -93,9 +93,12 @@ import com.example.ui.HapticCue
 import com.example.ui.LocalGraphicsQuality
 import com.example.ui.RogueCheckersViewModel
 import com.example.ui.UiState
+import com.example.ui.components.QuickPurchaseToastOverlay
+import com.example.ui.components.QuickToastEvent
 import com.example.ui.components.RivalBattleCutInOverlay
 import com.example.ui.components.RivalCompanionOverlay
 import com.example.ui.components.YandereAmbientBackdrop
+import com.example.ui.components.isQuickConfirmationMessage
 import com.example.ui.screens.AchievementsScreen
 import com.example.ui.screens.AgeGateScreen
 import com.example.ui.screens.EulaScreen
@@ -266,6 +269,7 @@ private fun OfflineGameShell(
     }
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var quickToastEvent by remember { mutableStateOf<QuickToastEvent?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val cloudSaveManager = remember(context) { CloudSaveManager(context.applicationContext) }
     val initialLinkedFile = remember(cloudSaveManager) { cloudSaveManager.getLinkedCloudFile() }
@@ -783,7 +787,11 @@ private fun OfflineGameShell(
 
     LaunchedEffect(vm) {
         vm.toastMessage.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+            if (isQuickConfirmationMessage(msg)) {
+                quickToastEvent = QuickToastEvent(id = System.nanoTime(), message = msg)
+            } else {
+                snackbarHostState.showSnackbar(msg)
+            }
         }
     }
 
@@ -819,6 +827,7 @@ private fun OfflineGameShell(
 
     RogueCheckersTheme(yandereMode = yandereModeActive) {
     CompositionLocalProvider(LocalGraphicsQuality provides graphicsQuality) {
+    Box(modifier = Modifier.fillMaxSize()) {
     Box(modifier = Modifier.fillMaxSize()) {
     if (screen == AppScreen.GAME) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1247,6 +1256,11 @@ private fun OfflineGameShell(
                 }
             }
         }
+    }
+    QuickPurchaseToastOverlay(
+        event = quickToastEvent,
+        modifier = Modifier.align(Alignment.TopCenter),
+    )
     }
     }
     }
