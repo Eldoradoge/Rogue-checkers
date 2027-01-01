@@ -68,6 +68,8 @@ import com.example.game.ComboSkinCatalog
 import com.example.game.EffectType
 import com.example.game.PieceSkin
 import com.example.game.Player
+import com.example.game.SpecialTile
+import com.example.game.SpecialTileType
 import com.example.game.SquarePos
 import kotlin.math.PI
 import kotlin.math.abs
@@ -110,6 +112,8 @@ fun CheckersBoardView(
     isLocalPvp: Boolean = false,
     talkingCue: RivalVoiceCue? = null,
     boardSize: Int = CheckersEngine.BOARD_SIZE,
+    specialTiles: List<SpecialTile> = emptyList(),
+    pendingJudgmentCoords: List<SquarePos> = emptyList(),
     onSquareTap: (row: Int, col: Int) -> Unit,
     onPieceDragStart: (pieceId: Int) -> Unit = {},
     onPieceDrop: (pieceId: Int, toRow: Int, toCol: Int) -> Unit = { _, _, _ -> },
@@ -517,6 +521,24 @@ fun CheckersBoardView(
                         drawOrnateSquareTexture(boardSkin.style, topLeft, cell, boardSkin.frameAccent, isDark, r, c, quality = quality)
 
                         val pos = SquarePos(r, c)
+                        val activeTile = specialTiles.firstOrNull { !it.consumed && it.row == r && it.col == c }
+                        if (activeTile != null) {
+                            drawSpecialTile(
+                                tile = activeTile,
+                                topLeft = topLeft,
+                                cell = cell,
+                                pulse = pulse,
+                                ambientPhase = ambientPhase,
+                            )
+                        }
+                        if (pos in pendingJudgmentCoords) {
+                            drawTelegraphReticle(
+                                topLeft = topLeft,
+                                cell = cell,
+                                color = Color(0xFFFFD86B),
+                                pulse = pulse,
+                            )
+                        }
                         if (pos == lastMoveFrom || pos == lastMoveTo) {
                             drawRect(
                                 color = boardSkin.validMoveColor.copy(alpha = if (pos == lastMoveTo) 0.25f else 0.13f),
@@ -1315,3 +1337,184 @@ private fun resolveDropTarget(
     }
     return closest ?: visualSquare
 }
+
+private fun DrawScope.drawSpecialTile(
+    tile: SpecialTile,
+    topLeft: Offset,
+    cell: Float,
+    pulse: Float,
+    ambientPhase: Float,
+) {
+    val center = Offset(topLeft.x + cell / 2f, topLeft.y + cell / 2f)
+    val pad = cell * 0.08f
+    val innerSize = Size(cell - pad * 2f, cell - pad * 2f)
+    val innerTopLeft = Offset(topLeft.x + pad, topLeft.y + pad)
+
+    if (tile.warningTurns > 0) {
+        drawTelegraphReticle(
+            topLeft = topLeft,
+            cell = cell,
+            color = if (tile.type == SpecialTileType.LAVA) Color(0xFFFF6B35) else Color(0xFFFFD86B),
+            pulse = pulse,
+        )
+        return
+    }
+
+    when (tile.type) {
+        SpecialTileType.LAVA -> {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFF8C24).copy(alpha = 0.58f + 0.18f * pulse),
+                        Color(0xFFC8280B).copy(alpha = 0.52f),
+                        Color(0xFF420A04).copy(alpha = 0.42f),
+                    ),
+                    center = center,
+                    radius = cell * 0.56f,
+                ),
+                topLeft = topLeft,
+                size = Size(cell, cell),
+            )
+            val strokeW = (cell * 0.045f).coerceAtLeast(1.8f)
+            drawRect(
+                color = Color(0xFFFF7A3D).copy(alpha = 0.65f + 0.25f * pulse),
+                topLeft = innerTopLeft,
+                size = innerSize,
+                style = Stroke(width = strokeW),
+            )
+            val crack = Path().apply {
+                moveTo(center.x - cell * 0.28f, center.y - cell * 0.12f)
+                lineTo(center.x - cell * 0.06f, center.y + cell * 0.04f)
+                lineTo(center.x + cell * 0.08f, center.y - cell * 0.10f)
+                lineTo(center.x + cell * 0.26f, center.y + cell * 0.14f)
+            }
+            drawPath(
+                path = crack,
+                color = Color(0xFFFFD27D).copy(alpha = 0.68f + 0.25f * pulse),
+                style = Stroke(width = strokeW * 0.9f),
+            )
+        }
+        SpecialTileType.RUNE_AEGIS -> {
+            val glow = Color(0xFF60A5FA)
+            drawCircle(
+                color = glow.copy(alpha = 0.18f + 0.12f * pulse),
+                radius = cell * 0.40f,
+                center = center,
+            )
+            val diamond = Path().apply {
+                moveTo(center.x, center.y - cell * 0.30f)
+                lineTo(center.x + cell * 0.24f, center.y)
+                lineTo(center.x, center.y + cell * 0.30f)
+                lineTo(center.x - cell * 0.24f, center.y)
+                close()
+            }
+            drawPath(diamond, color = glow.copy(alpha = 0.28f))
+            drawPath(diamond, color = Color(0xFFBFDBFE).copy(alpha = 0.85f), style = Stroke(width = (cell * 0.045f).coerceAtLeast(1.8f)))
+            drawCircle(color = Color(0xFFDBEAFE), radius = cell * 0.09f, center = center)
+        }
+        SpecialTileType.RUNE_CROWN -> {
+            val gold = Color(0xFFFFD86B)
+            drawCircle(
+                color = gold.copy(alpha = 0.22f + 0.14f * pulse),
+                radius = cell * 0.42f,
+                center = center,
+            )
+            val crown = Path().apply {
+                moveTo(center.x - cell * 0.24f, center.y + cell * 0.14f)
+                lineTo(center.x - cell * 0.22f, center.y - cell * 0.12f)
+                lineTo(center.x - cell * 0.08f, center.y + cell * 0.01f)
+                lineTo(center.x, center.y - cell * 0.20f)
+                lineTo(center.x + cell * 0.08f, center.y + cell * 0.01f)
+                lineTo(center.x + cell * 0.22f, center.y - cell * 0.12f)
+                lineTo(center.x + cell * 0.24f, center.y + cell * 0.14f)
+                close()
+            }
+            drawPath(crown, color = gold.copy(alpha = 0.45f))
+            drawPath(crown, color = Color(0xFFFFF1B8), style = Stroke(width = (cell * 0.04f).coerceAtLeast(1.6f)))
+        }
+        SpecialTileType.RUNE_SOVEREIGN -> {
+            val cyan = Color(0xFF4CF0FF)
+            drawCircle(
+                color = cyan.copy(alpha = 0.20f + 0.16f * pulse),
+                radius = cell * 0.42f,
+                center = center,
+            )
+            val bolt = Path().apply {
+                moveTo(center.x + cell * 0.06f, center.y - cell * 0.28f)
+                lineTo(center.x - cell * 0.14f, center.y + cell * 0.02f)
+                lineTo(center.x + cell * 0.02f, center.y + cell * 0.02f)
+                lineTo(center.x - cell * 0.06f, center.y + cell * 0.28f)
+                lineTo(center.x + cell * 0.16f, center.y - cell * 0.03f)
+                lineTo(center.x - cell * 0.01f, center.y - cell * 0.03f)
+                close()
+            }
+            drawPath(bolt, color = cyan.copy(alpha = 0.78f))
+            drawPath(bolt, color = Color.White.copy(alpha = 0.85f), style = Stroke(width = (cell * 0.03f).coerceAtLeast(1.2f)))
+        }
+        SpecialTileType.PORTAL -> {
+            val primary = when (tile.pairId) {
+                2 -> Color(0xFFFB7185)
+                3 -> Color(0xFF67E8F9)
+                else -> Color(0xFFC084FC)
+            }
+            val secondary = when (tile.pairId) {
+                2 -> Color(0xFFFFD86B)
+                3 -> Color(0xFFFFD86B)
+                else -> Color(0xFF67E8F9)
+            }
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(secondary.copy(alpha = 0.48f), primary.copy(alpha = 0.36f), Color.Transparent),
+                    center = center,
+                    radius = cell * 0.46f,
+                ),
+                radius = cell * 0.46f,
+                center = center,
+            )
+            rotate(degrees = ambientPhase * 360f, pivot = center) {
+                drawCircle(
+                    color = primary.copy(alpha = 0.9f),
+                    radius = cell * 0.30f,
+                    center = center,
+                    style = Stroke(width = (cell * 0.055f).coerceAtLeast(2.2f)),
+                )
+                drawArc(
+                    color = secondary.copy(alpha = 0.92f),
+                    startAngle = 0f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - cell * 0.20f, center.y - cell * 0.20f),
+                    size = Size(cell * 0.40f, cell * 0.40f),
+                    style = Stroke(width = (cell * 0.045f).coerceAtLeast(1.8f)),
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawTelegraphReticle(
+    topLeft: Offset,
+    cell: Float,
+    color: Color,
+    pulse: Float,
+) {
+    val center = Offset(topLeft.x + cell / 2f, topLeft.y + cell / 2f)
+    val strokeW = (cell * 0.055f).coerceAtLeast(2.2f)
+    drawRect(
+        color = color.copy(alpha = 0.14f + 0.18f * pulse),
+        topLeft = topLeft,
+        size = Size(cell, cell),
+    )
+    drawCircle(
+        color = color.copy(alpha = 0.55f + 0.40f * pulse),
+        radius = cell * (0.28f + 0.07f * pulse),
+        center = center,
+        style = Stroke(width = strokeW),
+    )
+    drawCircle(
+        color = color.copy(alpha = 0.85f),
+        radius = cell * 0.07f,
+        center = center,
+    )
+}
+

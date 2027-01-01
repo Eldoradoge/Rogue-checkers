@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
@@ -148,9 +147,6 @@ fun HomeScreen(
     var pendingRogueDifficulty by remember { mutableStateOf(selectedAiDifficulty) }
     var classicTab by remember { mutableStateOf(ClassicTab.COMPUTER) }
 
-    val latestSave = remember(savedGames) {
-        savedGames.values.maxByOrNull { it.savedAtMillis }
-    }
     val rogueSave = savedGames[GameMode.ROGUELIKE]
     val selectedAiSave = savedGames[selectedAiDifficulty]
     val pvpSave = savedGames[GameMode.LOCAL_PVP]
@@ -505,73 +501,6 @@ fun HomeScreen(
                 onOpenBinder = onOpenGachaBinder,
             )
 
-            // Slim Resume Bar (only appears when there is an in-progress match)
-            if (latestSave != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = EmeraldRelic.copy(alpha = 0.13f),
-                    border = BorderStroke(1.dp, EmeraldRelic.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("resume_latest_card"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.History,
-                            contentDescription = "Saved game in progress",
-                            tint = EmeraldRelic,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Continue ${latestSave.mode.label}",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldRelic,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = latestSave.summaryText(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Button(
-                            onClick = { onResumeGame(latestSave.mode) },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldRelic,
-                                contentColor = ObsidianNight,
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("resume_latest_button"),
-                        ) {
-                            Text("Resume", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                        }
-                        IconButton(
-                            onClick = { pendingDiscardMode = latestSave.mode },
-                            modifier = Modifier.testTag("discard_latest_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = "Discard saved game",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
             // Adaptive main content grid: 2 columns on unfolded Fold/tablet/PC, single column on phones/flip
             val cryptRunHero: @Composable (Modifier) -> Unit = { heroMod ->
             // Hero Centerpiece: Crypt Run
@@ -688,9 +617,9 @@ fun HomeScreen(
                             color = BrassGoldBright,
                         )
                         Text(
-                            text = "Bind curses, relics, and wards after every floor.",
+                            text = rogueSave?.summaryText() ?: "Bind curses, relics, and wards after every floor.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (rogueSave != null) EmeraldRelic else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -700,6 +629,7 @@ fun HomeScreen(
                         if (rogueSave != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Button(
@@ -710,16 +640,21 @@ fun HomeScreen(
                                         contentColor = ObsidianNight,
                                     ),
                                     modifier = Modifier
-                                        .weight(1.6f)
+                                        .weight(1.5f)
                                         .height(48.dp)
                                         .testTag("resume_roguelike_button"),
                                 ) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = if (rogueSave.isUpgradeDraft) "Altar (F${rogueSave.floor})" else "Resume F${rogueSave.floor}",
+                                        text = when {
+                                            rogueSave.activeEncounter != null -> "Resume Event F${rogueSave.floor}"
+                                            rogueSave.isUpgradeDraft -> "Resume Altar F${rogueSave.floor}"
+                                            else -> "Resume F${rogueSave.floor}"
+                                        },
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 OutlinedButton(
@@ -727,11 +662,22 @@ fun HomeScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(0.95f)
                                         .height(48.dp)
                                         .testTag("start_roguelike_button"),
                                 ) {
                                     Text("New Run", color = BrassGoldBright, maxLines = 1)
+                                }
+                                IconButton(
+                                    onClick = { pendingDiscardMode = GameMode.ROGUELIKE },
+                                    modifier = Modifier.testTag("discard_roguelike_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DeleteOutline,
+                                        contentDescription = "Discard saved Crypt Run",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                 }
                             }
                         } else {
@@ -859,8 +805,16 @@ fun HomeScreen(
                                 }
 
                                 if (selectedAiSave != null) {
+                                    Text(
+                                        text = selectedAiSave.summaryText(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EmeraldRelic,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Button(
@@ -871,22 +825,38 @@ fun HomeScreen(
                                                 contentColor = ObsidianNight,
                                             ),
                                             modifier = Modifier
-                                                .weight(1.6f)
+                                                .weight(1.5f)
                                                 .height(48.dp)
                                                 .testTag("resume_ai_button"),
                                         ) {
-                                            Text("Resume ${selectedAiDifficulty.label}", fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text(
+                                                text = "Resume ${selectedAiDifficulty.label}",
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                         OutlinedButton(
                                             onClick = { pendingNewOverwriteMode = selectedAiDifficulty },
                                             shape = RoundedCornerShape(10.dp),
                                             border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.5f)),
                                             modifier = Modifier
-                                                .weight(0.9f)
+                                                .weight(0.85f)
                                                 .height(48.dp)
                                                 .testTag("start_ai_button"),
                                         ) {
                                             Text("New", maxLines = 1)
+                                        }
+                                        IconButton(
+                                            onClick = { pendingDiscardMode = selectedAiDifficulty },
+                                            modifier = Modifier.testTag("discard_ai_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.DeleteOutline,
+                                                contentDescription = "Discard saved ${selectedAiDifficulty.label} match",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp),
+                                            )
                                         }
                                     }
                                 } else {
@@ -919,6 +889,7 @@ fun HomeScreen(
                                 if (pvpSave != null) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Button(
@@ -929,22 +900,33 @@ fun HomeScreen(
                                                 contentColor = ObsidianNight,
                                             ),
                                             modifier = Modifier
-                                                .weight(1.6f)
+                                                .weight(1.5f)
                                                 .height(48.dp)
                                                 .testTag("resume_pvp_button"),
                                         ) {
-                                            Text("Resume Duel", fontWeight = FontWeight.Bold)
+                                            Text("Resume Duel", fontWeight = FontWeight.Bold, maxLines = 1)
                                         }
                                         OutlinedButton(
                                             onClick = { pendingNewOverwriteMode = GameMode.LOCAL_PVP },
                                             shape = RoundedCornerShape(10.dp),
                                             border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.5f)),
                                             modifier = Modifier
-                                                .weight(0.9f)
+                                                .weight(0.85f)
                                                 .height(48.dp)
                                                 .testTag("new_pvp_button"),
                                         ) {
-                                            Text("New")
+                                            Text("New", maxLines = 1)
+                                        }
+                                        IconButton(
+                                            onClick = { pendingDiscardMode = GameMode.LOCAL_PVP },
+                                            modifier = Modifier.testTag("discard_pvp_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.DeleteOutline,
+                                                contentDescription = "Discard saved Duel",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp),
+                                            )
                                         }
                                     }
                                 } else {

@@ -88,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.game.BoardSkin
+import com.example.game.BossGimmickType
 import com.example.game.BossWaveTransitionEvent
 import com.example.game.CheckersEngine
 import com.example.game.ComboSkin
@@ -97,6 +98,7 @@ import com.example.game.GameOutcomeInfo
 import com.example.game.PieceSkin
 import com.example.game.Player
 import com.example.game.RogueModifierCatalog
+import com.example.game.SpecialTileType
 import com.example.ui.GameUiState
 import com.example.ui.GraphicsQuality
 import com.example.ui.LocalGraphicsQuality
@@ -605,6 +607,100 @@ fun GameScreen(
                                 }
                             }
                         }
+
+                        val activeGimmick = state.bossGimmickState.activeGimmick
+                        val activeTileTypes = remember(state.specialTiles) {
+                            state.specialTiles.filter { !it.consumed }.map { it.type }.distinct()
+                        }
+                        if (activeGimmick != BossGimmickType.NONE || activeTileTypes.isNotEmpty() || state.temporaryPacts.isNotEmpty()) {
+                            var realmInfoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .testTag("game_realm_mechanics_row"),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (activeGimmick != BossGimmickType.NONE) {
+                                    Surface(
+                                        onClick = {
+                                            realmInfoDialog = activeGimmick.displayName to
+                                                "${activeGimmick.description}\n\nNext trigger: in ${state.bossGimmickState.turnsUntilTrigger} round(s)."
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFF47160C),
+                                        border = BorderStroke(1.dp, Color(0xFFFF7A3D).copy(alpha = 0.8f)),
+                                        modifier = Modifier.testTag("game_boss_gimmick_chip"),
+                                    ) {
+                                        Text(
+                                            text = "BOSS: ${activeGimmick.displayName.uppercase()}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFFFFD86B),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                                activeTileTypes.forEach { tileType ->
+                                    val chipColor = when (tileType) {
+                                        SpecialTileType.LAVA -> Color(0xFFFF6B35)
+                                        SpecialTileType.RUNE_AEGIS -> Color(0xFF60A5FA)
+                                        SpecialTileType.RUNE_CROWN -> Color(0xFFFFD86B)
+                                        SpecialTileType.RUNE_SOVEREIGN -> Color(0xFF4CF0FF)
+                                        SpecialTileType.PORTAL -> Color(0xFFC084FC)
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            realmInfoDialog = tileType.displayName to tileType.ruleSummary
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = chipColor.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, chipColor.copy(alpha = 0.65f)),
+                                        modifier = Modifier.testTag("game_tile_chip_${tileType.name.lowercase()}"),
+                                    ) {
+                                        Text(
+                                            text = tileType.shortBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = chipColor,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                                state.temporaryPacts.forEach { pact ->
+                                    Surface(
+                                        onClick = {
+                                            realmInfoDialog = pact.title to
+                                                "${pact.description}\n\nFloors remaining: ${pact.floorsRemaining}"
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFF2B1A33),
+                                        border = BorderStroke(1.dp, Color(0xFFE879F9).copy(alpha = 0.65f)),
+                                    ) {
+                                        Text(
+                                            text = "${pact.title.uppercase()} • ${pact.floorsRemaining}F",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFF5D0FE),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            realmInfoDialog?.let { (title, body) ->
+                                AlertDialog(
+                                    onDismissRequest = { realmInfoDialog = null },
+                                    title = { Text(title, fontWeight = FontWeight.ExtraBold) },
+                                    text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
+                                    confirmButton = {
+                                        Button(onClick = { realmInfoDialog = null }) {
+                                            Text("Got it")
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -679,6 +775,8 @@ fun GameScreen(
                     isLocalPvp = isLocalPvp,
                     talkingCue = activeTalkingCue,
                     boardSize = state.boardSize,
+                    specialTiles = if (state.mode == GameMode.ROGUELIKE) state.specialTiles else emptyList(),
+                    pendingJudgmentCoords = if (state.mode == GameMode.ROGUELIKE) state.bossGimmickState.pendingJudgmentCoords else emptyList(),
                     onSquareTap = onSquareTap,
                     onPieceDragStart = onPieceDragStart,
                     onPieceDrop = onPieceDrop,

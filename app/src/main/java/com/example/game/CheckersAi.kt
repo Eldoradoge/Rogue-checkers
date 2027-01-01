@@ -17,6 +17,7 @@ object CheckersAi {
         mods: AggregatedModifiers = AggregatedModifiers(),
         bossMods: AggregatedModifiers = AggregatedModifiers(),
         roguelikeDifficulty: GameMode = GameMode.AI_MEDIUM,
+        specialTiles: List<SpecialTile> = emptyList(),
     ): CheckerMove? {
         val legal = CheckersEngine.getLegalMoves(board, aiPlayer, forcedPieceId, boardSize = boardSize)
         if (legal.isEmpty()) return null
@@ -89,6 +90,8 @@ object CheckersAi {
             )
             val nextTurn = if (outcome.multiJumpAvailable) aiPlayer else aiPlayer.opponent()
             val nextForced = if (outcome.multiJumpAvailable) outcome.movedPieceId else null
+            val movingPiece = board.firstOrNull { it.id == move.pieceId }
+            val tileDelta = SpecialTileSystem.aiLandingHeuristic(specialTiles, move.toRow, move.toCol, movingPiece)
             val score = minimax(
                 board = outcome.board,
                 depth = if (outcome.multiJumpAvailable) depth else depth - 1,
@@ -103,7 +106,7 @@ object CheckersAi {
                 floor = simFloor,
                 extLeft = qMaxExt,
                 qNodes = qCounter,
-            )
+            ) + tileDelta
             if (score > bestScore) {
                 bestScore = score
                 bestMoves.clear()

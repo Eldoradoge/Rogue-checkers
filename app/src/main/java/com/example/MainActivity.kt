@@ -104,6 +104,7 @@ import com.example.ui.screens.GameScreen
 import com.example.ui.screens.GrimoireScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LeaderboardScreen
+import com.example.ui.screens.RealmEncounterScreen
 import com.example.ui.screens.SkinsScreen
 import com.example.ui.screens.UpgradeDraftScreen
 import com.example.ui.theme.BrassGold
@@ -884,6 +885,34 @@ private fun OfflineGameShell(
             YandereAmbientBackdrop()
         }
         return@Box
+    }
+
+    if (screen == AppScreen.ENCOUNTER) {
+        val activeEnc = gameState.activeEncounter
+        if (activeEnc != null) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                RealmEncounterScreen(
+                    state = gameState,
+                    encounter = activeEnc,
+                    playerCoins = profile.coins,
+                    onSelectRoute = vm::selectEncounterRoute,
+                    onPurchaseMerchantOffer = vm::purchaseMerchantOffer,
+                    onAcceptShrinePact = vm::acceptShrinePact,
+                    onApplyForgeAction = vm::applyForgeAction,
+                    onContinue = vm::continueFromEncounter,
+                    onBackHome = { vm.navigateTo(AppScreen.HOME) },
+                )
+                YandereAmbientBackdrop()
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(16.dp),
+                )
+            }
+            return@Box
+        }
     }
 
     if (screen == AppScreen.ACHIEVEMENTS) {

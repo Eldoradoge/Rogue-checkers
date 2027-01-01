@@ -2,12 +2,26 @@ package com.example.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.game.ActiveEncounter
+import com.example.game.BossGimmickState
+import com.example.game.BossGimmickType
 import com.example.game.CheckerPiece
 import com.example.game.CheckersEngine
 import com.example.game.ChessPieceType
+import com.example.game.EncounterType
+import com.example.game.ForgeActionKind
+import com.example.game.ForgeActionOption
 import com.example.game.GameMode
+import com.example.game.MerchantOffer
+import com.example.game.MerchantOfferKind
 import com.example.game.Player
+import com.example.game.RogueRealm
+import com.example.game.RouteForkOption
+import com.example.game.ShrinePactOption
+import com.example.game.SpecialTile
+import com.example.game.SpecialTileType
 import com.example.game.SquarePos
+import com.example.game.TemporaryPact
 import com.example.ui.BoardSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,12 +65,21 @@ data class SavedGameSnapshot(
     val wave1MatchScore: Int = 0,
     val wave1CoinsEarned: Int = 0,
     val wave1Captures: Int = 0,
+    val specialTiles: List<SpecialTile> = emptyList(),
+    val bossGimmickState: BossGimmickState = BossGimmickState(),
+    val temporaryPacts: List<TemporaryPact> = emptyList(),
+    val activeEncounter: ActiveEncounter? = null,
+    val startingArmyWardBonus: Int = 0,
+    val startingArmyThornBonus: Boolean = false,
+    val extraDraftRerollTokens: Int = 0,
 ) {
     val redCount: Int get() = board.count { it.owner == Player.RED }
     val darkCount: Int get() = board.count { it.owner == Player.DARK }
     val modifierCount: Int get() = activeModifiers.values.sum()
 
     fun summaryText(): String = when {
+        mode == GameMode.ROGUELIKE && activeEncounter != null ->
+            "Floor $floor cleared • ${activeEncounter.title}"
         mode == GameMode.ROGUELIKE && isUpgradeDraft ->
             "Floor $floor cleared • Pick next relic • $modifierCount bound"
         mode == GameMode.ROGUELIKE -> {
@@ -194,6 +217,15 @@ class SavedGameStore(
                 },
             )
         }
+        if (snap.specialTiles.isNotEmpty()) put("specialTiles", encodeSpecialTiles(snap.specialTiles))
+        if (snap.bossGimmickState.activeGimmick != BossGimmickType.NONE) {
+            put("bossGimmickState", encodeBossGimmick(snap.bossGimmickState))
+        }
+        if (snap.temporaryPacts.isNotEmpty()) put("temporaryPacts", encodePacts(snap.temporaryPacts))
+        snap.activeEncounter?.let { put("activeEncounter", encodeEncounter(it)) }
+        if (snap.startingArmyWardBonus > 0) put("startingArmyWardBonus", snap.startingArmyWardBonus)
+        if (snap.startingArmyThornBonus) put("startingArmyThornBonus", true)
+        if (snap.extraDraftRerollTokens > 0) put("extraDraftRerollTokens", snap.extraDraftRerollTokens)
     }
 
     private fun decodeSnapshot(obj: JSONObject): SavedGameSnapshot? {
@@ -201,7 +233,8 @@ class SavedGameStore(
         val mode = GameMode.entries.firstOrNull { it.apiKey == modeKey } ?: return null
         val board = decodeBoard(obj.optJSONArray("board") ?: JSONArray())
         val isUpgradeDraft = obj.optBoolean("isUpgradeDraft", false)
-        if (!isUpgradeDraft && board.isEmpty()) return null
+        val activeEncounter = obj.optJSONObject("activeEncounter")?.let(::decodeEncounter)
+        if (!isUpgradeDraft && activeEncounter == null && board.isEmpty()) return null
 
         val turn = if (obj.optString("turn") == Player.DARK.name) Player.DARK else Player.RED
         val forcedPieceId = if (obj.has("forcedPieceId")) obj.optInt("forcedPieceId") else null
@@ -299,6 +332,13 @@ class SavedGameStore(
             wave1MatchScore = obj.optInt("wave1MatchScore", 0),
             wave1CoinsEarned = obj.optInt("wave1CoinsEarned", 0),
             wave1Captures = obj.optInt("wave1Captures", 0),
+            specialTiles = obj.optJSONArray("specialTiles")?.let(::decodeSpecialTiles) ?: emptyList(),
+            bossGimmickState = obj.optJSONObject("bossGimmickState")?.let(::decodeBossGimmick) ?: BossGimmickState(),
+            temporaryPacts = obj.optJSONArray("temporaryPacts")?.let(::decodePacts) ?: emptyList(),
+            activeEncounter = activeEncounter,
+            startingArmyWardBonus = obj.optInt("startingArmyWardBonus", 0),
+            startingArmyThornBonus = obj.optBoolean("startingArmyThornBonus", false),
+            extraDraftRerollTokens = obj.optInt("extraDraftRerollTokens", 0),
         )
     }
 
@@ -357,6 +397,199 @@ class SavedGameStore(
 
     private fun decodePos(obj: JSONObject): SquarePos =
         SquarePos(obj.optInt("row"), obj.optInt("col"))
+
+    private fun encodeSpecialTiles(tiles: List<SpecialTile>): JSONArray = JSONArray().apply {
+        tiles.forEach { t ->
+            put(
+                JSONObject().apply {
+                    put("id", t.id)
+                    put("row", t.row)
+                    put("col", t.col)
+                    put("type", t.type.name)
+                    if (t.pairId != null) put("pairId", t.pairId)
+                    put("warningTurns", t.warningTurns)
+                    put("consumed", t.consumed)
+                },
+            )
+        }
+    }
+
+    private fun decodeSpecialTiles(arr: JSONArray): List<SpecialTile> = buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val type = SpecialTileType.entries.firstOrNull { it.name == o.optString("type") } ?: continue
+            add(
+                SpecialTile(
+                    id = o.optString("id"),
+                    row = o.optInt("row"),
+                    col = o.optInt("col"),
+                    type = type,
+                    pairId = if (o.has("pairId")) o.optInt("pairId") else null,
+                    warningTurns = o.optInt("warningTurns", 0),
+                    consumed = o.optBoolean("consumed", false),
+                ),
+            )
+        }
+    }
+
+    private fun encodeBossGimmick(state: BossGimmickState): JSONObject = JSONObject().apply {
+        put("activeGimmick", state.activeGimmick.name)
+        put("turnsUntilTrigger", state.turnsUntilTrigger)
+        put("linkedPieceIds", JSONArray(state.linkedPieceIds))
+        if (state.honorDuelTargetId != null) put("honorDuelTargetId", state.honorDuelTargetId)
+        put("honorDuelCompleted", state.honorDuelCompleted)
+        put("pendingJudgmentCoords", JSONArray().apply { state.pendingJudgmentCoords.forEach { put(encodePos(it)) } })
+    }
+
+    private fun decodeBossGimmick(o: JSONObject): BossGimmickState {
+        val gimmick = BossGimmickType.entries.firstOrNull { it.name == o.optString("activeGimmick") } ?: BossGimmickType.NONE
+        val linked = buildList {
+            val arr = o.optJSONArray("linkedPieceIds") ?: return@buildList
+            for (i in 0 until arr.length()) add(arr.optInt(i))
+        }
+        val coords = buildList {
+            val arr = o.optJSONArray("pendingJudgmentCoords") ?: return@buildList
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(decodePos(it)) }
+        }
+        return BossGimmickState(
+            activeGimmick = gimmick,
+            turnsUntilTrigger = o.optInt("turnsUntilTrigger", 2),
+            linkedPieceIds = linked,
+            honorDuelTargetId = if (o.has("honorDuelTargetId")) o.optInt("honorDuelTargetId") else null,
+            honorDuelCompleted = o.optBoolean("honorDuelCompleted", false),
+            pendingJudgmentCoords = coords,
+        )
+    }
+
+    private fun encodePacts(pacts: List<TemporaryPact>): JSONArray = JSONArray().apply {
+        pacts.forEach { p ->
+            put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("title", p.title)
+                    put("description", p.description)
+                    put("floorsRemaining", p.floorsRemaining)
+                    put("rewardBonusPct", p.rewardBonusPct)
+                    put("enemyExtraShield", p.enemyExtraShield)
+                    put("bonusStartingLava", p.bonusStartingLava)
+                },
+            )
+        }
+    }
+
+    private fun decodePacts(arr: JSONArray): List<TemporaryPact> = buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            add(
+                TemporaryPact(
+                    id = o.optString("id"),
+                    title = o.optString("title"),
+                    description = o.optString("description"),
+                    floorsRemaining = o.optInt("floorsRemaining", 1),
+                    rewardBonusPct = o.optInt("rewardBonusPct", 0),
+                    enemyExtraShield = o.optInt("enemyExtraShield", 0),
+                    bonusStartingLava = o.optInt("bonusStartingLava", 0),
+                ),
+            )
+        }
+    }
+
+    private fun encodeEncounter(enc: ActiveEncounter): JSONObject = JSONObject().apply {
+        put("type", enc.type.name)
+        put("realm", enc.realm.name)
+        put("floorCleared", enc.floorCleared)
+        put("title", enc.title)
+        put("subtitle", enc.subtitle)
+        put("resolved", enc.resolved)
+        enc.summaryNote?.let { put("summaryNote", it) }
+        put("merchantOffers", JSONArray().apply {
+            enc.merchantOffers.forEach { m ->
+                put(JSONObject().apply {
+                    put("id", m.id); put("title", m.title); put("description", m.description)
+                    put("costCoins", m.costCoins); put("kind", m.kind.name); put("purchased", m.purchased)
+                    m.modifierId?.let { put("modifierId", it) }
+                })
+            }
+        })
+        put("shrineOptions", JSONArray().apply {
+            enc.shrineOptions.forEach { s ->
+                put(JSONObject().apply {
+                    put("id", s.id); put("title", s.title); put("upside", s.upside); put("riskText", s.riskText)
+                    put("rewardCoins", s.rewardCoins); put("removeCurse", s.removeCurse); put("grantArmyWard", s.grantArmyWard)
+                    s.bonusModifierId?.let { put("bonusModifierId", it) }
+                    s.tempPact?.let { put("tempPact", encodePacts(listOf(it)).getJSONObject(0)) }
+                })
+            }
+        })
+        put("forgeOptions", JSONArray().apply {
+            enc.forgeOptions.forEach { f ->
+                put(JSONObject().apply {
+                    put("id", f.id); put("title", f.title); put("description", f.description); put("kind", f.kind.name)
+                    f.targetModifierId?.let { put("targetModifierId", it) }
+                    f.secondaryModifierId?.let { put("secondaryModifierId", it) }
+                    f.resultModifierId?.let { put("resultModifierId", it) }
+                })
+            }
+        })
+        put("forkOptions", JSONArray().apply {
+            enc.forkOptions.forEach { fk ->
+                put(JSONObject().apply {
+                    fk.encounterType?.let { put("encounterType", it.name) }
+                    put("title", fk.title); put("subtitle", fk.subtitle); put("riskBadge", fk.riskBadge)
+                })
+            }
+        })
+    }
+
+    private fun decodeEncounter(o: JSONObject): ActiveEncounter? {
+        val type = EncounterType.entries.firstOrNull { it.name == o.optString("type") } ?: return null
+        val realm = RogueRealm.entries.firstOrNull { it.name == o.optString("realm") } ?: RogueRealm.TOWER
+        val merchantOffers = buildList {
+            val arr = o.optJSONArray("merchantOffers") ?: return@buildList
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val kind = MerchantOfferKind.entries.firstOrNull { it.name == m.optString("kind") } ?: continue
+                add(MerchantOffer(m.optString("id"), m.optString("title"), m.optString("description"), m.optInt("costCoins"), kind, m.optString("modifierId").takeIf { it.isNotBlank() }, m.optBoolean("purchased")))
+            }
+        }
+        val shrineOptions = buildList {
+            val arr = o.optJSONArray("shrineOptions") ?: return@buildList
+            for (i in 0 until arr.length()) {
+                val s = arr.optJSONObject(i) ?: continue
+                val pact = s.optJSONObject("tempPact")?.let { decodePacts(JSONArray().put(it)).firstOrNull() }
+                add(ShrinePactOption(s.optString("id"), s.optString("title"), s.optString("upside"), s.optString("riskText"), s.optInt("rewardCoins"), s.optString("bonusModifierId").takeIf { it.isNotBlank() }, pact, s.optBoolean("removeCurse"), s.optBoolean("grantArmyWard")))
+            }
+        }
+        val forgeOptions = buildList {
+            val arr = o.optJSONArray("forgeOptions") ?: return@buildList
+            for (i in 0 until arr.length()) {
+                val f = arr.optJSONObject(i) ?: continue
+                val kind = ForgeActionKind.entries.firstOrNull { it.name == f.optString("kind") } ?: continue
+                add(ForgeActionOption(f.optString("id"), f.optString("title"), f.optString("description"), kind, f.optString("targetModifierId").takeIf { it.isNotBlank() }, f.optString("secondaryModifierId").takeIf { it.isNotBlank() }, f.optString("resultModifierId").takeIf { it.isNotBlank() }))
+            }
+        }
+        val forkOptions = buildList {
+            val arr = o.optJSONArray("forkOptions") ?: return@buildList
+            for (i in 0 until arr.length()) {
+                val fk = arr.optJSONObject(i) ?: continue
+                val et = fk.optString("encounterType").takeIf { it.isNotBlank() }?.let { raw -> EncounterType.entries.firstOrNull { it.name == raw } }
+                add(RouteForkOption(et, fk.optString("title"), fk.optString("subtitle"), fk.optString("riskBadge")))
+            }
+        }
+        return ActiveEncounter(
+            type = type,
+            realm = realm,
+            floorCleared = o.optInt("floorCleared", 0),
+            title = o.optString("title"),
+            subtitle = o.optString("subtitle"),
+            resolved = o.optBoolean("resolved", false),
+            merchantOffers = merchantOffers,
+            shrineOptions = shrineOptions,
+            forgeOptions = forgeOptions,
+            forkOptions = forkOptions,
+            summaryNote = o.optString("summaryNote").takeIf { it.isNotBlank() },
+        )
+    }
 
     private companion object {
         const val PREFS_NAME = "rogue_checkers_saves_v1"

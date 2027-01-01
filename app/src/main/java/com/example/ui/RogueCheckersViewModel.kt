@@ -64,12 +64,24 @@ import com.example.game.RoguelikeScaling
 import com.example.game.RivalSide
 import com.example.game.RivalSkin
 import com.example.game.RivalSkinCatalog
+import com.example.game.ActiveEncounter
+import com.example.game.BossGimmickState
+import com.example.game.BossGimmickType
+import com.example.game.EncounterType
+import com.example.game.ForgeActionKind
+import com.example.game.MerchantOfferKind
 import com.example.game.ModifierSynergies
+import com.example.game.RealmBossGimmickEngine
+import com.example.game.RealmEncounterCatalog
 import com.example.game.RogueModifier
 import com.example.game.RogueModifierCatalog
 import com.example.game.SkinCatalog
+import com.example.game.SpecialTile
+import com.example.game.SpecialTileSystem
+import com.example.game.SpecialTileType
 import com.example.game.SquarePos
 import com.example.game.SynergyResonance
+import com.example.game.TemporaryPact
 import com.example.game.TowerClimbEvent
 import com.example.game.UpgradeRarity
 import com.example.game.WaifuCard
@@ -105,6 +117,7 @@ enum class AppScreen {
     EULA,
     GAME,
     UPGRADE_DRAFT,
+    ENCOUNTER,
 }
 
 sealed interface UiState<out T> {
@@ -193,6 +206,13 @@ data class GameUiState(
     val wave1Captures: Int = 0,
     val isOpeningSequenceActive: Boolean = false,
     val isResolvingEffectSequence: Boolean = false,
+    val specialTiles: List<SpecialTile> = emptyList(),
+    val bossGimmickState: BossGimmickState = BossGimmickState(),
+    val temporaryPacts: List<TemporaryPact> = emptyList(),
+    val activeEncounter: ActiveEncounter? = null,
+    val startingArmyWardBonus: Int = 0,
+    val startingArmyThornBonus: Boolean = false,
+    val extraDraftRerollTokens: Int = 0,
 ) {
     fun paidRerollCost(): Int {
         val mods = AggregatedModifiers.from(activeModifiers)
@@ -211,7 +231,10 @@ data class GameUiState(
 
     fun activeBoardBonusStacks(): Int = AggregatedModifiers.from(activeModifiers).extraBoardColumns
 
-    fun activeBoardBonusPct(): Int = AggregatedModifiers.from(activeModifiers).rewardBonusPct + waifuLootBonusPct
+    fun activePactBonusPct(): Int = temporaryPacts.sumOf { it.rewardBonusPct }
+
+    fun activeBoardBonusPct(): Int =
+        AggregatedModifiers.from(activeModifiers).rewardBonusPct + waifuLootBonusPct + activePactBonusPct()
 
     fun activeAscensionBonusPct(): Int = RoguelikeScaling.ascensionRewardBonusPct(floor)
 
@@ -219,7 +242,7 @@ data class GameUiState(
 
     fun activeRewardMultiplier(): Double =
         RogueModifierCatalog.totalRewardMultiplier(activeModifiers, floor) *
-            (1.0 + waifuLootBonusPct / 100.0)
+            (1.0 + (waifuLootBonusPct + activePactBonusPct()) / 100.0)
 
     fun activeSynergies(): Set<SynergyResonance> = ModifierSynergies.activeResonances(activeModifiers)
 
@@ -432,7 +455,7 @@ class RogueCheckersViewModel(
         MusicTrackCatalog.getTrack(_musicTrackState.value.equippedId)
 
     fun navigateTo(screen: AppScreen) {
-        if (_currentScreen.value == AppScreen.GAME && screen != AppScreen.GAME && screen != AppScreen.UPGRADE_DRAFT) {
+        if (_currentScreen.value == AppScreen.GAME && screen != AppScreen.GAME && screen != AppScreen.UPGRADE_DRAFT && screen != AppScreen.ENCOUNTER) {
             aiJob?.cancel()
             cancelSequenceJobs()
         }
@@ -452,7 +475,7 @@ class RogueCheckersViewModel(
 
     fun navigateBack() {
         when (_currentScreen.value) {
-            AppScreen.GAME, AppScreen.UPGRADE_DRAFT -> {
+            AppScreen.GAME, AppScreen.UPGRADE_DRAFT, AppScreen.ENCOUNTER -> {
                 aiJob?.cancel()
                 cancelSequenceJobs()
                 _activeBattleTransition.value = null
@@ -1315,6 +1338,12 @@ class RogueCheckersViewModel(
             val cardTag = waifu?.let { " • ${it.name}" } ?: ""
             "Floor 1 • ${CheckersEngine.getFloorTitle(1)} (${aiDifficultyShortLabel(resolvedDifficulty)})$cardTag"
         } else null
+        val initialTiles = if (mode == GameMode.ROGUELIKE) {
+            SpecialTileSystem.generateTilesForFloor(1, setup.finalBoard, CheckersEngine.BOARD_SIZE)
+        } else emptyList()
+        val initialGimmick = if (mode == GameMode.ROGUELIKE) {
+            RealmBossGimmickEngine.initForFloor(1, setup.finalBoard)
+        } else BossGimmickState()
         _game.value = GameUiState(
             mode = mode,
             board = if (hasOpeningBlasts) setup.initialBoard else setup.finalBoard,
@@ -1329,6 +1358,8 @@ class RogueCheckersViewModel(
             waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
             waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
             isOpeningSequenceActive = hasOpeningBlasts,
+            specialTiles = initialTiles,
+            bossGimmickState = initialGimmick,
         )
         _currentScreen.value = AppScreen.GAME
         if (hasOpeningBlasts) {
@@ -1358,6 +1389,41 @@ class RogueCheckersViewModel(
                 .coerceIn(CheckersEngine.BOARD_SIZE, CheckersEngine.MAX_BOARD_SIZE)
         } else {
             CheckersEngine.BOARD_SIZE
+        }
+
+        if (snap.activeEncounter != null && mode == GameMode.ROGUELIKE) {
+            val waifu = equippedWaifuCard()
+            _game.value = GameUiState(
+                mode = mode,
+                board = snap.board,
+                turn = Player.RED,
+                floor = snap.floor,
+                runScore = snap.runScore,
+                matchScore = snap.matchScore,
+                capturesThisMatch = snap.capturesThisMatch,
+                runTotalCaptures = snap.runTotalCaptures,
+                runCoinsEarned = snap.runCoinsEarned,
+                activeModifiers = snap.activeModifiers,
+                draftRerollsRemaining = snap.draftRerollsRemaining,
+                paidRerollsThisFloor = snap.paidRerollsThisFloor,
+                winStreak = snap.winStreak,
+                matchComboScore = snap.matchComboScore,
+                matchComboCoins = snap.matchComboCoins,
+                revivesRemaining = snap.revivesRemaining,
+                totalPlayerCapturesForHeal = snap.totalPlayerCapturesForHeal,
+                undoAvailable = false,
+                boardSize = restoredBoardSize,
+                aiDifficulty = snap.aiDifficulty,
+                waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
+                waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
+                temporaryPacts = snap.temporaryPacts,
+                activeEncounter = snap.activeEncounter,
+                startingArmyWardBonus = snap.startingArmyWardBonus,
+                startingArmyThornBonus = snap.startingArmyThornBonus,
+                extraDraftRerollTokens = snap.extraDraftRerollTokens,
+            )
+            _currentScreen.value = AppScreen.ENCOUNTER
+            return
         }
 
         if (snap.isUpgradeDraft && mode == GameMode.ROGUELIKE) {
@@ -1397,6 +1463,10 @@ class RogueCheckersViewModel(
                 aiDifficulty = snap.aiDifficulty,
                 waifuLootBonusPct = waifu?.boost?.bonusRewardPct ?: 0,
                 waifuAltarExtraChoices = waifu?.boost?.bonusAltarChoices ?: 0,
+                temporaryPacts = snap.temporaryPacts,
+                startingArmyWardBonus = snap.startingArmyWardBonus,
+                startingArmyThornBonus = snap.startingArmyThornBonus,
+                extraDraftRerollTokens = snap.extraDraftRerollTokens,
             )
             _currentScreen.value = AppScreen.UPGRADE_DRAFT
             return
@@ -1454,6 +1524,12 @@ class RogueCheckersViewModel(
             wave1MatchScore = snap.wave1MatchScore,
             wave1CoinsEarned = snap.wave1CoinsEarned,
             wave1Captures = snap.wave1Captures,
+            specialTiles = snap.specialTiles,
+            bossGimmickState = snap.bossGimmickState,
+            temporaryPacts = snap.temporaryPacts,
+            startingArmyWardBonus = snap.startingArmyWardBonus,
+            startingArmyThornBonus = snap.startingArmyThornBonus,
+            extraDraftRerollTokens = snap.extraDraftRerollTokens,
         )
         _currentScreen.value = AppScreen.GAME
 
@@ -1478,6 +1554,21 @@ class RogueCheckersViewModel(
 
     fun proceedToUpgradeDraft() {
         val current = _game.value
+        if (current.mode == GameMode.ROGUELIKE &&
+            current.activeEncounter == null &&
+            RealmEncounterCatalog.shouldOfferEncounterFork(current.floor)
+        ) {
+            val fork = RealmEncounterCatalog.createRouteFork(current.floor)
+            _game.update { it.copy(activeEncounter = fork, outcome = null) }
+            persistCurrentState(isUpgradeDraft = false)
+            _currentScreen.value = AppScreen.ENCOUNTER
+            return
+        }
+        openAltarDraftDirect()
+    }
+
+    private fun openAltarDraftDirect() {
+        val current = _game.value
         if (current.mode == GameMode.ROGUELIKE && !RogueModifierCatalog.shouldOfferDraft(current.floor)) {
             advanceFloorWithoutDraft()
             return
@@ -1492,20 +1583,240 @@ class RogueCheckersViewModel(
                 isBossDraftBoosted = bossBoosted,
             )
         }
-        val rerolls = if (current.upgradeDraftOptions.isNotEmpty()) {
-            current.draftRerollsRemaining
+        val isFreshDraft = current.upgradeDraftOptions.isEmpty()
+        val rerolls = if (isFreshDraft) {
+            (1 + mods.draftRerolls + current.extraDraftRerollTokens).coerceAtLeast(1)
         } else {
-            (1 + mods.draftRerolls).coerceAtLeast(1)
+            current.draftRerollsRemaining
         }
         _game.update {
             it.copy(
                 upgradeDraftOptions = draft,
                 draftRerollsRemaining = rerolls,
+                extraDraftRerollTokens = if (isFreshDraft) 0 else it.extraDraftRerollTokens,
+                activeEncounter = null,
                 outcome = null,
             )
         }
         persistCurrentState(isUpgradeDraft = true)
         _currentScreen.value = AppScreen.UPGRADE_DRAFT
+    }
+
+    fun selectEncounterRoute(choice: EncounterType?) {
+        val current = _game.value
+        if (choice == null) {
+            openAltarDraftDirect()
+            return
+        }
+        val profileCoins = ((profileState.value as? UiState.Success)?.data?.coins ?: 0L).toInt()
+        val enc = RealmEncounterCatalog.createEncounter(
+            type = choice,
+            floorCleared = current.floor,
+            activeModifiers = current.activeModifiers,
+            runCoinsAvailable = profileCoins,
+        )
+        _game.update { it.copy(activeEncounter = enc) }
+        persistCurrentState(isUpgradeDraft = false)
+        _hapticCue.tryEmit(HapticCue.SELECT)
+    }
+
+    fun purchaseMerchantOffer(offerId: String) {
+        val current = _game.value
+        val encounter = current.activeEncounter ?: return
+        if (encounter.type != EncounterType.MERCHANT) return
+        val offer = encounter.merchantOffers.firstOrNull { it.id == offerId } ?: return
+        if (offer.purchased) return
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        if (profile.coins < offer.costCoins) {
+            _toastMessage.tryEmit("Need ${offer.costCoins - profile.coins} more Sovereigns.")
+            return
+        }
+        viewModelScope.launch {
+            repository.spendCoins(offer.costCoins.toLong(), profile)
+                .onSuccess {
+                    _game.update { st ->
+                        val active = st.activeEncounter ?: return@update st
+                        var nextMods = st.activeModifiers
+                        var nextWard = st.startingArmyWardBonus
+                        var nextRerolls = st.extraDraftRerollTokens
+                        var note: String
+                        when (offer.kind) {
+                            MerchantOfferKind.BUY_MODIFIER -> {
+                                val mod = offer.modifierId?.let(RogueModifierCatalog::getById)
+                                if (mod != null) {
+                                    nextMods = nextMods.toMutableMap().apply {
+                                        put(mod.id, ((get(mod.id) ?: 0) + 1).coerceAtMost(mod.maxStacks))
+                                    }
+                                    note = "Bound ${mod.title}!"
+                                } else {
+                                    note = "Purchased ${offer.title}."
+                                }
+                            }
+                            MerchantOfferKind.ARMY_WARD -> {
+                                nextWard += 1
+                                note = "Starting army gained +1 permanent Ward!"
+                            }
+                            MerchantOfferKind.REROLL_TOKEN -> {
+                                nextRerolls += 2
+                                note = "Gained +2 Altar reroll tokens!"
+                            }
+                            MerchantOfferKind.REMOVE_CURSE -> {
+                                nextMods = removeOneCurseStack(nextMods)
+                                note = "Cleansed 1 Curse stack!"
+                            }
+                        }
+                        val updatedOffers = active.merchantOffers.map {
+                            if (it.id == offer.id) it.copy(purchased = true) else it
+                        }
+                        st.copy(
+                            activeModifiers = nextMods,
+                            startingArmyWardBonus = nextWard,
+                            extraDraftRerollTokens = nextRerolls,
+                            activeEncounter = active.copy(merchantOffers = updatedOffers, summaryNote = note),
+                        )
+                    }
+                    persistCurrentState(isUpgradeDraft = false)
+                    _hapticCue.tryEmit(HapticCue.CROWN)
+                    _toastMessage.tryEmit("Purchased ${offer.title}!")
+                }
+                .onFailure {
+                    _toastMessage.tryEmit(it.message ?: "Purchase failed.")
+                }
+        }
+    }
+
+    fun acceptShrinePact(optionId: String) {
+        val current = _game.value
+        val encounter = current.activeEncounter ?: return
+        if (encounter.type != EncounterType.SHRINE || encounter.resolved) return
+        val option = encounter.shrineOptions.firstOrNull { it.id == optionId } ?: return
+
+        var nextMods = current.activeModifiers
+        if (option.removeCurse) {
+            nextMods = removeOneCurseStack(nextMods)
+        }
+        option.bonusModifierId?.let(RogueModifierCatalog::getById)?.let { mod ->
+            nextMods = nextMods.toMutableMap().apply {
+                put(mod.id, ((get(mod.id) ?: 0) + 1).coerceAtMost(mod.maxStacks))
+            }
+        }
+        val nextPacts = if (option.tempPact != null) {
+            current.temporaryPacts + option.tempPact
+        } else {
+            current.temporaryPacts
+        }
+        val nextWard = current.startingArmyWardBonus + if (option.grantArmyWard) 1 else 0
+        if (option.rewardCoins > 0) {
+            viewModelScope.launch { repository.grantCoins(option.rewardCoins.toLong()) }
+        }
+        _game.update {
+            it.copy(
+                activeModifiers = nextMods,
+                temporaryPacts = nextPacts,
+                startingArmyWardBonus = nextWard,
+                activeEncounter = encounter.copy(
+                    resolved = true,
+                    summaryNote = "Accepted: ${option.title}",
+                ),
+            )
+        }
+        persistCurrentState(isUpgradeDraft = false)
+        _hapticCue.tryEmit(HapticCue.CROWN)
+        _toastMessage.tryEmit("Shrine pact sealed: ${option.title}!")
+    }
+
+    fun applyForgeAction(optionId: String) {
+        val current = _game.value
+        val encounter = current.activeEncounter ?: return
+        if (encounter.type != EncounterType.FORGE || encounter.resolved) return
+        val option = encounter.forgeOptions.firstOrNull { it.id == optionId } ?: return
+
+        var nextMods = current.activeModifiers
+        var nextWard = current.startingArmyWardBonus
+        var nextThorn = current.startingArmyThornBonus
+        when (option.kind) {
+            ForgeActionKind.UPGRADE_MODIFIER -> {
+                option.targetModifierId?.let(RogueModifierCatalog::getById)?.let { mod ->
+                    nextMods = nextMods.toMutableMap().apply {
+                        put(mod.id, ((get(mod.id) ?: 0) + 1).coerceAtMost(mod.maxStacks))
+                    }
+                }
+            }
+            ForgeActionKind.TEMPER_WARD -> nextWard += 1
+            ForgeActionKind.TEMPER_THORNS -> nextThorn = true
+            ForgeActionKind.REFORGE_TWO_TO_HIGHER -> {
+                val mutable = nextMods.toMutableMap()
+                listOfNotNull(option.targetModifierId, option.secondaryModifierId).forEach { key ->
+                    val prev = mutable[key] ?: 0
+                    if (prev <= 1) mutable.remove(key) else mutable[key] = prev - 1
+                }
+                option.resultModifierId?.let(RogueModifierCatalog::getById)?.let { reward ->
+                    mutable[reward.id] = ((mutable[reward.id] ?: 0) + 1).coerceAtMost(reward.maxStacks)
+                }
+                nextMods = mutable
+            }
+        }
+        _game.update {
+            it.copy(
+                activeModifiers = nextMods,
+                startingArmyWardBonus = nextWard,
+                startingArmyThornBonus = nextThorn,
+                activeEncounter = encounter.copy(
+                    resolved = true,
+                    summaryNote = "Forged: ${option.title}",
+                ),
+            )
+        }
+        persistCurrentState(isUpgradeDraft = false)
+        _hapticCue.tryEmit(HapticCue.CROWN)
+        _toastMessage.tryEmit("Forge complete: ${option.title}!")
+    }
+
+    fun continueFromEncounter() {
+        val current = _game.value
+        _game.update { it.copy(activeEncounter = null) }
+        startFloor(
+            nextFloor = current.floor + 1,
+            updatedMods = current.activeModifiers,
+            newlyBoundModifier = null,
+        )
+    }
+
+    private fun removeOneCurseStack(modifiers: Map<String, Int>): Map<String, Int> {
+        val curseKey = modifiers.keys.firstOrNull { id ->
+            RogueModifierCatalog.getById(id)?.category == com.example.game.ModifierCategory.CURSE
+        } ?: return modifiers
+        return modifiers.toMutableMap().apply {
+            val count = this[curseKey] ?: 0
+            if (count <= 1) remove(curseKey) else this[curseKey] = count - 1
+        }
+    }
+
+    private fun applyArmyBonuses(
+        board: List<CheckerPiece>,
+        playerWardBonus: Int,
+        playerThornBonus: Boolean,
+        enemyExtraShield: Int,
+    ): List<CheckerPiece> {
+        if (playerWardBonus <= 0 && !playerThornBonus && enemyExtraShield <= 0) return board
+        var thornApplied = false
+        return board.map { piece ->
+            when (piece.owner) {
+                Player.RED -> {
+                    val addThorn = playerThornBonus && !thornApplied && !piece.hasThornMail
+                    if (addThorn) thornApplied = true
+                    piece.copy(
+                        shieldCharges = (piece.shieldCharges + playerWardBonus).coerceAtMost(5),
+                        hasThornMail = piece.hasThornMail || addThorn,
+                    )
+                }
+                Player.DARK -> {
+                    if (enemyExtraShield > 0) {
+                        piece.copy(shieldCharges = (piece.shieldCharges + enemyExtraShield).coerceAtMost(5))
+                    } else piece
+                }
+            }
+        }
     }
 
     fun rerollUpgradeDraft() {
@@ -1625,9 +1936,33 @@ class RogueCheckersViewModel(
             boardSize = nextBoardSize,
             bossMods = AggregatedModifiers.from(nextBossModifiers),
         )
+        val nextPacts = current.temporaryPacts
+            .map { it.copy(floorsRemaining = it.floorsRemaining - 1) }
+            .filter { it.floorsRemaining > 0 }
+        val pactExtraLava = nextPacts.sumOf { it.bonusStartingLava }
+        val pactEnemyWard = nextPacts.sumOf { it.enemyExtraShield }
+        val buffedInitialBoard = applyArmyBonuses(
+            setup.initialBoard,
+            playerWardBonus = current.startingArmyWardBonus,
+            playerThornBonus = current.startingArmyThornBonus,
+            enemyExtraShield = pactEnemyWard,
+        )
+        val buffedFinalBoard = applyArmyBonuses(
+            setup.finalBoard,
+            playerWardBonus = current.startingArmyWardBonus,
+            playerThornBonus = current.startingArmyThornBonus,
+            enemyExtraShield = pactEnemyWard,
+        )
         val hasOpeningBlasts = setup.blastSteps.isNotEmpty()
-        positionVisitCounts[CheckersAi.positionSignature(setup.finalBoard, Player.RED)] = 1
-        val legal = if (hasOpeningBlasts) emptyList() else CheckersEngine.getLegalMoves(setup.finalBoard, Player.RED, boardSize = nextBoardSize)
+        positionVisitCounts[CheckersAi.positionSignature(buffedFinalBoard, Player.RED)] = 1
+        val legal = if (hasOpeningBlasts) emptyList() else CheckersEngine.getLegalMoves(buffedFinalBoard, Player.RED, boardSize = nextBoardSize)
+        val nextSpecialTiles = SpecialTileSystem.generateTilesForFloor(
+            floor = nextFloor,
+            board = buffedFinalBoard,
+            boardSize = nextBoardSize,
+            extraLavaCount = pactExtraLava,
+        )
+        val nextBossGimmick = RealmBossGimmickEngine.initForFloor(nextFloor, buffedFinalBoard)
         val totalMult = RogueModifierCatalog.totalRewardMultiplier(updatedMods, nextFloor)
         val bonusTag = when {
             newlyBoundModifier != null && newlyBoundModifier.effect.extraBoardColumns > 0 ->
@@ -1668,7 +2003,7 @@ class RogueCheckersViewModel(
         }
         _game.value = GameUiState(
             mode = GameMode.ROGUELIKE,
-            board = if (hasOpeningBlasts) setup.initialBoard else setup.finalBoard,
+            board = if (hasOpeningBlasts) buffedInitialBoard else buffedFinalBoard,
             turn = Player.RED,
             legalMoves = legal,
             floor = nextFloor,
@@ -1690,6 +2025,13 @@ class RogueCheckersViewModel(
             bossWave = 1,
             totalBossWaves = if (isMilestone) 2 else 1,
             isOpeningSequenceActive = hasOpeningBlasts,
+            specialTiles = nextSpecialTiles,
+            bossGimmickState = nextBossGimmick,
+            temporaryPacts = nextPacts,
+            activeEncounter = null,
+            startingArmyWardBonus = current.startingArmyWardBonus,
+            startingArmyThornBonus = current.startingArmyThornBonus,
+            extraDraftRerollTokens = current.extraDraftRerollTokens,
         )
         _activeTowerClimb.value = TowerClimbEvent(
             id = System.nanoTime(),
@@ -1707,10 +2049,10 @@ class RogueCheckersViewModel(
             durationMs = if (isLandmarkTransition) 3600L else 2250L,
         )
         if (hasOpeningBlasts) {
-            pendingOpeningFinalBoard = setup.finalBoard
+            pendingOpeningFinalBoard = buffedFinalBoard
             persistCurrentState(isUpgradeDraft = false)
             launchOpeningBlastSequence(
-                finalBoard = setup.finalBoard,
+                finalBoard = buffedFinalBoard,
                 blastSteps = setup.blastSteps,
                 boardSize = nextBoardSize,
                 resumeBanner = floorBanner,
@@ -1962,6 +2304,57 @@ class RogueCheckersViewModel(
         var nextTurn = baseNextTurn
         var nextForced = baseNextForced
         var skippedFrozenTurn = false
+        var nextTiles = current.specialTiles
+        var nextGimmickState = current.bossGimmickState
+        val extraRealmEffects = mutableListOf<BoardEffect>()
+        var extraRealmScore = 0
+        var realmBanner: String? = null
+        var realmShouldShake = false
+
+        if (current.mode == GameMode.ROGUELIKE) {
+            val tileOutcome = SpecialTileSystem.resolveLanding(
+                board = resolvedBoard,
+                tiles = nextTiles,
+                movedPieceId = outcome.movedPieceId,
+                boardSize = current.boardSize,
+                wasCapture = outcome.wasCapture,
+                emitEffects = true,
+            )
+            if (tileOutcome.effects.isNotEmpty() || tileOutcome.tiles != nextTiles || tileOutcome.board != resolvedBoard) {
+                resolvedBoard = tileOutcome.board
+                nextTiles = tileOutcome.tiles
+                extraRealmEffects += tileOutcome.effects
+                extraRealmScore += tileOutcome.bonusScore
+                if (tileOutcome.banner != null) realmBanner = tileOutcome.banner
+                if (tileOutcome.burnedPieceOwner != null || tileOutcome.extraEnemySmiteKills > 0 || tileOutcome.portalWarped) {
+                    realmShouldShake = true
+                }
+                if (tileOutcome.burnedPieceDestroyed && nextForced == outcome.movedPieceId) {
+                    nextForced = null
+                    nextTurn = current.turn.opponent()
+                }
+            }
+            val slainId = if (outcome.wasCapture && !outcome.shieldBlocked && defenderPiece != null &&
+                resolvedBoard.none { it.id == defenderPiece.id }
+            ) defenderPiece.id else null
+            if (slainId != null || tileOutcome.burnedPieceOwner != null) {
+                val reactiveGimmick = RealmBossGimmickEngine.onCombatEvent(
+                    board = resolvedBoard,
+                    state = nextGimmickState,
+                    slainPieceId = slainId,
+                    burnedOwner = tileOutcome.burnedPieceOwner,
+                    emitEffects = true,
+                )
+                if (reactiveGimmick.effects.isNotEmpty() || reactiveGimmick.board != resolvedBoard || reactiveGimmick.state != nextGimmickState) {
+                    resolvedBoard = reactiveGimmick.board
+                    nextGimmickState = reactiveGimmick.state
+                    extraRealmEffects += reactiveGimmick.effects
+                    extraRealmScore += reactiveGimmick.bonusScore
+                    if (reactiveGimmick.banner != null) realmBanner = reactiveGimmick.banner
+                    if (reactiveGimmick.effects.isNotEmpty()) realmShouldShake = true
+                }
+            }
+        }
 
         val newCaptures = current.capturesThisMatch + outcome.enemyCapturedCount
         val nextCombo: Int
@@ -2088,7 +2481,7 @@ class RogueCheckersViewModel(
             nextDarkComboPulse = current.darkComboPulseCounter
         }
 
-        val newMatchScore = current.matchScore + outcome.bonusScore + comboBonusScore
+        val newMatchScore = current.matchScore + outcome.bonusScore + comboBonusScore + extraRealmScore
         val newMatchComboScore = current.matchComboScore + comboBonusScore
         val newMatchComboCoins = current.matchComboCoins + comboBonusCoins
         val nextPlayerCapturesForHeal = if (current.turn == Player.RED && outcome.wasCapture && !outcome.shieldBlocked) {
@@ -2100,6 +2493,29 @@ class RogueCheckersViewModel(
 
         var (isOver, winner) = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
         var nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced, boardSize = current.boardSize)
+
+        // Tick periodic Hell/Valhalla boss gimmicks whenever the turn wraps back to the player
+        if (!isOver && current.mode == GameMode.ROGUELIKE && current.turn == Player.DARK && nextTurn == Player.RED) {
+            val roundTick = RealmBossGimmickEngine.onRoundStart(
+                board = resolvedBoard,
+                tiles = nextTiles,
+                state = nextGimmickState,
+                boardSize = current.boardSize,
+                emitEffects = true,
+            )
+            if (roundTick.effects.isNotEmpty() || roundTick.tiles != nextTiles || roundTick.board != resolvedBoard || roundTick.state != nextGimmickState) {
+                resolvedBoard = roundTick.board
+                nextTiles = roundTick.tiles
+                nextGimmickState = roundTick.state
+                extraRealmEffects += roundTick.effects
+                if (roundTick.banner != null && realmBanner == null) realmBanner = roundTick.banner
+                if (roundTick.effects.any { it.type == EffectType.CROWN_SMITE }) realmShouldShake = true
+                val recheck = CheckersEngine.evaluateWinner(resolvedBoard, nextTurn, nextNoProgress, boardSize = current.boardSize)
+                isOver = recheck.first
+                winner = recheck.second
+                nextLegal = if (isOver) emptyList() else CheckersEngine.getLegalMoves(resolvedBoard, nextTurn, nextForced, boardSize = current.boardSize)
+            }
+        }
 
         // If the next player has NO legal moves purely because all remaining pieces are frozen, thaw them and grant the turn back!
         if (!isOver && nextLegal.isEmpty() && nextForced == null && resolvedBoard.any { it.owner == nextTurn && it.frozenTurns > 0 }) {
@@ -2280,10 +2696,11 @@ class RogueCheckersViewModel(
                 "$tag blunder — ${brokenComboCount}× combo broken"
             }
             comboBrokenByBlunder -> "Blunder — ${brokenComboCount}× combo broken"
+            realmBanner != null -> realmBanner
             else -> null
         }
 
-        val shouldShake = outcome.shieldBlocked || outcome.emberKills > 0 || outcome.thornTriggered ||
+        val shouldShake = realmShouldShake || outcome.shieldBlocked || outcome.emberKills > 0 || outcome.thornTriggered ||
             outcome.crownSmiteCount > 0 || outcome.enemyCapturedCount > 1 ||
             (current.turn == Player.RED && nextCombo >= 2 && outcome.enemyCapturedCount > 0) ||
             (isLocalPvp && current.turn == Player.DARK && nextDarkCombo >= 2 && outcome.enemyCapturedCount > 0)
@@ -2542,10 +2959,12 @@ class RogueCheckersViewModel(
                         selectedPieceId = nextSelectedId,
                         legalMoves = nextLegal,
                         isResolvingEffectSequence = false,
-                        activeEffects = st.activeEffects + staggeredSecondaryEffects,
+                        activeEffects = st.activeEffects + staggeredSecondaryEffects + extraRealmEffects,
                         shakeCounter = if (shouldShake) st.shakeCounter + 1 else st.shakeCounter,
                         undoAvailable = undoStack.isNotEmpty() && st.mode != GameMode.ROGUELIKE,
                         statusBanner = finalBanner,
+                        specialTiles = nextTiles,
+                        bossGimmickState = nextGimmickState,
                     )
                 }
                 if (outcome.crowned) {
@@ -2553,9 +2972,12 @@ class RogueCheckersViewModel(
                 }
                 emitReactionsAndTransition()
 
-                val cleanupLaterIds = primaryEffectIds + staggeredSecondaryEffects.map { it.id }.toSet()
+                val cleanupLaterIds = primaryEffectIds + staggeredSecondaryEffects.map { it.id }.toSet() + extraRealmEffects.map { it.id }.toSet()
                 if (cleanupLaterIds.isNotEmpty()) {
-                    val maxDelay = staggeredSecondaryEffects.maxOfOrNull { it.delayMs } ?: 0L
+                    val maxDelay = maxOf(
+                        staggeredSecondaryEffects.maxOfOrNull { it.delayMs } ?: 0L,
+                        extraRealmEffects.maxOfOrNull { it.delayMs } ?: 0L,
+                    )
                     launch {
                         delay(940L + maxDelay)
                         _game.update { st ->
@@ -2577,13 +2999,13 @@ class RogueCheckersViewModel(
         }
 
         // Non-smite move: keep state & game-over synchronous while staggering cascading VFX smoothly
-        val staggeredEffects = outcome.effects.map { eff ->
+        val staggeredEffects = (outcome.effects + extraRealmEffects).map { eff ->
             val delayMs = when (eff.type) {
                 EffectType.CAPTURE, EffectType.SHIELD_BREAK, EffectType.THORN_STRIKE -> 0L
-                EffectType.EMBER_BLAST -> 120L
-                EffectType.SMOKE_VANISH -> 160L
-                EffectType.CROWNED, EffectType.SHIELD_GAIN, EffectType.REVIVE -> 220L
-                EffectType.MULTI_JUMP -> 320L
+                EffectType.EMBER_BLAST, EffectType.TILE_LAVA -> 120L
+                EffectType.SMOKE_VANISH, EffectType.TILE_PORTAL -> 160L
+                EffectType.CROWNED, EffectType.SHIELD_GAIN, EffectType.REVIVE, EffectType.TILE_RUNE -> 220L
+                EffectType.MULTI_JUMP, EffectType.TILE_WARNING -> 320L
                 EffectType.CROWN_SMITE -> 0L
             }
             eff.copy(delayMs = delayMs)
@@ -2627,6 +3049,8 @@ class RogueCheckersViewModel(
                 darkCapturesThisMatch = nextDarkCaptures,
                 revivedThisMatch = nextRevivedThisMatch,
                 crownsThisMatch = nextCrownsThisMatch,
+                specialTiles = nextTiles,
+                bossGimmickState = nextGimmickState,
             )
         }
         emitReactionsAndTransition()
@@ -2699,6 +3123,7 @@ class RogueCheckersViewModel(
                     mods = aiMods,
                     bossMods = aiBossMods,
                     roguelikeDifficulty = snapshot.aiDifficulty,
+                    specialTiles = snapshot.specialTiles,
                 )
             }
             _game.update { it.copy(isAiThinking = false) }
@@ -3042,6 +3467,13 @@ class RogueCheckersViewModel(
             wave1CoinsEarned = state.wave1CoinsEarned + wave1Coins,
             wave1Captures = state.wave1Captures + state.capturesThisMatch,
             statusBanner = "Floor ${state.floor} • WAVE 2/2 • ${newBoardSize}×${newBoardSize} Arena!",
+            specialTiles = SpecialTileSystem.generateTilesForFloor(
+                floor = state.floor,
+                board = wave2Board,
+                boardSize = newBoardSize,
+                extraLavaCount = state.temporaryPacts.sumOf { it.bonusStartingLava },
+            ),
+            bossGimmickState = RealmBossGimmickEngine.initForFloor(state.floor, wave2Board),
         )
         _activeBossWaveTransition.value = BossWaveTransitionEvent(
             id = System.nanoTime(),
@@ -3391,6 +3823,13 @@ class RogueCheckersViewModel(
             wave1MatchScore = st.wave1MatchScore,
             wave1CoinsEarned = st.wave1CoinsEarned,
             wave1Captures = st.wave1Captures,
+            specialTiles = st.specialTiles,
+            bossGimmickState = st.bossGimmickState,
+            temporaryPacts = st.temporaryPacts,
+            activeEncounter = st.activeEncounter,
+            startingArmyWardBonus = st.startingArmyWardBonus,
+            startingArmyThornBonus = st.startingArmyThornBonus,
+            extraDraftRerollTokens = st.extraDraftRerollTokens,
         )
         savedGameStore.save(snapshot)
         _savedGames.update { it + (st.mode to snapshot) }

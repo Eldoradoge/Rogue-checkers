@@ -514,6 +514,10 @@ enum class EffectType {
     REVIVE,
     MULTI_JUMP,
     SMOKE_VANISH,
+    TILE_LAVA,
+    TILE_RUNE,
+    TILE_PORTAL,
+    TILE_WARNING,
 }
 
 data class BoardEffect(

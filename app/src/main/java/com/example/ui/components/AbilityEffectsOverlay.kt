@@ -56,6 +56,10 @@ fun AbilityEffectOverlay(
         quality == GraphicsQuality.LOW -> 440
         effect.type == EffectType.CROWN_SMITE -> 780
         effect.type == EffectType.SMOKE_VANISH -> 840
+        effect.type == EffectType.TILE_LAVA ||
+            effect.type == EffectType.TILE_RUNE ||
+            effect.type == EffectType.TILE_PORTAL ||
+            effect.type == EffectType.TILE_WARNING -> 760
         effect.type == EffectType.CROWNED ||
             effect.type == EffectType.REVIVE || effect.type == EffectType.EMBER_BLAST -> 860
         else -> 680
@@ -120,6 +124,10 @@ fun AbilityEffectOverlay(
                     EffectType.REVIVE -> drawSoulRevive(center, maxR, t, fade, vfx)
                     EffectType.MULTI_JUMP -> drawMultiJumpBurst(center, maxR, t, fade, effect.color, vfx)
                     EffectType.SMOKE_VANISH -> drawSmokeVanish(center, maxR, t, fade, effect.color)
+                    EffectType.TILE_LAVA -> drawLavaScorch(center, maxR, t, fade, effect.color)
+                    EffectType.TILE_RUNE -> drawRuneClaim(center, maxR, t, fade, effect.color, vfx)
+                    EffectType.TILE_PORTAL -> drawPortalWarp(center, maxR, t, fade, effect.color, vfx)
+                    EffectType.TILE_WARNING -> drawWarningPulse(center, maxR, t, fade, effect.color)
                 }
             }
         }
@@ -701,4 +709,116 @@ private fun DrawScope.drawSmokeVanish(
         )
     }
 }
+
+private fun DrawScope.drawLavaScorch(
+    center: Offset,
+    maxR: Float,
+    t: Float,
+    fade: Float,
+    accent: Color,
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFE082).copy(alpha = fade * 0.85f), accent.copy(alpha = fade * 0.65f), Color.Transparent),
+            center = center,
+            radius = maxR * (0.45f + t * 0.55f),
+        ),
+        radius = maxR * (0.45f + t * 0.55f),
+        center = center,
+    )
+    drawCircle(
+        color = Color(0xFFFF6B35).copy(alpha = fade * 0.8f),
+        radius = maxR * (0.28f + t * 0.68f),
+        center = center,
+        style = Stroke(width = maxR * 0.07f * (1f - t * 0.5f)),
+    )
+    for (i in 0 until 8) {
+        val a = (2.0 * PI * i / 8.0).toFloat() + t * 0.4f
+        val d = maxR * (0.18f + t * 0.62f)
+        drawCircle(
+            color = (if (i % 2 == 0) Color(0xFFFFD166) else Color(0xFFFF3D00)).copy(alpha = fade),
+            radius = maxR * 0.045f * (1f - t * 0.4f),
+            center = Offset(center.x + cos(a) * d, center.y + sin(a) * d - t * maxR * 0.25f),
+        )
+    }
+}
+
+private fun DrawScope.drawRuneClaim(
+    center: Offset,
+    maxR: Float,
+    t: Float,
+    fade: Float,
+    accent: Color,
+    vfx: BandaiVfxPack,
+) {
+    drawVfxSprite(
+        image = vfx.magicCircle,
+        center = center,
+        widthPx = maxR * (1.05f + t * 0.45f),
+        rotationDeg = t * 90f,
+        tint = accent,
+        alpha = fade * 0.92f,
+        blendMode = BlendMode.Screen,
+        dualCore = true,
+    )
+    drawVfxSprite(
+        image = vfx.starburst,
+        center = center,
+        widthPx = maxR * (0.70f + t * 0.50f),
+        tint = Color.White,
+        alpha = fade * 0.72f,
+        blendMode = BlendMode.Screen,
+    )
+}
+
+private fun DrawScope.drawPortalWarp(
+    center: Offset,
+    maxR: Float,
+    t: Float,
+    fade: Float,
+    accent: Color,
+    vfx: BandaiVfxPack,
+) {
+    drawVfxSprite(
+        image = vfx.magicCircle,
+        center = center,
+        widthPx = maxR * (1.20f - t * 0.25f),
+        rotationDeg = t * 220f,
+        tint = accent,
+        alpha = fade * 0.95f,
+        blendMode = BlendMode.Screen,
+        dualCore = true,
+    )
+    for (rIdx in 0 until 2) {
+        val phase = (t + rIdx * 0.35f).coerceAtMost(1f)
+        drawCircle(
+            color = accent.copy(alpha = (1f - phase) * 0.85f),
+            radius = maxR * (0.18f + phase * 0.72f),
+            center = center,
+            style = Stroke(width = 4.5f * (1f - phase) + 1.5f),
+        )
+    }
+}
+
+private fun DrawScope.drawWarningPulse(
+    center: Offset,
+    maxR: Float,
+    t: Float,
+    fade: Float,
+    accent: Color,
+) {
+    val ring = maxR * (0.85f - t * 0.45f)
+    drawCircle(
+        color = accent.copy(alpha = (0.35f + 0.55f * fade)),
+        radius = ring,
+        center = center,
+        style = Stroke(width = maxR * 0.08f),
+    )
+    drawCircle(
+        color = accent.copy(alpha = 0.22f * fade),
+        radius = maxR * 0.55f,
+        center = center,
+    )
+}
+
 
