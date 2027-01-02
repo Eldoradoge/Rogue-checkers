@@ -110,6 +110,13 @@ fun GitHubUpdateAvailableDialog(
                             fontWeight = FontWeight.Bold,
                             color = EmeraldRelic,
                         )
+                        if (!release.updateDetectionNote.isNullOrBlank()) {
+                            Text(
+                                text = release.updateDetectionNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassGoldBright,
+                            )
+                        }
                         if (!release.apkSha256.isNullOrBlank()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

@@ -3,6 +3,7 @@ package com.example
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -83,6 +84,7 @@ import com.example.data.CloudSaveState
 import com.example.data.ComboSkinStore
 import com.example.data.GitHubReleaseInfo
 import com.example.data.GitHubUpdateChecker
+import com.example.data.InstallSessionEvent
 import java.io.File
 import com.example.data.LocalGameRepository
 import com.example.data.MusicTrackStore
@@ -299,23 +301,82 @@ private fun OfflineGameShell(
     var showTitleEula by remember { mutableStateOf(false) }
     var currentLanguage by remember(context) { mutableStateOf(AppLanguageStore.load(context)) }
 
+    val startInstallSession: (File) -> Unit = { apkFile ->
+        isSavingBeforeUpdate = true
+        updateErrorMessage = null
+        updateDownloadProgress = ApkDownloadProgress(1L, 1L, "Starting Android installer…")
+        scope.launch {
+            GitHubUpdateChecker.installApk(context, apkFile)
+                .onFailure { err ->
+                    isSavingBeforeUpdate = false
+                    updateDownloadProgress = null
+                    val msg = err.message ?: "Could not open Android's package installer."
+                    updateErrorMessage = msg
+                    snackbarHostState.showSnackbar(msg)
+                }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        GitHubUpdateChecker.installEvents.collect { event ->
+            when (event) {
+                is InstallSessionEvent.NeedsUserAction -> {
+                    isSavingBeforeUpdate = false
+                    updateDownloadProgress = null
+                    runCatching {
+                        val confirmIntent = event.confirmIntent
+                        val hostActivity = generateSequence(context) { ctx ->
+                            if (ctx is ContextWrapper) ctx.baseContext else null
+                        }.filterIsInstance<Activity>().firstOrNull()
+                        if (hostActivity != null) {
+                            hostActivity.startActivity(confirmIntent)
+                        } else {
+                            context.startActivity(confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }.onFailure { err ->
+                        val msg = err.message ?: "Could not launch Android's update confirmation dialog."
+                        updateErrorMessage = msg
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
+                InstallSessionEvent.Succeeded -> {
+                    isSavingBeforeUpdate = false
+                    updateDownloadProgress = null
+                    updateErrorMessage = null
+                    pendingUpdateRelease = null
+                    snackbarHostState.showSnackbar("Update installed successfully!")
+                }
+                is InstallSessionEvent.Failed -> {
+                    isSavingBeforeUpdate = false
+                    updateDownloadProgress = null
+                    updateErrorMessage = event.message
+                    snackbarHostState.showSnackbar(event.message)
+                }
+            }
+        }
+    }
+
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) {
-        val apkFile = pendingInstallApkFile
-        pendingInstallApkFile = null
+        val apkFile = pendingInstallApkFile ?: GitHubUpdateChecker.getPendingInstallApk(context)
         if (apkFile != null && apkFile.exists()) {
             if (GitHubUpdateChecker.canInstallUnknownApps(context)) {
-                val launched = GitHubUpdateChecker.launchApkInstaller(context, apkFile)
-                if (launched) {
-                    pendingUpdateRelease = null
-                    updateErrorMessage = null
-                } else {
-                    updateErrorMessage = "Could not open Android's package installer."
-                }
+                pendingInstallApkFile = null
+                GitHubUpdateChecker.clearPendingInstallApk(context)
+                startInstallSession(apkFile)
             } else {
                 updateErrorMessage = "Permission to install unknown apps is still disabled. Enable it to update automatically."
             }
+        }
+    }
+
+    // Resume a pending downloaded update if Android restarted the app after toggling "Install unknown apps".
+    LaunchedEffect(context) {
+        val pendingFile = GitHubUpdateChecker.getPendingInstallApk(context)
+        if (pendingFile != null && GitHubUpdateChecker.canInstallUnknownApps(context)) {
+            GitHubUpdateChecker.clearPendingInstallApk(context)
+            startInstallSession(pendingFile)
         }
     }
 
@@ -691,11 +752,19 @@ private fun OfflineGameShell(
                 when (val result = GitHubUpdateChecker.checkForUpdate(context, repoOverride = repo)) {
                     is UpdateCheckResult.UpdateAvailable -> {
                         pendingUpdateRelease = result.release
-                        updateStatusText = "Update available: v${result.release.versionName}" +
-                            (result.release.versionCode?.let { " (build $it)" } ?: "")
+                        updateStatusText = buildString {
+                            append("Update available: v${result.release.versionName}")
+                            result.release.versionCode?.let { append(" (build $it)") }
+                            result.release.updateDetectionNote?.takeIf { it.isNotBlank() }?.let {
+                                append(" • $it")
+                            }
+                        }
                     }
                     is UpdateCheckResult.UpToDate -> {
-                        updateStatusText = "Up to date (v${result.currentVersionName}, build ${result.currentVersionCode})"
+                        val remoteLabel = result.remoteVersionName?.takeIf { it.isNotBlank() }?.let { name ->
+                            "v$name" + (result.remoteVersionCode?.let { " (build $it)" } ?: "")
+                        } ?: "unknown"
+                        updateStatusText = "Up to date • Installed: v${result.currentVersionName} (build ${result.currentVersionCode}) • GitHub: $remoteLabel"
                         if (manual) snackbarHostState.showSnackbar(updateStatusText!!)
                     }
                     is UpdateCheckResult.Error -> {
@@ -1444,22 +1513,18 @@ private fun OfflineGameShell(
                         .onSuccess { apkFile ->
                             if (!GitHubUpdateChecker.canInstallUnknownApps(context)) {
                                 pendingInstallApkFile = apkFile
+                                GitHubUpdateChecker.savePendingInstallApk(context, apkFile)
                                 updateErrorMessage = "Allow \"Install unknown apps\" for Rogue Checkers to complete the update."
                                 runCatching {
                                     unknownSourcesLauncher.launch(GitHubUpdateChecker.createUnknownSourcesIntent(context))
                                 }.onFailure {
                                     pendingInstallApkFile = null
+                                    GitHubUpdateChecker.clearPendingInstallApk(context)
                                     updateErrorMessage = "Could not open install permission settings."
                                 }
                             } else {
-                                val launched = GitHubUpdateChecker.launchApkInstaller(context, apkFile)
-                                if (launched) {
-                                    pendingUpdateRelease = null
-                                    updateErrorMessage = null
-                                    snackbarHostState.showSnackbar("Game saved. Launching installer…")
-                                } else {
-                                    updateErrorMessage = "Game saved, but could not launch Android's package installer."
-                                }
+                                GitHubUpdateChecker.clearPendingInstallApk(context)
+                                startInstallSession(apkFile)
                             }
                         }
                         .onFailure { err ->
